@@ -48,7 +48,7 @@ extra["prismtubeVersionName"] = "1.0.0"
  * Bump this by hand before cutting each sideloaded test build ("beta2",
  * "beta3", ...) and blank it out before cutting the real release.
  */
-extra["prismtubeBetaSuffix"] = ""
+extra["prismtubeBetaSuffix"] = "beta1"
 
 plugins {
     id("com.android.application") version "8.10.1" apply false
