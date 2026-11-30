@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,10 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -98,12 +105,19 @@ internal fun YouTubeWatchLayout(
     onPlayRelated: (Song) -> Unit,
     fallbackQueue: List<Song>,
     scrubber: @Composable () -> Unit,
+    windowWidth: Dp = 400.dp,
+    bottomInset: Dp = 0.dp,
+    expandFraction: Float = 1f,
+    onDragDown: (Float) -> Unit = {},
+    onDragEnd: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var watchInfo by remember(song.videoId) { mutableStateOf<VideoWatchInfo?>(null) }
     var descriptionExpanded by remember(song.videoId) { mutableStateOf(false) }
     var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+    val tabletLayout = windowWidth >= 600.dp
+    val detailsAlpha = ((expandFraction - 0.18f) / 0.82f).coerceIn(0f, 1f)
 
     LaunchedEffect(song.videoId) {
         watchInfo = null
@@ -117,18 +131,31 @@ internal fun YouTubeWatchLayout(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xFF0B0B0D))
-            .statusBarsPadding(),
-    ) {
-        // 16:9 Video Player Surface
+    val upNext = remember(watchInfo, fallbackQueue, song.videoId) {
+        val related = watchInfo?.relatedVideos.orEmpty()
+        if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
+    }
+
+    val videoPlayerSurface: @Composable (Modifier) -> Unit = { videoModifier ->
+        val velocityTracker = remember { VelocityTracker() }
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = videoModifier
                 .aspectRatio(16f / 9f)
                 .background(Color.Black)
+                .pointerInput(onDragDown, onDragEnd) {
+                    detectVerticalDragGestures(
+                        onDragStart = { velocityTracker.resetTracking() },
+                        onVerticalDrag = { change, dragAmount ->
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            onDragDown(dragAmount)
+                        },
+                        onDragEnd = {
+                            val vy = runCatching { velocityTracker.calculateVelocity().y }.getOrDefault(0f)
+                            onDragEnd(vy)
+                        },
+                        onDragCancel = { onDragEnd(0f) },
+                    )
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -157,7 +184,7 @@ internal fun YouTubeWatchLayout(
                 modifier = Modifier.fillMaxSize(),
             )
             androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible || !isPlaying,
+                visible = expandFraction > 0.7f && (controlsVisible || !isPlaying),
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),
@@ -241,13 +268,292 @@ internal fun YouTubeWatchLayout(
                 }
             }
         }
+    }
+
+    val channelName = watchInfo?.channelName?.ifBlank { null } ?: song.artist.ifBlank { "YouTube Channel" }
+    val channelId = watchInfo?.channelId ?: song.artistId
+    val renderMetaItems: LazyListScope.() -> Unit = {
+        item(key = "watch-header") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { descriptionExpanded = !descriptionExpanded }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        maxLines = if (descriptionExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = if (descriptionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                    )
+                }
+                val meta = listOfNotNull(
+                    watchInfo?.viewCountText,
+                    watchInfo?.publishedText,
+                ).joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+                if (descriptionExpanded && !watchInfo?.description.isNullOrBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = watchInfo?.description.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.82f),
+                    )
+                }
+            }
+        }
+
+        item(key = "watch-channel") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenChannel(channelId, channelName) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val avatar = watchInfo?.channelAvatarUrl
+                if (!avatar.isNullOrBlank()) {
+                    AsyncImage(
+                        model = avatar,
+                        contentDescription = channelName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.1f)),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = channelName.first().uppercaseChar().toString(),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = channelName,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    watchInfo?.subscriberCountText?.let { subs ->
+                        Text(
+                            text = subs,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.6f),
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "watch-actions") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    WatchActionChip(
+                        icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                        label = watchInfo?.likeCountText ?: "Like",
+                        highlighted = likeStatus == LikeStatus.LIKE,
+                        onClick = onToggleLike,
+                    )
+                }
+                item {
+                    WatchActionChip(
+                        icon = Icons.AutoMirrored.Rounded.Comment,
+                        label = watchInfo?.commentCountText?.let { "Comments ($it)" } ?: "Comments",
+                        highlighted = commentsOpen,
+                        onClick = { commentsOpen = !commentsOpen },
+                    )
+                }
+                item {
+                    WatchActionChip(
+                        icon = Icons.Rounded.Share,
+                        label = "Share",
+                        highlighted = false,
+                        onClick = onShare,
+                    )
+                }
+                item {
+                    WatchActionChip(
+                        icon = Icons.Rounded.BookmarkAdd,
+                        label = "Save",
+                        highlighted = false,
+                        onClick = onOpenMenu,
+                    )
+                }
+                item {
+                    WatchActionChip(
+                        icon = Icons.Rounded.Fullscreen,
+                        label = "Fullscreen",
+                        highlighted = false,
+                        onClick = onEnterFullscreen,
+                    )
+                }
+            }
+        }
+    }
+
+    if (tabletLayout) {
+        Row(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF0B0B0D))
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(0.58f)
+                    .fillMaxHeight(),
+                contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+            ) {
+                item(key = "watch-tablet-player") {
+                    videoPlayerSurface(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                }
+                renderMetaItems()
+            }
+            Column(
+                modifier = Modifier
+                    .weight(0.42f)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = detailsAlpha },
+            ) {
+                if (commentsOpen) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF141418))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = listOfNotNull("Comments", watchInfo?.commentCountText).joinToString(" • "),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { commentsOpen = false }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = Color.White)
+                        }
+                    }
+                    VideoCommentsContent(
+                        continuation = watchInfo?.commentsContinuation,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(bottom = bottomInset),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+                    ) {
+                        item(key = "watch-tablet-comments-teaser") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color.White.copy(alpha = 0.08f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { commentsOpen = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Comment,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = if (watchInfo?.commentCountText != null) {
+                                            "View comments (${watchInfo?.commentCountText})"
+                                        } else {
+                                            "Tap to view comments"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                        }
+                        if (upNext.isNotEmpty()) {
+                            item(key = "watch-upnext-tablet") {
+                                Text(
+                                    text = "Up next",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                            items(
+                                items = upNext,
+                                key = { "upnext:${it.videoId}" },
+                            ) { video ->
+                                UpNextVideoCard(video = video, onClick = { onPlayRelated(video) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0B0D))
+            .statusBarsPadding(),
+    ) {
+        videoPlayerSurface(Modifier.fillMaxWidth())
 
         if (commentsOpen) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF141418))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .graphicsLayer { alpha = detailsAlpha },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -265,171 +571,20 @@ internal fun YouTubeWatchLayout(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .padding(bottom = bottomInset)
+                    .graphicsLayer { alpha = detailsAlpha },
             )
             return@Column
-        }
-
-        val upNext = remember(watchInfo, fallbackQueue, song.videoId) {
-            val related = watchInfo?.relatedVideos.orEmpty()
-            if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
         }
 
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+                .fillMaxWidth()
+                .graphicsLayer { alpha = detailsAlpha },
+            contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
         ) {
-            item(key = "watch-header") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { descriptionExpanded = !descriptionExpanded }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            maxLines = if (descriptionExpanded) Int.MAX_VALUE else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = if (descriptionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(start = 6.dp, top = 2.dp),
-                        )
-                    }
-                    val meta = listOfNotNull(
-                        watchInfo?.viewCountText,
-                        watchInfo?.publishedText,
-                    ).joinToString(" • ")
-                    if (meta.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.65f),
-                        )
-                    }
-                    if (descriptionExpanded && !watchInfo?.description.isNullOrBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = watchInfo?.description.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.82f),
-                        )
-                    }
-                }
-            }
-
-            item(key = "watch-channel") {
-                val channelName = watchInfo?.channelName?.ifBlank { null } ?: song.artist.ifBlank { "YouTube Channel" }
-                val channelId = watchInfo?.channelId ?: song.artistId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenChannel(channelId, channelName) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val avatar = watchInfo?.channelAvatarUrl
-                    if (!avatar.isNullOrBlank()) {
-                        AsyncImage(
-                            model = avatar,
-                            contentDescription = channelName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.1f)),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = channelName.first().uppercaseChar().toString(),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = channelName,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        watchInfo?.subscriberCountText?.let { subs ->
-                            Text(
-                                text = subs,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.6f),
-                            )
-                        }
-                    }
-                }
-            }
-
-            item(key = "watch-actions") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    item {
-                        WatchActionChip(
-                            icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
-                            label = watchInfo?.likeCountText ?: "Like",
-                            highlighted = likeStatus == LikeStatus.LIKE,
-                            onClick = onToggleLike,
-                        )
-                    }
-                    item {
-                        WatchActionChip(
-                            icon = Icons.AutoMirrored.Rounded.Comment,
-                            label = watchInfo?.commentCountText?.let { "Comments ($it)" } ?: "Comments",
-                            highlighted = false,
-                            onClick = { commentsOpen = true },
-                        )
-                    }
-                    item {
-                        WatchActionChip(
-                            icon = Icons.Rounded.Share,
-                            label = "Share",
-                            highlighted = false,
-                            onClick = onShare,
-                        )
-                    }
-                    item {
-                        WatchActionChip(
-                            icon = Icons.Rounded.BookmarkAdd,
-                            label = "Save",
-                            highlighted = false,
-                            onClick = onOpenMenu,
-                        )
-                    }
-                    item {
-                        WatchActionChip(
-                            icon = Icons.Rounded.Fullscreen,
-                            label = "Fullscreen",
-                            highlighted = false,
-                            onClick = onEnterFullscreen,
-                        )
-                    }
-                }
-            }
+            renderMetaItems()
 
             item(key = "watch-comments-teaser") {
                 Surface(

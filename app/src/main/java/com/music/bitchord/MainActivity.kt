@@ -288,7 +288,7 @@ import com.music.bitchord.ui.components.FLOATING_BAR_MAX_WIDTH
 import com.music.bitchord.ui.components.FloatingBottomBar
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.ui.components.GlassNavBar
-import com.music.bitchord.ui.components.ShortsGlassBottomBar
+import com.music.bitchord.ui.components.ShortsContractingNavBar
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
@@ -642,6 +642,8 @@ private fun BitChordApp(
      * permanent pane.
      */
     var showNowPlaying by remember { mutableStateOf(false) }
+    var watchFullscreen by remember { mutableStateOf(false) }
+    val floatingBarsHeight = remember { mutableIntStateOf(0) }
     // The DAC's own volume while direct USB output owns it; the full player
     // has its own bar for that, so the HUD stays out of its way.
     androidx.compose.runtime.SideEffect { VolumeHud.suppressed = showNowPlaying }
@@ -676,7 +678,10 @@ private fun BitChordApp(
     // sheet's travel: read straight off the fraction, each of those frames
     // redrew the page's whole window behind the player, glass and blurs and all.
     val coveredByPlayer by remember {
-        derivedStateOf { showNowPlaying && playerDock.attached && playerDock.openFraction() >= 1f }
+        derivedStateOf {
+            val isInActivityWatch = player.song?.isVideo == true && !watchFullscreen
+            showNowPlaying && !isInActivityWatch && playerDock.attached && playerDock.openFraction() >= 1f
+        }
     }
     // "Reduce animation" keeps the player as it always was: M3's own slide up
     // and down, its own scrim and window animations, no pull from the mini
@@ -1699,7 +1704,11 @@ private fun BitChordApp(
                 // Any list too long to fit the window goes this way too, whatever
                 // page it came from: a whole library in the player is a whole
                 // library re-sent to every media controller on each queue edit.
-                val bounded = boundedContext || songs.size > BoundedQueuePlanner.MAX_PHYSICAL_CONTEXT
+                val boundedSong = songs.getOrNull(index)
+        if (boundedSong?.isVideo == true) {
+            MusicVideoEngine.prewarmForVideo(context, boundedSong.videoId)
+        }
+        val bounded = boundedContext || songs.size > BoundedQueuePlanner.MAX_PHYSICAL_CONTEXT
                 if (bounded && !CastController.state.value.casting) {
                     c.playBoundedContext(songs, index, source, continuationToken)
                 } else {
@@ -1774,6 +1783,9 @@ private fun BitChordApp(
                 tappedSong = song,
                 source = source,
             )
+            if (song.isVideo) {
+                MusicVideoEngine.prewarmForVideo(context, song.videoId)
+            }
             c.playSongs(oneOffQueue, 0)
             if (song.isVideo && !showNowPlaying) {
                 if (reducePlayerMotion) showNowPlaying = true else playerSheetMotion.open()
@@ -1781,24 +1793,13 @@ private fun BitChordApp(
         }
     }
 
-    /** Plays a Short in-place inside the Shorts pager without opening the Watch sheet. */
+    /** Plays a Short in the isolated [ShortsPlayerEngine] without creating or touching any Mini Player. */
     val playShortInPlace: (ShortVideo) -> Unit = { short ->
         activeShort = short
-        playRequestGeneration++
-        activeRadioSeed = null
-        scope.launch {
-            if (refusedByHost()) return@launch
-            val c = controller ?: return@launch
-            val song = short.toSong()
-            if (c.currentMediaItem?.mediaId == song.videoId && c.isPlaying) return@launch
-            val oneOffQueue = QueueCoordinator.buildOneOffQueue(
-                currentTimeline = emptyList(),
-                currentIndex = -1,
-                tappedSong = song,
-                source = QueueSource("Shorts", PlaybackSourceType.HOME),
-            )
-            c.playSongs(oneOffQueue, 0)
+        if (controller?.isPlaying == true) {
+            controller?.pause()
         }
+        com.music.bitchord.ui.player.ShortsPlayerEngine.play(context, short.videoId)
     }
 
     /**
@@ -3047,6 +3048,15 @@ private fun BitChordApp(
                     scope.launch { c.clearUserQueueWithUndo() }
                 }
             },
+            bottomInset = if (watchFullscreen) {
+                0.dp
+            } else {
+                with(LocalDensity.current) { floatingBarsHeight.intValue.toDp() }
+            },
+            expandFraction = if (reducePlayerMotion) 1f else playerDock.openFraction(),
+            onDragDown = playerSheetMotion::dragFromOpen,
+            onDragEnd = playerSheetMotion::release,
+            onVideoFullscreenChanged = { watchFullscreen = it },
         )
     }
 
@@ -3746,9 +3756,7 @@ private fun BitChordApp(
                             )
                             TAB_SHORTS -> ShortsScreen(
                                 state = shortsState,
-                                isPlaying = player.isPlaying,
                                 onActiveShortChanged = { short -> playShortInPlace(short) },
-                                onTogglePlayPause = { togglePlayPause() },
                                 onToggleLike = { short -> viewModel.toggleLike(short.videoId) },
                                 onShare = { short ->
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -4260,9 +4268,21 @@ private fun BitChordApp(
                     },
                 )
 
+                val watchInActivity = showNowPlaying && playerSong?.isVideo == true && !watchFullscreen
+                if (watchInActivity && playerSong != null) {
+                    BackHandler(enabled = showNowPlaying) { dismissPlayer() }
+                    InActivityWatchPlayerOverlay(
+                        floatingBarsHeightPx = floatingBarsHeight.intValue,
+                        playerDock = playerDock,
+                        playerSheetMotion = playerSheetMotion,
+                        reducePlayerMotion = reducePlayerMotion,
+                        content = { nowPlaying(playerSong) },
+                    )
+                }
+
                 // Drawn before the bars so their own glass reads on top of it.
                 BottomFadeScrim(
-                    withMiniPlayer = player.song != null,
+                    withMiniPlayer = player.song != null && !showNowPlaying,
                     // Not the wash: by the foot of the screen the page has finished
                     // easing out of it and into this, so this is what is actually
                     // under the tab bar.
@@ -4270,9 +4290,6 @@ private fun BitChordApp(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
 
-                // Whichever bar is drawing reports its height here, for the
-                // guard to read at layout — never in composition, see the guard.
-                val floatingBarsHeight = remember { mutableIntStateOf(0) }
                 FloatingBarsTapGuard(
                     barsHeight = { floatingBarsHeight.intValue },
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -4282,6 +4299,7 @@ private fun BitChordApp(
                 // A tab is a fresh start: everything pushed over the old one —
                 // routes and release pages alike — goes with it.
                 val onTabSelected: (Int) -> Unit = { index ->
+                    if (showNowPlaying) dismissPlayer()
                     navigator.clear()
                     viewModel.closeMoodGenre()
                     selectedTab = index
@@ -4301,6 +4319,17 @@ private fun BitChordApp(
                 }
 
                 val inShortsPlayer = selectedTab == TAB_SHORTS && route == null && detail == null
+                navBarScroll.inlineBehavior = if (player.song != null) {
+                    com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.OnScrollDown
+                } else {
+                    com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.Never
+                }
+                LaunchedEffect(player.song == null) {
+                    if (player.song == null) navBarScroll.expand()
+                }
+                LaunchedEffect(inShortsPlayer) {
+                    if (!inShortsPlayer) com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
+                }
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
                 AppBottomNavRegion(
                     inShortsPlayer = inShortsPlayer,
@@ -4350,6 +4379,7 @@ private fun BitChordApp(
         }
 
         val playerRaised = showNowPlaying && playerSong != null
+        val watchHandledInActivity = playerRaised && playerSong?.isVideo == true && !watchFullscreen
 
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
@@ -4357,7 +4387,7 @@ private fun BitChordApp(
         // the menus are below, so a menu opening recomposes only this.
         Isolated {
             val pageMenuUp =
-                (songActions != null && songMenuOrigin == null && !(menuFromPlayer && playerRaised)) ||
+                (songActions != null && songMenuOrigin == null && !(menuFromPlayer && !watchHandledInActivity && playerRaised)) ||
                     (browseActions != null && browseMenuOrigin == null && !browseRenameInSheet)
             LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
                 if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
@@ -4763,8 +4793,8 @@ private fun BitChordApp(
                 },
             )
         }
-        // ---- Now Playing ----
-        if (playerRaised) {
+        // ---- Now Playing (Modal fallback for audio-only or fullscreen landscape) ----
+        if (playerRaised && !watchHandledInActivity) {
             // What rememberModalBottomSheetState builds, but able to start open,
             // and with every hide routed through [playerSheetMotion] — a drag
             // released low, a back press, a tap on the scrim. Refused here and
@@ -5004,7 +5034,7 @@ private fun BitChordApp(
             // Drawn over everything, tab bar and mini player included, and kept
             // composed through its own exit — so it is not gated on songActions.
             HeldContextMenu(
-                item = songActions?.takeUnless { menuFromPlayer && playerRaised },
+                item = songActions?.takeUnless { menuFromPlayer && !watchHandledInActivity && playerRaised },
                 held = songMenuOrigin,
                 hazeState = hazeState,
                 onDismiss = { songActions = null },
@@ -5032,7 +5062,7 @@ private fun BitChordApp(
                 if (!playerRaised && menuFromPlayer) songActions = null
             }
             IosMenuPopover(
-                item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && playerRaised) },
+                item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && !watchHandledInActivity && playerRaised) },
                 anchor = songMenuAnchor,
                 onDismiss = { songActions = null },
                 backdrop = pageBackdrop,
@@ -6748,34 +6778,37 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     onExpandPlayer: () -> Unit,
     onBlockedControl: () -> Unit,
 ) {
-    AnimatedContent(
-        targetState = inShortsPlayer,
-        transitionSpec = {
-            val enterSpring = spring<Float>(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            )
-            (fadeIn(enterSpring) + scaleIn(initialScale = 0.92f, animationSpec = enterSpring)) togetherWith
-                (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(150)))
-        },
-        contentAlignment = Alignment.BottomCenter,
-        label = "bottomBarMode",
+    val shortsProgress by animateFloatAsState(
+        targetValue = if (inShortsPlayer) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "shortsContractMorph",
+    )
+    val openFractionNow = activeDock?.openFraction() ?: if (showNowPlaying) 1f else 0f
+    val miniAccessoryVisible = !inShortsPlayer && (!showNowPlaying || openFractionNow < 0.35f)
+    val miniSong = player.song.takeIf { miniAccessoryVisible }
+
+    Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .widthIn(max = FLOATING_BAR_MAX_WIDTH)
             .fillMaxWidth()
             .onSizeChanged { onMeasureHeight(it.height) },
-    ) { shortsMode ->
-        if (shortsMode) {
-            ShortsGlassBottomBar(
-                channelName = activeShort?.channelName ?: player.song?.artist ?: "Shorts",
+    ) {
+        if (shortsProgress > 0.005f) {
+            ShortsContractingNavBar(
+                progress = shortsProgress,
+                tabs = tabs,
+                selectedIndex = selectedTab,
+                channelName = activeShort?.channelName ?: "Shorts",
                 descriptionPreview = activeShort?.description?.takeIf { it.isNotBlank() }
-                    ?: activeShort?.title
-                    ?: player.song?.title.orEmpty(),
+                    ?: activeShort?.title.orEmpty(),
                 channelAvatarUrl = activeShort?.channelAvatarUrl,
                 onChannelClick = {
-                    val chId = activeShort?.channelId ?: player.song?.artistId
-                    val chName = activeShort?.channelName ?: player.song?.artist ?: "Channel"
+                    val chId = activeShort?.channelId
+                    val chName = activeShort?.channelName ?: "Channel"
                     if (chId != null) {
                         onOpenShortChannel(chId, chName, activeShort?.channelAvatarUrl)
                     }
@@ -6784,16 +6817,14 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                 modifier = Modifier.fillMaxWidth(),
             )
         } else if (glassActive) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 QueueActionNoticeHost(queueNotice)
                 GlassNavBar(
                     tabs = tabs,
                     selectedIndex = selectedTab,
                     onTabSelected = onTabSelected,
                     scrollConnection = navBarScroll,
-                    song = player.song,
+                    song = miniSong,
                     isPlaying = player.isPlaying,
                     isLoading = playPauseBusy,
                     animationsActive = !showNowPlaying,
@@ -6816,7 +6847,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 QueueActionNoticeHost(queueNotice)
-                player.song?.let { song ->
+                miniSong?.let { song ->
                     MiniPlayer(
                         song = song,
                         isPlaying = player.isPlaying,
@@ -6843,6 +6874,67 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                     onTabSelected = onTabSelected,
                     onActiveTabTap = onActiveTabTap,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * In-activity Watch player container that keeps the persistent bottom navigation
+ * bar visible and smoothly morphs bounds, corner radius, and position straight
+ * into the Mini Player pill on minimize/maximize.
+ */
+@Composable
+private fun InActivityWatchPlayerOverlay(
+    floatingBarsHeightPx: Int,
+    playerDock: com.music.bitchord.ui.player.PlayerDock,
+    playerSheetMotion: com.music.bitchord.ui.player.PlayerSheetMotion,
+    reducePlayerMotion: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    DisposableEffect(Unit) {
+        playerDock.sheetOffset = playerSheetMotion::position
+        onDispose {
+            playerDock.sheetOffset = null
+            playerSheetMotion.onSheetGone()
+        }
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val totalHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        androidx.compose.runtime.SideEffect {
+            playerDock.sheetTravel = totalHeightPx
+            playerSheetMotion.laidOut = true
+        }
+        val openFraction = if (reducePlayerMotion) 1f else playerDock.openFraction().coerceIn(0f, 1f)
+        val miniHeightPx = with(density) { 56.dp.toPx() }
+        val miniTopPx = (totalHeightPx - floatingBarsHeightPx - miniHeightPx).coerceAtLeast(0f)
+        val topOffsetPx = androidx.compose.ui.util.lerp(miniTopPx, 0f, openFraction)
+        val horizontalPad = androidx.compose.ui.unit.lerp(14.dp, 0.dp, openFraction)
+        val heightDp = with(density) {
+            androidx.compose.ui.util.lerp(miniHeightPx, totalHeightPx, openFraction).toDp()
+        }
+        val cornerDp = androidx.compose.ui.unit.lerp(26.dp, 0.dp, openFraction)
+        val sheetAlpha = (openFraction / 0.16f).coerceIn(0f, 1f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f * openFraction)),
+        )
+        Box(
+            modifier = Modifier
+                .padding(horizontal = horizontalPad)
+                .offset { androidx.compose.ui.unit.IntOffset(0, topOffsetPx.toInt()) }
+                .fillMaxWidth()
+                .height(heightDp)
+                .clip(RoundedCornerShape(cornerDp))
+                .graphicsLayer { alpha = sheetAlpha },
+        ) {
+            CompositionLocalProvider(
+                com.music.bitchord.ui.player.LocalPlayerDock provides playerDock.takeIf { !reducePlayerMotion },
+            ) {
+                content()
             }
         }
     }

@@ -287,6 +287,8 @@ object InnerTubeXResolver {
         val heights: List<Int>,
         /** InnerTubeX's catalog id for the client that minted [url]; what a refusal skips. */
         val profileId: String,
+        /** Paired audio stream URL when available (used by the standalone Shorts player). */
+        val audioUrl: String? = null,
     ) {
         val aspect: Float get() = if (height > 0) width.toFloat() / height else 0f
     }
@@ -353,6 +355,7 @@ object InnerTubeXResolver {
                 .distinct()
                 .sortedDescending(),
             profileId = stream.profileId,
+            audioUrl = stream.audioUrl.takeUnless { it.isBlank() || StreamResolver.isLiveUrl(it) },
         )
     }
 

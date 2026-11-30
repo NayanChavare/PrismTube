@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -65,6 +66,10 @@ fun YouScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
     LazyColumn(
         contentPadding = PaddingValues(
             start = PAGE_GUTTER,
@@ -73,7 +78,9 @@ fun YouScreen(
             bottom = contentPadding.calculateBottomPadding() + 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier
+            .widthIn(max = 840.dp)
+            .fillMaxSize(),
     ) {
         item(key = "you-account") {
             YouAccountCard(
@@ -125,6 +132,7 @@ fun YouScreen(
                 onClick = onOpenDownloads,
             )
         }
+    }
     }
 }
 

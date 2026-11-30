@@ -56,7 +56,6 @@ jobs:
             *universal*.apk) cp "$apk" "release-assets/PrismTube-${TAG}.apk" ;;
             *arm64-v8a*.apk) cp "$apk" "release-assets/PrismTube-${TAG}_arm64-v8a.apk" ;;
             *armeabi-v7a*.apk) cp "$apk" "release-assets/PrismTube-${TAG}_armeabi-v7a.apk" ;;
-            *x86_64*.apk) cp "$apk" "release-assets/PrismTube-${TAG}_x86_64.apk" ;;
           esac
         done
         ls -lh release-assets

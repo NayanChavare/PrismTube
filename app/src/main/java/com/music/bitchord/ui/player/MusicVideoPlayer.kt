@@ -190,8 +190,25 @@ object MusicVideoEngine {
     val aspect: StateFlow<Float> = _aspect.asStateFlow()
 
     private val controllerListener = object : Player.Listener {
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refresh()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val wantedVideo = wanted()
+            if (wantedVideo != null && wantedVideo.videoId != _shownVideoId.value) {
+                armAudioHold(wantedVideo.videoId)
+            }
+            refresh()
+        }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val activeId = controller?.currentMediaItem?.mediaId
+            if (playWhenReady && activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
+                controller?.pause()
+            }
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val activeId = controller?.currentMediaItem?.mediaId
+            if (isPlaying && activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
+                controller?.pause()
+                return
+            }
             _playing.value = isPlaying
             sync()
         }
@@ -256,6 +273,7 @@ object MusicVideoEngine {
                 return
             }
             noPicture += id
+            releaseAudioHold(id)
             unload()
         }
     }
@@ -290,9 +308,13 @@ object MusicVideoEngine {
         if (top() === view) {
             _frameOn.value = null
             exo.setVideoTextureView(view)
+            val id = loadedId
+            if (id != null && awaitingFirstFrameForId == id && exo.playbackState == Player.STATE_READY) {
+                exo.playWhenReady = true
+            }
             repaint()
         }
-        refresh()
+        if (loadedId == null) refresh() else startSync()
         return release@{
             val wasTop = top() === view
             surfaces.removeAll { it.view === view }
@@ -339,12 +361,46 @@ object MusicVideoEngine {
         }
     }
 
+    /**
+     * Begins loading [videoId] and arms the audio hold immediately when a video starts,
+     * before its TextureView surface has even finished mounting, so audio never plays
+     * ahead of the first rendered video frame.
+     */
+    fun prewarmForVideo(context: Context, videoId: String) {
+        if (videoId in noPicture || !MusicOnlyPlayback.showsPicture(videoId)) return
+        releaseJob?.cancel()
+        ensurePlayer(context.applicationContext)
+        armAudioHold(videoId)
+        if (loadedId != videoId) {
+            load(videoId)
+        }
+    }
+
+    private fun armAudioHold(videoId: String) {
+        awaitingFirstFrameForId = videoId
+        val audio = controller
+        if (audio != null && audio.currentMediaItem?.mediaId == videoId && (audio.isPlaying || audio.playWhenReady)) {
+            audio.pause()
+        }
+        holdTimeoutJob?.cancel()
+        holdTimeoutJob = scope.launch {
+            delay(6_000L)
+            if (awaitingFirstFrameForId == videoId) {
+                releaseAudioHold(videoId)
+            }
+        }
+    }
+
     private fun refresh() {
-        val song = if (surfaces.isEmpty()) null else wanted()
+        val song = wanted()
         if (song == null) {
-            // The picture is kept through the grace period after its last
-            // surface goes; a track change to one with none drops it now.
+            // Keep grace period if surface temporarily detached (e.g. minimized->expanded),
+            // otherwise unload cleanly.
             if (surfaces.isNotEmpty() || wanted()?.videoId != loadedId) unload()
+            return
+        }
+        // Only load/hold automatically if a surface exists OR awaitingFirstFrame was prewarmed.
+        if (surfaces.isEmpty() && awaitingFirstFrameForId != song.videoId) {
             return
         }
         if (song.videoId == loadedId) {
@@ -421,24 +477,17 @@ object MusicVideoEngine {
     }
 
     private fun load(videoId: String) {
-        unload()
+        unload(clearHold = awaitingFirstFrameForId != videoId)
         loadedId = videoId
         val audio = controller
-        val shouldHoldAudio = surfaces.isNotEmpty() &&
-            audio != null &&
-            audio.currentMediaItem?.mediaId == videoId &&
-            (audio.playWhenReady || audio.isPlaying) &&
-            audio.currentPosition < 2_500L
-        if (shouldHoldAudio && audio != null) {
-            awaitingFirstFrameForId = videoId
-            audio.pause()
-            holdTimeoutJob?.cancel()
-            holdTimeoutJob = scope.launch {
-                delay(4_000L)
-                if (awaitingFirstFrameForId == videoId) {
-                    releaseAudioHold(videoId)
-                }
-            }
+        if (awaitingFirstFrameForId == videoId || (
+                surfaces.isNotEmpty() &&
+                    audio != null &&
+                    audio.currentMediaItem?.mediaId == videoId &&
+                    audio.currentPosition < 2_500L
+                )
+        ) {
+            armAudioHold(videoId)
         }
         val cap = capFor(videoId)
         loadedCap = cap
@@ -452,16 +501,13 @@ object MusicVideoEngine {
                 TrackLog.w(TAG, "video: no picture (${e.reason}): ${e.message}", about = videoId)
                 if (loadedId != videoId) return@launch
                 loadedId = null
-                // Settled until something changes it: the age gate by a sign-in
-                // (which clears [noPicture]), the rest not at all. A network
-                // failure is asked again on the next surface or track change.
                 if (e.reason != StreamResolveException.Reason.NETWORK) noPicture += videoId
+                releaseAudioHold(videoId)
                 return@launch
             } catch (e: Exception) {
-                // Not remembered as pictureless: the next surface or track
-                // change asks again.
                 TrackLog.w(TAG, "video: couldn't resolve the picture: ${e.message}", about = videoId)
                 if (loadedId == videoId) loadedId = null
+                releaseAudioHold(videoId)
                 return@launch
             }
             if (loadedId != videoId) return@launch
@@ -469,6 +515,7 @@ object MusicVideoEngine {
             if (stream == null || stream.aspect < MIN_VIDEO_ASPECT) {
                 noPicture += videoId
                 loadedId = null
+                releaseAudioHold(videoId)
                 return@launch
             }
             val exo = player ?: return@launch
@@ -480,13 +527,13 @@ object MusicVideoEngine {
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
             val start = if (awaitingFirstFrameForId == videoId) {
-                controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                0L
             } else {
                 (controller?.currentPosition?.coerceAtLeast(0L) ?: 0L) + seekLeadMs
             }
             exo.setMediaSource(source, start)
             exo.playWhenReady = if (awaitingFirstFrameForId == videoId) {
-                true
+                surfaces.isNotEmpty()
             } else {
                 controller?.isPlaying == true
             }
@@ -509,7 +556,11 @@ object MusicVideoEngine {
             exo.seekTo(pos)
         }
         exo.playWhenReady = true
-        audio.play()
+        if (loadedId == videoId && exo.playbackState != Player.STATE_IDLE) {
+            audio.play()
+        } else if (videoId in noPicture || loadedId == null) {
+            audio.play()
+        }
     }
 
     private fun cachedStream(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
@@ -521,12 +572,14 @@ object MusicVideoEngine {
         return stream
     }
 
-    private fun unload() {
+    private fun unload(clearHold: Boolean = true) {
         loadJob?.cancel()
         loadJob = null
-        holdTimeoutJob?.cancel()
-        holdTimeoutJob = null
-        awaitingFirstFrameForId = null
+        if (clearHold) {
+            holdTimeoutJob?.cancel()
+            holdTimeoutJob = null
+            awaitingFirstFrameForId = null
+        }
         syncJob?.cancel()
         syncJob = null
         loadedId = null

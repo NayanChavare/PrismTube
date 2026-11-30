@@ -67,7 +67,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -547,8 +549,35 @@ fun DetailScreen(
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
             // bars at either end of the screen are already fading into.
-            val pageColor = if (isArtist) palette.wash else palette.background
+            val isYouTubeChannel = isArtist && (
+                page.browseId.startsWith("UC") ||
+                    page.bannerUrl != null ||
+                    page.channelHandle != null ||
+                    songs.any { it.isVideo }
+                )
+            val pageColor = if (isArtist && !isYouTubeChannel) palette.wash else palette.background
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
+                if (isYouTubeChannel) {
+                    YouTubeChannelContent(
+                        page = page,
+                        songs = songs,
+                        queue = queue,
+                        listState = listState,
+                        contentPadding = contentPadding,
+                        maxWidth = maxWidth,
+                        palette = palette,
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
+                        onPlay = onPlay,
+                        onShuffle = onShuffle,
+                        onSongClick = onSongClick,
+                        onSongLongPress = onSongLongPress,
+                        onSectionItemClick = onSectionItemClick,
+                        onSectionItemLongPress = onSectionItemLongPress,
+                        onToggleSubscription = onToggleSubscription,
+                    )
+                    return@BoxWithConstraints
+                }
                 // Measured rather than read off the window. The player runs
                 // full-screen at every window size, so this page's own width in
                 // landscape is the *whole* window. Straight off that width, the ratio hands back
@@ -2498,6 +2527,387 @@ private fun DetailPage.placeholderIcon(): ImageVector = deviceFolderIcon(browseI
     type == BrowseType.ALBUM -> Icons.Rounded.Album
     type == BrowseType.PLAYLIST -> Icons.AutoMirrored.Rounded.QueueMusic
     else -> BitChordIcons.MusicNote
+}
+
+private enum class ChannelTab(val label: String) {
+    VIDEOS("Videos"),
+    HOME("Home"),
+    PLAYLISTS("Playlists"),
+    ABOUT("About"),
+}
+
+@Composable
+private fun YouTubeChannelContent(
+    page: DetailPage,
+    songs: List<Song>,
+    queue: List<Song>,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+    maxWidth: Dp,
+    palette: ArtworkPalette,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onPlay: (List<Song>) -> Unit,
+    onShuffle: (List<Song>) -> Unit,
+    onSongClick: (List<Song>, Int) -> Unit,
+    onSongLongPress: (Song) -> Unit,
+    onSectionItemClick: (ShelfItem) -> Unit,
+    onSectionItemLongPress: ((ShelfItem) -> Unit)?,
+    onToggleSubscription: (() -> Unit)?,
+) {
+    var selectedTab by rememberSaveable(page.browseId) { mutableIntStateOf(0) }
+    val tabs = remember(page.sections, page.channelPlaylists, page.description) {
+        buildList {
+            add(ChannelTab.VIDEOS)
+            if (page.sections.isNotEmpty()) add(ChannelTab.HOME)
+            if (page.channelPlaylists.isNotEmpty()) add(ChannelTab.PLAYLISTS)
+            if (!page.description.isNullOrBlank()) add(ChannelTab.ABOUT)
+        }
+    }
+    val activeTab = tabs.getOrElse(selectedTab) { ChannelTab.VIDEOS }
+    val videoColumns = when {
+        maxWidth >= 900.dp -> 3
+        maxWidth >= 600.dp -> 2
+        else -> 1
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(
+            top = contentPadding.calculateTopPadding() + 8.dp,
+            bottom = contentPadding.calculateBottomPadding() + 24.dp,
+        ),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (!page.bannerUrl.isNullOrBlank()) {
+            item(key = "ch-banner") {
+                AsyncImage(
+                    model = page.bannerUrl,
+                    contentDescription = "${page.title} banner",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PAGE_GUTTER)
+                        .height(if (maxWidth >= 600.dp) 180.dp else 110.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+
+        item(key = "ch-identity") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PAGE_GUTTER),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!page.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = page.thumbnailUrl,
+                        contentDescription = page.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = page.title.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = page.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = palette.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val metaLine = listOfNotNull(
+                        page.channelHandle?.takeIf { it.isNotBlank() },
+                        page.subscriberCountText?.takeIf { it.isNotBlank() },
+                        page.videoCountText?.takeIf { it.isNotBlank() },
+                    ).joinToString(" • ")
+                    if (metaLine.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = metaLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.onBackgroundVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "ch-actions") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PAGE_GUTTER, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                page.subscription?.let { sub ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (sub.subscribed) {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(enabled = onToggleSubscription != null) {
+                                onToggleSubscription?.invoke()
+                            },
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(if (sub.subscribed) R.string.subscribed else R.string.subscribe),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (sub.subscribed) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.background
+                                },
+                            )
+                        }
+                    }
+                }
+                if (songs.isNotEmpty()) {
+                    ActionPill(
+                        icon = BitChordIcons.Play,
+                        label = stringResource(R.string.play),
+                        onClick = { onPlay(songs) },
+                        filled = page.subscription == null,
+                        size = 40.dp,
+                    )
+                    ActionPill(
+                        icon = BitChordIcons.Shuffle,
+                        label = stringResource(R.string.shuffle),
+                        onClick = { onShuffle(songs) },
+                        filled = false,
+                        size = 40.dp,
+                    )
+                }
+            }
+        }
+
+        item(key = "ch-tabs") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
+            ) {
+                itemsIndexed(tabs) { index, tab ->
+                    val selected = tab == activeTab
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onBackground
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { selectedTab = index },
+                    ) {
+                        Text(
+                            text = if (tab == ChannelTab.VIDEOS && songs.isNotEmpty()) {
+                                "${tab.label} (${songs.size}${if (page.continuation != null) "+" else ""})"
+                            } else {
+                                tab.label
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.background
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        when (activeTab) {
+            ChannelTab.VIDEOS -> {
+                when (val s = page.songs) {
+                    is UiState.Loading -> detailSkeleton(true)
+                    is UiState.Error -> item { MessageState(s.message) }
+                    is UiState.Success -> {
+                        if (songs.isEmpty()) {
+                            item { MessageState("No videos uploaded yet") }
+                        } else if (videoColumns <= 1) {
+                            itemsIndexed(
+                                items = songs,
+                                key = { idx, song -> "ch-vid:$idx:${song.videoId}" },
+                            ) { index, song ->
+                                val isCurrent = currentSong?.videoId == song.videoId
+                                YouTubeVideoFeedCard(
+                                    item = ShelfItem(
+                                        title = song.title,
+                                        subtitle = song.artist,
+                                        thumbnailUrl = song.thumbnailUrl,
+                                        videoId = song.videoId,
+                                        durationText = song.durationText,
+                                        channelId = song.artistId ?: page.browseId,
+                                        channelAvatarUrl = page.thumbnailUrl,
+                                        isVideo = true,
+                                    ),
+                                    onClick = { onSongClick(queue, index) },
+                                    onLongPress = { onSongLongPress(song) },
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && isPlaying,
+                                    modifier = Modifier.padding(bottom = 18.dp),
+                                )
+                            }
+                        } else {
+                            val rows = songs.chunked(videoColumns)
+                            itemsIndexed(
+                                items = rows,
+                                key = { rIdx, row -> "ch-vgrid:$rIdx:${row.firstOrNull()?.videoId.orEmpty()}" },
+                            ) { rowIdx, row ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = PAGE_GUTTER)
+                                        .padding(bottom = 18.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    for (col in 0 until videoColumns) {
+                                        val song = row.getOrNull(col)
+                                        if (song != null) {
+                                            val absIndex = rowIdx * videoColumns + col
+                                            val isCurrent = currentSong?.videoId == song.videoId
+                                            YouTubeVideoFeedCard(
+                                                item = ShelfItem(
+                                                    title = song.title,
+                                                    subtitle = song.artist,
+                                                    thumbnailUrl = song.thumbnailUrl,
+                                                    videoId = song.videoId,
+                                                    durationText = song.durationText,
+                                                    channelId = song.artistId ?: page.browseId,
+                                                    channelAvatarUrl = page.thumbnailUrl,
+                                                    isVideo = true,
+                                                ),
+                                                onClick = { onSongClick(queue, absIndex) },
+                                                onLongPress = { onSongLongPress(song) },
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlaying,
+                                                horizontalMargin = 0.dp,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ChannelTab.HOME -> {
+                items(page.sections) { shelf ->
+                    Column(Modifier.padding(bottom = 18.dp)) {
+                        if (shelf.title.isNotBlank() && !shelf.title.equals("Home", ignoreCase = true)) {
+                            SectionHeading(
+                                title = shelf.title,
+                                palette = palette,
+                                horizontalPadding = PAGE_GUTTER,
+                            )
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(shelf.items) { item ->
+                                SectionCard(
+                                    item = item,
+                                    palette = palette,
+                                    onClick = { onSectionItemClick(item) },
+                                    onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                                    modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            ChannelTab.PLAYLISTS -> {
+                val rows = page.channelPlaylists.chunked(videoColumns.coerceAtLeast(2))
+                itemsIndexed(rows) { _, row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER)
+                            .padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        for (col in 0 until videoColumns.coerceAtLeast(2)) {
+                            val item = row.getOrNull(col)
+                            if (item != null) {
+                                SectionCard(
+                                    item = item,
+                                    palette = palette,
+                                    onClick = { onSectionItemClick(item) },
+                                    onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            ChannelTab.ABOUT -> {
+                item(key = "ch-about") {
+                    AboutSection(
+                        title = "About ${page.title}",
+                        text = page.description,
+                        palette = palette,
+                        horizontalPadding = PAGE_GUTTER,
+                        stats = {
+                            ArtistStatsRow(
+                                subscriberCountText = page.subscriberCountText,
+                                monthlyListenerCount = page.videoCountText,
+                                palette = palette,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** "10 tracks" → "10 Tracks", "playlist" → "Playlist". */

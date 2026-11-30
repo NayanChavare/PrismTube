@@ -132,7 +132,12 @@ class PlayerSheetMotion(
     }
 
     /** How far below fully open the player is: what [PlayerDock] is told. */
-    fun position(): Float = if (holding) held else sheetOffset()
+    fun position(): Float = when {
+        holding -> held
+        sheet != null -> sheetOffset()
+        shown() -> 0f
+        else -> travel().takeIf { it > 0f } ?: Float.NaN
+    }
 
     /**
      * What the sheet's content adds to the sheet's own offset to stand at
@@ -282,6 +287,20 @@ class PlayerSheetMotion(
             pullStartAt = held
             pullStartNanos = System.nanoTime()
             setShown(true)
+        }
+        settle?.cancel()
+        held = (held + delta).coerceIn(0f, travel())
+    }
+
+    /** Downward drag started directly inside an already-open Watch player. */
+    fun dragFromOpen(delta: Float) {
+        if (!holding) {
+            if (delta <= 0f || !shown()) return
+            settle?.cancel()
+            closing = false
+            held = 0f
+            pullStartAt = 0f
+            pullStartNanos = System.nanoTime()
         }
         settle?.cancel()
         held = (held + delta).coerceIn(0f, travel())

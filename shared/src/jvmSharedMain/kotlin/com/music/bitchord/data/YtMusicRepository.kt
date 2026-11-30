@@ -965,9 +965,19 @@ object YtMusicRepository {
         return response
     }
 
+    /** Web continuation tokens belonging to regular YouTube `WEB` channel Videos feeds. */
+    private val webContinuationTokens = ConcurrentHashMap.newKeySet<String>()
+
     /** The page [SongPage.continuation] points at. */
     suspend fun moreSongs(token: String): Result<SongPage> = call("browse:more") {
-        pageOf(Innertube.browseContinuation(token), showByToken[token])
+        if (webContinuationTokens.remove(token)) {
+            val response = Innertube.webBrowseContinuation(token)
+            val parsed = InnertubeParser.parseWebChannelPage(response, "")
+            parsed.moreSongsContinuation?.let { webContinuationTokens += it }
+            SongPage(songs = parsed.songs, continuation = parsed.moreSongsContinuation)
+        } else {
+            pageOf(Innertube.browseContinuation(token), showByToken[token])
+        }
     }
 
     /**
@@ -1301,27 +1311,41 @@ object YtMusicRepository {
             }
             val landingDeferred = async {
                 runCatching {
-                    InnertubeParser.parseWebChannelPage(
-                        Innertube.webBrowse(browseId),
-                        browseId,
-                    )
+                    val landingJson = Innertube.webBrowse(browseId)
+                    InnertubeParser.parseWebChannelPage(landingJson, browseId)
+                        .copy(sections = InnertubeParser.parseWebHome(landingJson, "Home"))
                 }.getOrNull()
+            }
+            val playlistsDeferred = async {
+                runCatching {
+                    InnertubeParser.parseWebChannelPlaylists(
+                        Innertube.webBrowse(browseId, params = "EglwbGF5bGlzdHPyBgQKAkIA"),
+                    )
+                }.getOrDefault(emptyList())
             }
             val videosPage = videosDeferred.await()
             val landingPage = landingDeferred.await()
-            if (videosPage != null && videosPage.songs.isNotEmpty()) {
+            val playlists = playlistsDeferred.await()
+            val merged = if (videosPage != null && videosPage.songs.isNotEmpty()) {
                 videosPage.copy(
                     name = videosPage.name ?: landingPage?.name,
                     thumbnailUrl = videosPage.thumbnailUrl ?: landingPage?.thumbnailUrl,
+                    bannerUrl = videosPage.bannerUrl ?: landingPage?.bannerUrl,
+                    channelHandle = videosPage.channelHandle ?: landingPage?.channelHandle,
+                    videoCountText = videosPage.videoCountText ?: landingPage?.videoCountText,
                     description = videosPage.description ?: landingPage?.description,
                     subscriberCountText = videosPage.subscriberCountText ?: landingPage?.subscriberCountText,
                     subscription = videosPage.subscription ?: landingPage?.subscription,
+                    sections = landingPage?.sections.orEmpty(),
+                    channelPlaylists = playlists,
                 )
             } else if (landingPage != null && (landingPage.songs.isNotEmpty() || landingPage.name != null)) {
-                landingPage
+                landingPage.copy(channelPlaylists = playlists)
             } else {
                 InnertubeParser.parseArtistPage(Innertube.browse(browseId))
             }
+            merged.moreSongsContinuation?.let { webContinuationTokens += it }
+            merged
         }
     }
 

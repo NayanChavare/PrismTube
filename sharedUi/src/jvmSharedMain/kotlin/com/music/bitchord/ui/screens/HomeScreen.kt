@@ -168,11 +168,17 @@ fun HomeScreen(
     // LocalArtworkScrolling for why that is asked rather than provided.
     PausedWhileScrolling(listState) {
 
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val videoColumns = when {
+        maxWidth >= 900.dp -> 3
+        maxWidth >= 600.dp -> 2
+        else -> 1
+    }
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
         state = pullState,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
             state = listState,
@@ -231,6 +237,7 @@ fun HomeScreen(
                     }
                     itemsIndexedShelves(
                         shelves = state.data,
+                        videoColumns = videoColumns,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
@@ -243,6 +250,7 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
 
     }
@@ -271,6 +279,7 @@ fun HomeScreen(
 /** Recents mirrors the artist page's top-tracks pager; other shelves use square cards. */
 private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves: List<HomeShelf>,
+    videoColumns: Int = 1,
     onItemClick: (ShelfItem, String) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
     onChannelClick: ((ShelfItem) -> Unit)? = null,
@@ -280,8 +289,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onMoodsShowAll: () -> Unit = {},
 ) {
     shelves.forEachIndexed { index, shelf ->
-        // Regular YouTube video feeds render as full-width 16:9 vertical cards
-        // rather than horizontal music carousels.
+        // Regular YouTube video feeds render as responsive 16:9 vertical cards (1 col on phone, 2-3 cols on tablet).
         if (shelf.layout == ShelfLayout.VIDEO) {
             val showHeader = !shelf.title.equals("Recommended", ignoreCase = true) &&
                 !shelf.title.equals("YouTube Home", ignoreCase = true) &&
@@ -291,20 +299,56 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     SectionHeader(title = shelf.title, subtitle = shelf.subtitle)
                 }
             }
-            items(
-                items = shelf.items,
-                key = { item -> "yt-video:$index:${item.videoId ?: item.title}" },
-            ) { item ->
-                val isCurrent = currentSong != null && item.videoId == currentSong.videoId
-                YouTubeVideoFeedCard(
-                    item = item,
-                    onClick = { onItemClick(item, shelf.title) },
-                    onLongPress = onItemLongPress?.let { { it(item) } },
-                    onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
-                    isCurrent = isCurrent,
-                    isPlaying = isCurrent && isPlaying,
-                    modifier = Modifier.padding(bottom = 18.dp),
-                )
+            if (videoColumns <= 1) {
+                items(
+                    items = shelf.items,
+                    key = { item -> "yt-video:$index:${item.videoId ?: item.title}" },
+                ) { item ->
+                    val isCurrent = currentSong != null && item.videoId == currentSong.videoId
+                    YouTubeVideoFeedCard(
+                        item = item,
+                        onClick = { onItemClick(item, shelf.title) },
+                        onLongPress = onItemLongPress?.let { { it(item) } },
+                        onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && isPlaying,
+                        modifier = Modifier.padding(bottom = 18.dp),
+                    )
+                }
+            } else {
+                val rows = shelf.items.chunked(videoColumns)
+                items(
+                    count = rows.size,
+                    key = { rowIdx -> "yt-grid:$index:$rowIdx:${rows[rowIdx].firstOrNull()?.videoId.orEmpty()}" },
+                ) { rowIdx ->
+                    val rowItems = rows[rowIdx]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER)
+                            .padding(bottom = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        for (col in 0 until videoColumns) {
+                            val item = rowItems.getOrNull(col)
+                            if (item != null) {
+                                val isCurrent = currentSong != null && item.videoId == currentSong.videoId
+                                YouTubeVideoFeedCard(
+                                    item = item,
+                                    onClick = { onItemClick(item, shelf.title) },
+                                    onLongPress = onItemLongPress?.let { { it(item) } },
+                                    onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && isPlaying,
+                                    horizontalMargin = 0.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
             return@forEachIndexed
         }
@@ -537,6 +581,7 @@ fun YouTubeVideoFeedCard(
     onChannelClick: (() -> Unit)? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    horizontalMargin: androidx.compose.ui.unit.Dp = PAGE_GUTTER,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -548,7 +593,7 @@ fun YouTubeVideoFeedCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PAGE_GUTTER)
+                .padding(horizontal = horizontalMargin)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(14.dp))
                 .thumbnailBorder(RoundedCornerShape(14.dp))
@@ -584,7 +629,7 @@ fun YouTubeVideoFeedCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = PAGE_GUTTER, end = 6.dp),
+                .padding(start = horizontalMargin, end = if (horizontalMargin == 0.dp) 0.dp else 6.dp),
             verticalAlignment = Alignment.Top,
         ) {
             val channelLabel = item.subtitle.substringBefore(" • ").trim()

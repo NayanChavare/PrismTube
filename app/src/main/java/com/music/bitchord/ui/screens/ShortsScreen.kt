@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,7 +67,8 @@ import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.lightweightLiquidGlass
-import com.music.bitchord.ui.player.AndroidMusicVideo
+import com.music.bitchord.ui.player.ShortsPlayerEngine
+import com.music.bitchord.ui.player.ShortsVideoSurface
 import com.music.bitchord.ui.player.VideoCommentsContent
 
 /**
@@ -75,9 +79,7 @@ import com.music.bitchord.ui.player.VideoCommentsContent
 @Composable
 fun ShortsScreen(
     state: UiState<List<ShortVideo>>,
-    isPlaying: Boolean,
     onActiveShortChanged: (ShortVideo) -> Unit,
-    onTogglePlayPause: () -> Unit,
     onToggleLike: (ShortVideo) -> Unit,
     onShare: (ShortVideo) -> Unit,
     onSave: (ShortVideo) -> Unit,
@@ -86,6 +88,8 @@ fun ShortsScreen(
     onLoadMore: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val isPlaying by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
+    val renderedVideoId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
     var commentsShort by remember { mutableStateOf<ShortVideo?>(null) }
 
     when (state) {
@@ -158,8 +162,9 @@ fun ShortsScreen(
                     short = short,
                     isActive = isActive,
                     isPlaying = isPlaying,
+                    videoRendered = renderedVideoId == short.videoId,
                     bottomInset = contentPadding.calculateBottomPadding(),
-                    onTogglePlayPause = onTogglePlayPause,
+                    onTogglePlayPause = ShortsPlayerEngine::togglePlayPause,
                     onToggleLike = { onToggleLike(short) },
                     onOpenComments = { commentsShort = short },
                     onShare = { onShare(short) },
@@ -215,6 +220,7 @@ private fun ShortVideoPage(
     short: ShortVideo,
     isActive: Boolean,
     isPlaying: Boolean,
+    videoRendered: Boolean,
     bottomInset: androidx.compose.ui.unit.Dp,
     onTogglePlayPause: () -> Unit,
     onToggleLike: () -> Unit,
@@ -222,53 +228,66 @@ private fun ShortVideoPage(
     onShare: () -> Unit,
     onSave: () -> Unit,
 ) {
-    var videoRendered by remember(short.videoId) { mutableStateOf(false) }
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
     val isLiked = likeOverrides[short.videoId] == LikeStatus.LIKE
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onTogglePlayPause,
-            ),
+            .background(Color.Black),
+        contentAlignment = Alignment.Center,
     ) {
-        if (!videoRendered || !isActive) {
-            AsyncImage(
-                model = short.thumbnailUrl,
-                contentDescription = short.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+        val isTablet = maxWidth >= 600.dp
+        val frameShape = if (isTablet) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
+        val stageModifier = if (isTablet) {
+            Modifier
+                .padding(vertical = 16.dp)
+                .widthIn(max = 460.dp)
+                .aspectRatio(9f / 16f)
+                .clip(frameShape)
+        } else {
+            Modifier.fillMaxSize()
         }
-        if (isActive) {
-            AndroidMusicVideo(
-                videoId = short.videoId,
-                fit = false,
-                onRenderedChanged = { videoRendered = it },
-                priority = 2,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (!videoRendered) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(24.dp),
-                    )
+
+        Box(
+            modifier = stageModifier
+                .background(Color(0xFF0C0C0E))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onTogglePlayPause,
+                ),
+        ) {
+            if (!videoRendered || !isActive) {
+                AsyncImage(
+                    model = short.thumbnailUrl,
+                    contentDescription = short.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (isActive) {
+                ShortsVideoSurface(
+                    videoId = short.videoId,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (!videoRendered) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
-        }
 
         // Subtle readability scrim at top & bottom edges over the vertical video.
         Box(
@@ -338,6 +357,7 @@ private fun ShortVideoPage(
                 highlighted = false,
                 onClick = onSave,
             )
+        }
         }
     }
 }

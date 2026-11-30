@@ -749,6 +749,10 @@ data class DetailPage(
     val subscriberCountText: String? = null,
     /** "3.4M monthly listeners" off an artist page's header. */
     val monthlyListenerCount: String? = null,
+    val bannerUrl: String? = null,
+    val channelHandle: String? = null,
+    val videoCountText: String? = null,
+    val channelPlaylists: List<ShelfItem> = emptyList(),
     /**
      * Whether this artist's channel can be subscribed to and whether it already
      * is — null when the page doesn't offer it. Only ever set for an artist page
@@ -801,6 +805,16 @@ data class ArtistPage(
     val subscriberCountText: String? = null,
     /** "3.4M monthly listeners", off the same header. */
     val monthlyListenerCount: String? = null,
+    /** Channel banner artwork URL when viewing a YouTube channel. */
+    val bannerUrl: String? = null,
+    /** Channel `@handle` when available on a YouTube channel header. */
+    val channelHandle: String? = null,
+    /** Video count text (e.g. "420 videos") from a YouTube channel header. */
+    val videoCountText: String? = null,
+    /** Continuation token for the channel's Videos grid so every video can paginate. */
+    val moreSongsContinuation: String? = null,
+    /** Playlists published on this YouTube channel. */
+    val channelPlaylists: List<ShelfItem> = emptyList(),
     /** The header's subscribe button, when the page carries one. */
     val subscription: SubscriptionState? = null,
     /** The header's Mix button: the artist's radio, them and the artists around them. */

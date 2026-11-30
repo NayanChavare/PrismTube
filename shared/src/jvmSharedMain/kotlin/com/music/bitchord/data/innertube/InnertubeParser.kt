@@ -236,10 +236,18 @@ object InnertubeParser {
             ?: metadata.o("avatar").a("thumbnails").best()
             ?: legacy.o("avatar").a("thumbnails").best()
 
+        val bannerUrl = pageHeader.o("banner").o("imageBannerViewModel").o("image").a("sources")?.lastOrNull().s("url")
+            ?: legacy.o("banner").a("thumbnails").best()
+            ?: legacy.o("tvBanner").a("thumbnails").best()
+
         val metadataRows = pageHeader.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
-        val subPart = metadataRows.flatMap { it.a("metadataParts").orEmpty() }
+        val metadataTexts = metadataRows.flatMap { it.a("metadataParts").orEmpty() }
             .mapNotNull { it.o("text").s("content")?.takeIf { t -> t.isNotBlank() } }
-            .firstOrNull { it.contains("subscriber", ignoreCase = true) }
+        val channelHandle = metadataTexts.firstOrNull { it.startsWith("@") }
+            ?: legacy.o("channelHandleText").webText().takeIf { it.isNotBlank() }
+        val subPart = metadataTexts.firstOrNull { it.contains("subscriber", ignoreCase = true) }
+        val videoCountText = metadataTexts.firstOrNull { it.contains("video", ignoreCase = true) }
+            ?: legacy.o("videosCountText").webText().takeIf { it.isNotBlank() }
         val subscriberCount = subPart ?: legacy.o("subscriberCountText").webText().takeIf { it.isNotBlank() }
         val description = metadata.s("description")?.takeIf { it.isNotBlank() }
             ?: pageHeader.o("description").o("descriptionPreviewViewModel").o("description").s("content")
@@ -316,6 +324,7 @@ object InnertubeParser {
             }
         }
 
+        val nextContinuation = continuationToken(response)
         return ArtistPage(
             songs = videos,
             moreSongsBrowseId = null,
@@ -324,8 +333,63 @@ object InnertubeParser {
             name = name,
             description = description,
             subscriberCountText = subscriberCount,
+            bannerUrl = bannerUrl,
+            channelHandle = channelHandle,
+            videoCountText = videoCountText,
+            moreSongsContinuation = nextContinuation,
             subscription = subscription,
         )
+    }
+
+    /** Parses playlists from a channel's Playlists tab (`EglwbGF5bGlzdHPyBgQKAkIA`). */
+    fun parseWebChannelPlaylists(response: JsonObject): List<ShelfItem> {
+        val seen = HashSet<String>()
+        return buildList {
+            for (r in collectRenderers(response, "gridPlaylistRenderer")) {
+                val id = r.s("playlistId") ?: continue
+                val browseId = if (id.startsWith("VL")) id else "VL$id"
+                if (!seen.add(browseId)) continue
+                val title = r.o("title").webText().takeIf { it.isNotBlank() } ?: continue
+                val count = r.o("videoCountShortText").webText()
+                    .ifBlank { r.o("videoCountText").webText() }
+                val thumb = r.o("thumbnail").a("thumbnails").best()
+                add(
+                    ShelfItem(
+                        title = title,
+                        subtitle = if (count.isNotBlank()) "$count videos" else "Playlist",
+                        thumbnailUrl = thumb,
+                        browseId = browseId,
+                        isVideo = false,
+                    ),
+                )
+            }
+            for (r in collectRenderers(response, "lockupViewModel")) {
+                val contentType = r.s("contentType").orEmpty()
+                if (!contentType.contains("PLAYLIST", ignoreCase = true)) continue
+                val id = r.s("contentId") ?: continue
+                val browseId = if (id.startsWith("VL") || id.startsWith("PL")) id else "VL$id"
+                if (!seen.add(browseId)) continue
+                val meta = r.o("metadata").o("lockupMetadataViewModel")
+                val title = meta.o("title").s("content")?.takeIf { it.isNotBlank() } ?: continue
+                val rows = meta.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
+                val sub = rows.flatMap { it.a("metadataParts").orEmpty() }
+                    .mapNotNull { it.o("text").s("content") }
+                    .joinToString(" • ")
+                    .ifBlank { "Playlist" }
+                val thumb = r.o("contentImage").o("collectionThumbnailViewModel")
+                    .o("primaryThumbnail").o("thumbnailViewModel")
+                    .o("image").a("sources")?.lastOrNull().s("url")
+                add(
+                    ShelfItem(
+                        title = title,
+                        subtitle = sub,
+                        thumbnailUrl = thumb,
+                        browseId = browseId,
+                        isVideo = false,
+                    ),
+                )
+            }
+        }
     }
 
     /** Parses videos from a regular YouTube `WEB` playlist (`playlistVideoRenderer` / `lockupViewModel`). */

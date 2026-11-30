@@ -3005,6 +3005,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             /** Artist header stats — see [DetailPage.subscriberCountText]. */
             var subscriberCountText: String? = null
             var monthlyListenerCount: String? = null
+            var bannerUrl: String? = null
+            var channelHandle: String? = null
+            var videoCountText: String? = null
+            var channelPlaylists: List<ShelfItem> = emptyList()
             /** Whether this artist is subscribed to — see [DetailPage.subscription]. */
             var subscription: SubscriptionState? = null
             val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
@@ -3054,8 +3058,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             description = page.description
                             subscriberCountText = page.subscriberCountText
                             monthlyListenerCount = page.monthlyListenerCount
+                            bannerUrl = page.bannerUrl
+                            channelHandle = page.channelHandle
+                            videoCountText = page.videoCountText
+                            channelPlaylists = page.channelPlaylists
+                            more = page.moreSongsContinuation
                             subscription = page.subscription
-                            if (page.songs.isEmpty()) {
+                            if (page.songs.isEmpty() && page.sections.isEmpty() && page.channelPlaylists.isEmpty()) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
                                 UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
@@ -3121,6 +3130,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         description = description,
                         subscriberCountText = subscriberCountText,
                         monthlyListenerCount = monthlyListenerCount,
+                        bannerUrl = bannerUrl,
+                        channelHandle = channelHandle,
+                        videoCountText = videoCountText,
+                        channelPlaylists = channelPlaylists,
                         subscription = subscription,
                     )
                 } else {

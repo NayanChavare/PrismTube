@@ -979,6 +979,11 @@ fun NowPlayingScreen(
     onPlayRelated: (Song) -> Unit = {},
     onShare: () -> Unit = {},
     onMinimize: () -> Unit = {},
+    bottomInset: Dp = 0.dp,
+    expandFraction: Float = 1f,
+    onDragDown: (Float) -> Unit = {},
+    onDragEnd: (Float) -> Unit = {},
+    onVideoFullscreenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -1112,6 +1117,9 @@ fun NowPlayingScreen(
         if (!fullscreenInPlace || !videoMode) inPlaceFullscreen = false
     }
     val videoFullscreen = videoMode && if (fullscreenInPlace) inPlaceFullscreen else sideways
+    val latestFullscreenCb by rememberUpdatedState(onVideoFullscreenChanged)
+    LaunchedEffect(videoFullscreen) { latestFullscreenCb(videoFullscreen) }
+    DisposableEffect(Unit) { onDispose { latestFullscreenCb(false) } }
     val enterFullscreen = {
         if (fullscreenInPlace) {
             inPlaceFullscreen = true
@@ -2248,8 +2256,8 @@ fun NowPlayingScreen(
         // look at and keeps the subtree drawing.
         .graphicsLayer { alpha = if (docking()) dockFade().coerceAtLeast(DOCK_FADE_FLOOR) else 1f }
 
-    // Video Watch mode keeps the live video sheet visible throughout the spring slide,
-    // fading gently only as it settles into the mini-player pill.
+    // Video Watch mode keeps the live video sheet visible cleanly while the
+    // outer in-activity container morphs its frame straight into the Mini Player.
     val videoDockHost: Modifier = Modifier
         .then(
             if (dock != null) {
@@ -2267,10 +2275,6 @@ fun NowPlayingScreen(
                 Modifier
             },
         )
-        .graphicsLayer {
-            val t = dockT()
-            alpha = if (t < 1f) (t / 0.35f).coerceIn(0f, 1f) else 1f
-        }
 
     // The ⋯ menu's frost for the drawers and popups over the player — see
     // [FrostedPlayerFrame], which records the player for it and draws them
@@ -2773,6 +2777,11 @@ fun NowPlayingScreen(
                         )
                     }
                 },
+                windowWidth = windowWidth,
+                bottomInset = bottomInset,
+                expandFraction = expandFraction,
+                onDragDown = onDragDown,
+                onDragEnd = onDragEnd,
                 modifier = Modifier.fillMaxSize().then(videoDockHost),
             )
         } else {

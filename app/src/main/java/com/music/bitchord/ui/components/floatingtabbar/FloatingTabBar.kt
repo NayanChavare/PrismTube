@@ -273,7 +273,7 @@ fun FloatingTabBar(
 class FloatingTabBarScrollConnection(
     initialIsInline: Boolean = false,
     private val scrollThresholdPx: Float,
-    private val inlineBehavior: FloatingTabBarInlineBehavior = FloatingTabBarInlineBehavior.OnScrollDown
+    var inlineBehavior: FloatingTabBarInlineBehavior = FloatingTabBarInlineBehavior.OnScrollDown
 ) : NestedScrollConnection {
     var isInline by mutableStateOf(initialIsInline)
         private set

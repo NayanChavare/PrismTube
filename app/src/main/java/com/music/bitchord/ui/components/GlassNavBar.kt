@@ -70,7 +70,10 @@ import com.music.bitchord.ui.player.PlayerPlayPauseGlyph
 import com.music.bitchord.ui.player.rememberPlayerPlayPauseMotion
 import com.music.bitchord.ui.player.AndroidMusicVideo
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.lerp
 
 /**
  * The liquid glass navigation bar: the iOS 26 shape where the now playing
@@ -284,13 +287,16 @@ fun GlassNavBar(
 }
 
 /**
- * Collapsed Liquid Glass bar rendered while a Short is playing: matches the
- * collapsed Home scroll-down bar layout with a circular Home button on the
- * left and a wide pill displaying creator avatar, channel name, and description
- * preview on the right.
+ * Morphs continuously between the expanded 4-tab bar ([progress] = 0f) and the
+ * collapsed Shorts bar ([progress] = 1f): non-Home tabs contract smoothly into
+ * the circular Home button on the left as the Short playing info pill slides in
+ * from the right, and plays in exact reverse when tapping Home to exit Shorts.
  */
 @Composable
-fun ShortsGlassBottomBar(
+fun ShortsContractingNavBar(
+    progress: Float,
+    tabs: List<BottomTab>,
+    selectedIndex: Int,
     channelName: String,
     descriptionPreview: String,
     channelAvatarUrl: String?,
@@ -298,80 +304,194 @@ fun ShortsGlassBottomBar(
     onHomeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val t = progress.coerceIn(0f, 1f)
+    val contentColor = glassContentColor()
+    val unselectedColor = contentColor.copy(alpha = 0.65f)
+    val indicatorColor = glassIndicatorColor()
+    val horizontalGutter = lerp(NAV_BAR_GUTTER, INLINE_GUTTER, t)
+    val bottomPadding = lerp(NAV_BAR_LIFT, INLINE_LIFT, t)
+    val barHeight = lerp(62.dp, 48.dp, t)
+    val circleSize = 48.dp
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
         modifier = modifier
             .windowInsetsPadding(floatingBarInsets)
-            .padding(horizontal = INLINE_GUTTER, vertical = INLINE_LIFT)
+            .padding(horizontal = horizontalGutter)
+            .padding(bottom = bottomPadding)
             .fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .liquidGlass(shape = androidx.compose.foundation.shape.CircleShape)
-                .clickable(onClick = onHomeClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = com.music.bitchord.ui.icons.BitChordIcons.Home,
-                contentDescription = "Home",
-                tint = Color.White,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Spacer(Modifier.width(INLINE_SPACING))
+        val totalWidth = maxWidth
+        val gap = INLINE_SPACING * t
+        val homePillWidth = lerp(totalWidth, circleSize, t).coerceAtLeast(circleSize)
+        val infoWidth = (totalWidth - homePillWidth - gap).coerceAtLeast(0.dp)
+        val labelAlpha = (1f - t * 2.4f).coerceIn(0f, 1f)
+        val otherTabsAlpha = (1f - t * 2.1f).coerceIn(0f, 1f)
+        val infoAlpha = ((t - 0.14f) / 0.86f).coerceIn(0f, 1f)
+        val infoOffsetPx = with(density) { (44.dp * (1f - t)).toPx() }
+
         Row(
             modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .clip(RoundedCornerShape(50))
-                .liquidGlass(shape = RoundedCornerShape(50))
-                .clickable(onClick = onChannelClick)
-                .padding(horizontal = 12.dp),
+                .fillMaxWidth()
+                .height(barHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!channelAvatarUrl.isNullOrBlank()) {
-                coil3.compose.AsyncImage(
-                    model = channelAvatarUrl,
-                    contentDescription = channelName,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = channelName.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                    )
+            // Left Liquid Glass pill: starts full-width with all tabs and contracts cleanly into Home.
+            Row(
+                modifier = Modifier
+                    .width(homePillWidth)
+                    .height(barHeight)
+                    .clip(RoundedCornerShape(50))
+                    .liquidGlass(shape = RoundedCornerShape(50))
+                    .clickable(enabled = t > 0.5f, onClick = onHomeClick)
+                    .padding(lerp(PILL_INSET, 0.dp, t)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val isHome = index == 0
+                    val isSelected = index == selectedIndex
+                    val tint = if (isHome || isSelected) contentColor else unselectedColor
+                    if (isHome) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(50))
+                                .then(
+                                    if (isSelected && t < 0.8f) {
+                                        Modifier.background(indicatorColor.copy(alpha = indicatorColor.alpha * (1f - t)))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable(onClick = onHomeClick),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier.size(lerp(TAB_ICON_SIZE, 22.dp, t)),
+                            )
+                            if (labelAlpha > 0.02f) {
+                                Text(
+                                    text = tab.label,
+                                    style = tabLabelStyle(),
+                                    color = tint.copy(alpha = tint.alpha * labelAlpha),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip,
+                                    modifier = Modifier
+                                        .padding(top = TAB_ICON_LABEL_GAP * labelAlpha)
+                                        .graphicsLayer {
+                                            alpha = labelAlpha
+                                            scaleY = labelAlpha
+                                        },
+                                )
+                            }
+                        }
+                    } else if (otherTabsAlpha > 0.01f && t < 0.96f) {
+                        val tabWeight = (1f - t).coerceAtLeast(0.001f)
+                        Column(
+                            modifier = Modifier
+                                .weight(tabWeight)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(50))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.background(indicatorColor.copy(alpha = indicatorColor.alpha * otherTabsAlpha))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .graphicsLayer {
+                                    alpha = otherTabsAlpha
+                                    scaleX = (1f - 0.5f * t).coerceIn(0.2f, 1f)
+                                    scaleY = (1f - 0.35f * t).coerceIn(0.5f, 1f)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier.size(TAB_ICON_SIZE),
+                            )
+                            if (labelAlpha > 0.02f) {
+                                Text(
+                                    text = tab.label,
+                                    style = tabLabelStyle(),
+                                    color = tint.copy(alpha = tint.alpha * labelAlpha),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip,
+                                    modifier = Modifier.padding(top = TAB_ICON_LABEL_GAP),
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = channelName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (descriptionPreview.isNotBlank()) {
-                    Text(
-                        text = descriptionPreview,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+
+            if (infoWidth > 2.dp && infoAlpha > 0.01f) {
+                Spacer(Modifier.width(gap))
+                Row(
+                    modifier = Modifier
+                        .width(infoWidth)
+                        .height(circleSize)
+                        .graphicsLayer {
+                            alpha = infoAlpha
+                            translationX = infoOffsetPx
+                        }
+                        .clip(RoundedCornerShape(50))
+                        .liquidGlass(shape = RoundedCornerShape(50))
+                        .clickable(onClick = onChannelClick)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!channelAvatarUrl.isNullOrBlank()) {
+                        coil3.compose.AsyncImage(
+                            model = channelAvatarUrl,
+                            contentDescription = channelName,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(contentColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = channelName.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = contentColor,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = channelName,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (descriptionPreview.isNotBlank()) {
+                            Text(
+                                text = descriptionPreview,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = contentColor.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }

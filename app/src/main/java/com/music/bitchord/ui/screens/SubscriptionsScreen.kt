@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -130,76 +132,119 @@ fun SubscriptionsScreen(
         return
     }
 
-    PullToRefresh(
-        refreshing = refreshing,
-        onRefresh = onRefresh,
-        state = pullState,
-        modifier = modifier,
-    ) {
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(
-                top = contentPadding.calculateTopPadding() + 6.dp,
-                bottom = contentPadding.calculateBottomPadding() + 8.dp,
-            ),
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val videoColumns = when {
+            maxWidth >= 900.dp -> 3
+            maxWidth >= 600.dp -> 2
+            else -> 1
+        }
+        PullToRefresh(
+            refreshing = refreshing,
+            onRefresh = onRefresh,
+            state = pullState,
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (channels.isNotEmpty()) {
-                item(key = "sub-channels-strip") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp),
-                    ) {
-                        items(
-                            items = channels,
-                            key = { "sub-ch:${it.channelId}" },
-                        ) { channel ->
-                            SubscribedChannelChip(
-                                channel = channel,
-                                onClick = { onChannelClick(channel) },
-                            )
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    top = contentPadding.calculateTopPadding() + 6.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 8.dp,
+                ),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (channels.isNotEmpty()) {
+                    item(key = "sub-channels-strip") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp),
+                        ) {
+                            items(
+                                items = channels,
+                                key = { "sub-ch:${it.channelId}" },
+                            ) { channel ->
+                                SubscribedChannelChip(
+                                    channel = channel,
+                                    onClick = { onChannelClick(channel) },
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            when (state) {
-                is UiState.Loading -> feedSkeleton()
-                is UiState.Error -> item {
-                    MessageState(state.message, actionLabel = "Retry", onAction = onRetry)
-                }
-                is UiState.Success -> {
-                    val videos = state.data.flatMap { shelf ->
-                        shelf.items.map { shelf.title to it }
+                when (state) {
+                    is UiState.Loading -> feedSkeleton()
+                    is UiState.Error -> item {
+                        MessageState(state.message, actionLabel = "Retry", onAction = onRetry)
                     }
-                    if (videos.isEmpty()) {
-                        item {
-                            MessageState(
-                                message = "No recent videos from your subscriptions",
-                                actionLabel = "Refresh",
-                                onAction = onRetry,
-                            )
+                    is UiState.Success -> {
+                        val videos = state.data.flatMap { shelf ->
+                            shelf.items.map { shelf.title to it }
                         }
-                    } else {
-                        items(
-                            items = videos,
-                            key = { (shelfTitle, item) -> "sub:$shelfTitle:${item.videoId ?: item.title}" },
-                        ) { (shelfTitle, item) ->
-                            val isCurrent = currentSong != null && item.videoId == currentSong.videoId
-                            YouTubeVideoFeedCard(
-                                item = item,
-                                onClick = { onItemClick(item, shelfTitle) },
-                                onLongPress = onItemLongPress?.let { { it(item) } },
-                                onChannelClick = onVideoChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
-                                isCurrent = isCurrent,
-                                isPlaying = isCurrent && isPlaying,
-                                modifier = Modifier.padding(bottom = 18.dp),
-                            )
+                        if (videos.isEmpty()) {
+                            item {
+                                MessageState(
+                                    message = "No recent videos from your subscriptions",
+                                    actionLabel = "Refresh",
+                                    onAction = onRetry,
+                                )
+                            }
+                        } else if (videoColumns <= 1) {
+                            items(
+                                items = videos,
+                                key = { (shelfTitle, item) -> "sub:$shelfTitle:${item.videoId ?: item.title}" },
+                            ) { (shelfTitle, item) ->
+                                val isCurrent = currentSong != null && item.videoId == currentSong.videoId
+                                YouTubeVideoFeedCard(
+                                    item = item,
+                                    onClick = { onItemClick(item, shelfTitle) },
+                                    onLongPress = onItemLongPress?.let { { it(item) } },
+                                    onChannelClick = onVideoChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && isPlaying,
+                                    modifier = Modifier.padding(bottom = 18.dp),
+                                )
+                            }
+                            if (loadingMore) feedMoreSkeleton()
+                        } else {
+                            val rows = videos.chunked(videoColumns)
+                            items(
+                                count = rows.size,
+                                key = { rowIdx -> "sub-grid:$rowIdx:${rows[rowIdx].firstOrNull()?.second?.videoId.orEmpty()}" },
+                            ) { rowIdx ->
+                                val rowItems = rows[rowIdx]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = PAGE_GUTTER)
+                                        .padding(bottom = 18.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    for (col in 0 until videoColumns) {
+                                        val entry = rowItems.getOrNull(col)
+                                        if (entry != null) {
+                                            val (shelfTitle, item) = entry
+                                            val isCurrent = currentSong != null && item.videoId == currentSong.videoId
+                                            YouTubeVideoFeedCard(
+                                                item = item,
+                                                onClick = { onItemClick(item, shelfTitle) },
+                                                onLongPress = onItemLongPress?.let { { it(item) } },
+                                                onChannelClick = onVideoChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
+                                                isCurrent = isCurrent,
+                                                isPlaying = isCurrent && isPlaying,
+                                                horizontalMargin = 0.dp,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                            if (loadingMore) feedMoreSkeleton()
                         }
-                        if (loadingMore) feedMoreSkeleton()
                     }
                 }
             }
