@@ -203,7 +203,7 @@ internal fun FullscreenVideoPlayer(
  * fullscreen landscape player.
  */
 @Composable
-internal fun VideoLoadingBackdrop(modifier: Modifier = Modifier) {
+fun VideoLoadingBackdrop(modifier: Modifier = Modifier) {
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             color = Color.White,
