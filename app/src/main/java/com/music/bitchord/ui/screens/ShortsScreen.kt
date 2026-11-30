@@ -63,7 +63,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
-import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.components.lightweightLiquidGlass
 import com.music.bitchord.ui.player.AndroidMusicVideo
 import com.music.bitchord.ui.player.VideoCommentsContent
 
@@ -147,7 +147,7 @@ fun ShortsScreen(
             VerticalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                key = { index -> shorts[index].videoId },
+                key = { index -> "${shorts[index].videoId}#$index" },
                 modifier = modifier
                     .fillMaxSize()
                     .background(Color.Black),
@@ -359,7 +359,13 @@ private fun ShortGlassAction(
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .liquidGlass(shape = CircleShape),
+                // Lightweight Liquid Glass rim + translucent fill: ShortsScreen sits inside
+                // MainActivity's appBackdrop LayerBackdrop, so calling drawBackdrop/liquidGlass
+                // recursively inside ShortsScreen triggers an HWUI RenderNode infinite loop.
+                .lightweightLiquidGlass(
+                    shape = CircleShape,
+                    fallbackColor = Color(0x88141418),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

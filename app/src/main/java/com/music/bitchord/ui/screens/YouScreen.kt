@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -60,7 +59,6 @@ fun YouScreen(
     downloadCount: Int,
     onSignIn: () -> Unit,
     onSwitchAccount: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
     onPlayVideo: (Song) -> Unit,
@@ -83,7 +81,6 @@ fun YouScreen(
                 account = account,
                 onSignIn = onSignIn,
                 onSwitchAccount = onSwitchAccount,
-                onOpenSettings = onOpenSettings,
             )
         }
 
@@ -137,7 +134,6 @@ private fun YouAccountCard(
     account: Account?,
     onSignIn: () -> Unit,
     onSwitchAccount: () -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -207,13 +203,6 @@ private fun YouAccountCard(
                         Text("Sign in", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-            }
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
             }
         }
     }

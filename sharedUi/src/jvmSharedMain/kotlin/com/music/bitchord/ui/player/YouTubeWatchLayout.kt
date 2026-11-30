@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -91,6 +92,7 @@ internal fun YouTubeWatchLayout(
     onOpenQuality: () -> Unit,
     onEnterPip: () -> Unit,
     onOpenMenu: () -> Unit,
+    onMinimize: () -> Unit,
     onShare: () -> Unit,
     onOpenChannel: (String?, String) -> Unit,
     onPlayRelated: (Song) -> Unit,
@@ -171,6 +173,19 @@ internal fun YouTubeWatchLayout(
                             ),
                         ),
                 ) {
+                    IconButton(
+                        onClick = onMinimize,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Minimize",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)

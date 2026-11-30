@@ -20,10 +20,29 @@ enum class AudioQuality(
     val detail: String,
     val hourly: String,
 ) {
-    LOW(64, "Low", "~64 kbps · smallest download", "29 MB/hr"),
-    MEDIUM(Int.MAX_VALUE, "Medium", "Best available · ~171 kbps Opus", "77 MB/hr"),
-    HIGH(Int.MAX_VALUE, "High", "JioSaavn up to 320kbps, YouTube fallback", "144 MB/hr"),
-    LOSSLESS(Int.MAX_VALUE, "Lossless", "Your addons + JioSaavn, bit-exact where available", "300+ MB/hr"),
+    LOW(64, "Low", "~64 kbps · lowest data usage", "29 MB/hr"),
+    MEDIUM(128, "Medium", "~128 kbps Opus/AAC", "58 MB/hr"),
+    HIGH(Int.MAX_VALUE, "High", "Best available · ~171–256 kbps Opus", "115 MB/hr"),
+    LOSSLESS(Int.MAX_VALUE, "High", "Best available YouTube stream", "144 MB/hr"),
+    ;
+}
+
+/**
+ * Default playback resolution ceiling per network connection, consulted when
+ * the user hasn't picked a manual override in the player sheet.
+ */
+enum class VideoQuality(
+    val maxHeight: Int?,
+    val label: String,
+    val detail: String,
+) {
+    AUTO(null, "Auto", "1080p on Wi-Fi · 480p on mobile data"),
+    Q2160(2160, "2160p (4K)", "Ultra HD · highest data usage"),
+    Q1440(1440, "1440p", "Quad HD · very sharp"),
+    Q1080(1080, "1080p", "Full HD · balanced & crisp"),
+    Q720(720, "720p", "HD · saves data"),
+    Q480(480, "480p", "Standard · low data usage"),
+    Q360(360, "360p", "Data saver · smallest stream"),
     ;
 }
 

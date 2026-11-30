@@ -370,11 +370,24 @@ object MusicVideoEngine {
         load(id)
     }
 
-    /** The height asked for: the held one, else what Auto opens at for this connection. */
+    /** Refreshes active stream when Wi-Fi / Mobile Data default video quality changes in Settings. */
+    fun onNetworkVideoSettingChanged() {
+        if (_quality.value.held != null) return
+        val id = loadedId ?: return
+        streams.remove(id)
+        stepDown.remove(id)
+        load(id)
+    }
+
+    /** The height asked for: the held one, else the Wi-Fi / Mobile Data default setting. */
     private fun capFor(videoId: String): Int {
         val metered = AppSettings.meteredConnection.value == true
-        val auto = if (metered) METERED_HEIGHT else AUTO_HEIGHT
-        val held = _quality.value.held ?: return auto
+        val configured = if (metered) {
+            AppSettings.videoQualityCellular.value.maxHeight ?: METERED_HEIGHT
+        } else {
+            AppSettings.videoQualityWifi.value.maxHeight ?: AUTO_HEIGHT
+        }
+        val held = _quality.value.held ?: return configured
         return if (videoId in stepDown) minOf(held, AUTO_HEIGHT) else held
     }
 

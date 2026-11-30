@@ -978,6 +978,7 @@ fun NowPlayingScreen(
     onLiveCanvasChanged: (Boolean) -> Unit = {},
     onPlayRelated: (Song) -> Unit = {},
     onShare: () -> Unit = {},
+    onMinimize: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -2247,6 +2248,30 @@ fun NowPlayingScreen(
         // look at and keeps the subtree drawing.
         .graphicsLayer { alpha = if (docking()) dockFade().coerceAtLeast(DOCK_FADE_FLOOR) else 1f }
 
+    // Video Watch mode keeps the live video sheet visible throughout the spring slide,
+    // fading gently only as it settles into the mini-player pill.
+    val videoDockHost: Modifier = Modifier
+        .then(
+            if (dock != null) {
+                Modifier.onGloballyPositioned { coordinates ->
+                    dockFrame.host = coordinates
+                    if (dockFrame.anchor != null && dockFrame.anchorFor == coordinates.size) {
+                        return@onGloballyPositioned
+                    }
+                    val offset = dock.offset() ?: return@onGloballyPositioned
+                    dockFrame.anchorFor = coordinates.size
+                    dockFrame.anchor = coordinates.positionOnScreen() - Offset(0f, offset.toInt().toFloat())
+                    if (!dock.attached) dock.attached = true
+                }
+            } else {
+                Modifier
+            },
+        )
+        .graphicsLayer {
+            val t = dockT()
+            alpha = if (t < 1f) (t / 0.35f).coerceIn(0f, 1f) else 1f
+        }
+
     // The ⋯ menu's frost for the drawers and popups over the player — see
     // [FrostedPlayerFrame], which records the player for it and draws them
     // beside it. None under "reduce dynamic blur": the panels go opaque, and a
@@ -2722,6 +2747,7 @@ fun NowPlayingScreen(
                 onOpenQuality = { showVideoQuality = true },
                 onEnterPip = PlayerPlatform.host::requestPip,
                 onOpenMenu = onOpenMenu,
+                onMinimize = onMinimize,
                 onShare = onShare,
                 onOpenChannel = onOpenArtist,
                 onPlayRelated = onPlayRelated,
@@ -2747,7 +2773,7 @@ fun NowPlayingScreen(
                         )
                     }
                 },
-                modifier = Modifier.fillMaxSize().then(dockHost),
+                modifier = Modifier.fillMaxSize().then(videoDockHost),
             )
         } else {
             Box(

@@ -205,8 +205,11 @@ object AppSettings {
      * default to Lossless; the mobile plan is the user's to budget, not ours
      * to assume.
      */
-    val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
-    val audioQualityCellular = MutableStateFlow(AudioQuality.LOSSLESS)
+    val audioQualityWifi = MutableStateFlow(AudioQuality.HIGH)
+    val audioQualityCellular = MutableStateFlow(AudioQuality.HIGH)
+
+    val videoQualityWifi = MutableStateFlow(VideoQuality.AUTO)
+    val videoQualityCellular = MutableStateFlow(VideoQuality.AUTO)
 
     /** Allowed duration difference when replacing a playing stream with one from a source. */
     val upgradeLengthSlackSeconds = MutableStateFlow(DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS)
@@ -1033,6 +1036,8 @@ object AppSettings {
         migrateSingleQuality()
         audioQualityWifi.value = readQuality(KEY_QUALITY_WIFI)
         audioQualityCellular.value = readQuality(KEY_QUALITY_CELLULAR)
+        videoQualityWifi.value = readVideoQuality(KEY_VIDEO_QUALITY_WIFI)
+        videoQualityCellular.value = readVideoQuality(KEY_VIDEO_QUALITY_CELLULAR)
         upgradeLengthSlackSeconds.value = prefs.getInt(
             KEY_UPGRADE_LENGTH_SLACK_SECONDS,
             DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS,
@@ -1263,8 +1268,14 @@ object AppSettings {
     }
 
     private fun readQuality(key: String): AudioQuality {
-        val stored = prefs.getString(key, null) ?: return AudioQuality.LOSSLESS
-        return runCatching { AudioQuality.valueOf(stored) }.getOrDefault(AudioQuality.LOSSLESS)
+        val stored = prefs.getString(key, null) ?: return AudioQuality.HIGH
+        val parsed = runCatching { AudioQuality.valueOf(stored) }.getOrDefault(AudioQuality.HIGH)
+        return if (parsed == AudioQuality.LOSSLESS) AudioQuality.HIGH else parsed
+    }
+
+    private fun readVideoQuality(key: String): VideoQuality {
+        val stored = prefs.getString(key, null) ?: return VideoQuality.AUTO
+        return runCatching { VideoQuality.valueOf(stored) }.getOrDefault(VideoQuality.AUTO)
     }
 
     /**
@@ -1346,6 +1357,18 @@ object AppSettings {
     fun setAudioQualityCellular(value: AudioQuality) {
         audioQualityCellular.value = value
         prefs.edit().putString(KEY_QUALITY_CELLULAR, value.name).apply()
+    }
+
+    fun setVideoQualityWifi(value: VideoQuality) {
+        videoQualityWifi.value = value
+        prefs.edit().putString(KEY_VIDEO_QUALITY_WIFI, value.name).apply()
+        com.music.bitchord.ui.player.MusicVideoEngine.onNetworkVideoSettingChanged()
+    }
+
+    fun setVideoQualityCellular(value: VideoQuality) {
+        videoQualityCellular.value = value
+        prefs.edit().putString(KEY_VIDEO_QUALITY_CELLULAR, value.name).apply()
+        com.music.bitchord.ui.player.MusicVideoEngine.onNetworkVideoSettingChanged()
     }
 
     fun setUpgradeLengthSlackSeconds(value: Int) {
@@ -2397,6 +2420,8 @@ object AppSettings {
     private const val KEY_QUALITY_LEGACY = "audio_quality"
     private const val KEY_QUALITY_WIFI = "audio_quality_wifi"
     private const val KEY_QUALITY_CELLULAR = "audio_quality_cellular"
+    private const val KEY_VIDEO_QUALITY_WIFI = "video_quality_wifi"
+    private const val KEY_VIDEO_QUALITY_CELLULAR = "video_quality_cellular"
     private const val KEY_UPGRADE_LENGTH_SLACK_SECONDS = "upgrade_length_slack_seconds"
     private const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"

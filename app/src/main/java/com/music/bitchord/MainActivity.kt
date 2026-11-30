@@ -24,6 +24,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -1709,7 +1713,10 @@ private fun BitChordApp(
                     c.playSongs(result.timeline, result.startIndex)
                 }
             }
-            // Start playback in the mini-player; the user opens the full view by tapping it.
+            // Expand the Watch player smoothly when starting a video.
+            if (songs.getOrNull(index)?.isVideo == true && !showNowPlaying) {
+                if (reducePlayerMotion) showNowPlaying = true else playerSheetMotion.open()
+            }
         }
     }
     // Kept for entry points whose rows already carry their origin (notably a
@@ -2920,6 +2927,7 @@ private fun BitChordApp(
                 // rather than on one of its spring's.
                 if (!AppSettings.reduceDynamicBlur.value && !playerLiveCanvas) playerBackdrop.capture()
             },
+            onMinimize = dismissPlayer,
             // Pushed over whatever page is under the player, so back from it
             // returns there.
             onOpenAlbum = { id ->
@@ -3817,7 +3825,6 @@ private fun BitChordApp(
                                     viewModel.loadChannels()
                                     showAccountSelector = true
                                 },
-                                onOpenSettings = { navigator.push(AppRoute.Settings) },
                                 onOpenHistory = {
                                     navigator.push(AppRoute.History)
                                     viewModel.loadHistory()
@@ -4315,7 +4322,10 @@ private fun BitChordApp(
                     onMeasureHeight = { floatingBarsHeight.intValue = it },
                     onTabSelected = onTabSelected,
                     onActiveTabTap = onActiveTabTap,
-                    onGoHome = { selectedTab = TAB_HOME },
+                    onGoHome = {
+                        navBarScroll.expand()
+                        selectedTab = TAB_HOME
+                    },
                     onOpenShortChannel = { chId, chName, avatar ->
                         viewModel.openDetail(
                             browseId = chId,
@@ -6738,14 +6748,25 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     onExpandPlayer: () -> Unit,
     onBlockedControl: () -> Unit,
 ) {
-    if (inShortsPlayer) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                .fillMaxWidth()
-                .onSizeChanged { onMeasureHeight(it.height) },
-        ) {
+    AnimatedContent(
+        targetState = inShortsPlayer,
+        transitionSpec = {
+            val enterSpring = spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+            (fadeIn(enterSpring) + scaleIn(initialScale = 0.92f, animationSpec = enterSpring)) togetherWith
+                (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(150)))
+        },
+        contentAlignment = Alignment.BottomCenter,
+        label = "bottomBarMode",
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+            .fillMaxWidth()
+            .onSizeChanged { onMeasureHeight(it.height) },
+    ) { shortsMode ->
+        if (shortsMode) {
             ShortsGlassBottomBar(
                 channelName = activeShort?.channelName ?: player.song?.artist ?: "Shorts",
                 descriptionPreview = activeShort?.description?.takeIf { it.isNotBlank() }
@@ -6762,55 +6783,20 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                 onHomeClick = onGoHome,
                 modifier = Modifier.fillMaxWidth(),
             )
-        }
-    } else if (glassActive) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                .fillMaxWidth()
-                .onSizeChanged { onMeasureHeight(it.height) },
-        ) {
-            QueueActionNoticeHost(queueNotice)
-            GlassNavBar(
-                tabs = tabs,
-                selectedIndex = selectedTab,
-                onTabSelected = onTabSelected,
-                scrollConnection = navBarScroll,
-                song = player.song,
-                isPlaying = player.isPlaying,
-                isLoading = playPauseBusy,
-                animationsActive = !showNowPlaying,
-                onPlayPause = onPlayPause,
-                onNext = onNext,
-                onPrevious = onPrevious,
-                onExpand = onExpandPlayer,
-                controlsLocked = controlsLocked,
-                onBlockedControl = onBlockedControl,
-                dock = activeDock,
-                pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+        } else if (glassActive) {
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                onActiveTabTap = onActiveTabTap,
-                autoMixArtwork = miniArtwork,
-            )
-        }
-    } else {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                .fillMaxWidth()
-                .onSizeChanged { onMeasureHeight(it.height) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            QueueActionNoticeHost(queueNotice)
-            player.song?.let { song ->
-                MiniPlayer(
-                    song = song,
+            ) {
+                QueueActionNoticeHost(queueNotice)
+                GlassNavBar(
+                    tabs = tabs,
+                    selectedIndex = selectedTab,
+                    onTabSelected = onTabSelected,
+                    scrollConnection = navBarScroll,
+                    song = player.song,
                     isPlaying = player.isPlaying,
                     isLoading = playPauseBusy,
                     animationsActive = !showNowPlaying,
-                    hazeState = hazeState,
                     onPlayPause = onPlayPause,
                     onNext = onNext,
                     onPrevious = onPrevious,
@@ -6820,17 +6806,44 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                     dock = activeDock,
                     pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                     modifier = Modifier.fillMaxWidth(),
+                    onActiveTabTap = onActiveTabTap,
                     autoMixArtwork = miniArtwork,
                 )
-                Spacer(Modifier.height(8.dp))
             }
-            FloatingBottomBar(
-                tabs = tabs,
-                selectedIndex = selectedTab,
-                hazeState = hazeState,
-                onTabSelected = onTabSelected,
-                onActiveTabTap = onActiveTabTap,
-            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                QueueActionNoticeHost(queueNotice)
+                player.song?.let { song ->
+                    MiniPlayer(
+                        song = song,
+                        isPlaying = player.isPlaying,
+                        isLoading = playPauseBusy,
+                        animationsActive = !showNowPlaying,
+                        hazeState = hazeState,
+                        onPlayPause = onPlayPause,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        onExpand = onExpandPlayer,
+                        controlsLocked = controlsLocked,
+                        onBlockedControl = onBlockedControl,
+                        dock = activeDock,
+                        pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+                        modifier = Modifier.fillMaxWidth(),
+                        autoMixArtwork = miniArtwork,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                FloatingBottomBar(
+                    tabs = tabs,
+                    selectedIndex = selectedTab,
+                    hazeState = hazeState,
+                    onTabSelected = onTabSelected,
+                    onActiveTabTap = onActiveTabTap,
+                )
+            }
         }
     }
 }

@@ -173,6 +173,7 @@ import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.PlayerTheme
+import com.music.bitchord.data.settings.VideoQuality
 import com.music.bitchord.data.stats.Backup
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.ui.player.fullBleedArtworkAvailable
@@ -231,8 +232,12 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
 
-    val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
-    val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
+    val rawWifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
+    val rawCellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
+    val wifiQuality = if (rawWifiQuality == AudioQuality.LOSSLESS) AudioQuality.HIGH else rawWifiQuality
+    val cellularQuality = if (rawCellularQuality == AudioQuality.LOSSLESS) AudioQuality.HIGH else rawCellularQuality
+    val videoWifiQuality by AppSettings.videoQualityWifi.collectAsStateWithLifecycle()
+    val videoCellularQuality by AppSettings.videoQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
@@ -500,9 +505,32 @@ fun SettingsScreen(
                 }
             }
 
+            SearchableSettingsGroup(search, header = stringResource(R.string.video_quality_settings)) {
+                val onWifiVideoTitle = stringResource(R.string.on_wifi)
+                row(onWifiVideoTitle, "wi-fi", "video quality", "resolution", "1080p", "4k") {
+                    SettingsRow(
+                        icon = SfIcons.Wifi,
+                        title = onWifiVideoTitle,
+                        badge = stringResource(R.string.in_use).takeIf { metered == false },
+                        value = videoWifiQuality.label,
+                        onClick = { onOpenChoice(SettingsChoiceKind.VIDEO_QUALITY_WIFI) },
+                    )
+                }
+                val onMobileVideoTitle = stringResource(R.string.on_mobile_data)
+                row(onMobileVideoTitle, "cellular", "video quality", "resolution", "1080p", "4k") {
+                    SettingsRow(
+                        icon = SfIcons.SignalCellularAlt,
+                        title = onMobileVideoTitle,
+                        badge = stringResource(R.string.in_use).takeIf { metered == true },
+                        value = videoCellularQuality.label,
+                        onClick = { onOpenChoice(SettingsChoiceKind.VIDEO_QUALITY_CELLULAR) },
+                    )
+                }
+            }
+
             SearchableSettingsGroup(search, header = stringResource(R.string.audio_quality)) {
                 val onWifiTitle = stringResource(R.string.on_wifi)
-                row(onWifiTitle, "wi-fi", "streaming quality", "video") {
+                row(onWifiTitle, "wi-fi", "streaming quality", "audio") {
                     SettingsRow(
                         icon = SfIcons.Wifi,
                         title = onWifiTitle,
@@ -512,7 +540,7 @@ fun SettingsScreen(
                     )
                 }
                 val onMobileDataTitle = stringResource(R.string.on_mobile_data)
-                row(onMobileDataTitle, "cellular", "streaming quality", "video") {
+                row(onMobileDataTitle, "cellular", "streaming quality", "audio") {
                     SettingsRow(
                         icon = SfIcons.SignalCellularAlt,
                         title = onMobileDataTitle,
@@ -1361,8 +1389,7 @@ private fun AudioQuality.localizedLabel(): String = stringResource(
     when (this) {
         AudioQuality.LOW -> R.string.low
         AudioQuality.MEDIUM -> R.string.medium
-        AudioQuality.HIGH -> R.string.high
-        AudioQuality.LOSSLESS -> R.string.lossless
+        AudioQuality.HIGH, AudioQuality.LOSSLESS -> R.string.high
     },
 )
 
@@ -2204,6 +2231,8 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
 
 /** The settings whose options are a page of their own — see [SettingsChoicePage]. */
 enum class SettingsChoiceKind(@param:StringRes val title: Int) {
+    VIDEO_QUALITY_WIFI(R.string.on_wifi),
+    VIDEO_QUALITY_CELLULAR(R.string.on_mobile_data),
     AUDIO_QUALITY_WIFI(R.string.on_wifi),
     AUDIO_QUALITY_CELLULAR(R.string.on_mobile_data),
     DOWNLOAD_QUALITY(R.string.download_quality),
@@ -2250,14 +2279,35 @@ fun SettingsChoicePage(
     ) {
         SettingsPageTitle(stringResource(choice.title))
         when (choice) {
+            SettingsChoiceKind.VIDEO_QUALITY_WIFI, SettingsChoiceKind.VIDEO_QUALITY_CELLULAR -> {
+                val wifi = choice == SettingsChoiceKind.VIDEO_QUALITY_WIFI
+                val wifiVideo by AppSettings.videoQualityWifi.collectAsStateWithLifecycle()
+                val cellularVideo by AppSettings.videoQualityCellular.collectAsStateWithLifecycle()
+                ChoiceGroup(
+                    options = VideoQuality.entries,
+                    selected = if (wifi) wifiVideo else cellularVideo,
+                    label = { it.label },
+                    detail = { it.detail },
+                    footer = stringResource(
+                        R.string.video_quality_connection,
+                        stringResource(if (wifi) R.string.wifi else R.string.mobile_data).lowercase(Locale.getDefault()),
+                    ),
+                ) { quality ->
+                    if (wifi) AppSettings.setVideoQualityWifi(quality) else AppSettings.setVideoQualityCellular(quality)
+                    onChosen()
+                }
+            }
+
             SettingsChoiceKind.AUDIO_QUALITY_WIFI, SettingsChoiceKind.AUDIO_QUALITY_CELLULAR -> {
                 val wifi = choice == SettingsChoiceKind.AUDIO_QUALITY_WIFI
                 val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
                 val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
+                val current = if (wifi) wifiQuality else cellularQuality
+                val normalized = if (current == AudioQuality.LOSSLESS) AudioQuality.HIGH else current
                 ChoiceGroup(
-                    // Best first — the option most people want shouldn't be last.
-                    options = AudioQuality.entries.reversed(),
-                    selected = if (wifi) wifiQuality else cellularQuality,
+                    // Best first, YouTube streams only (no JioSaavn/external addons).
+                    options = listOf(AudioQuality.HIGH, AudioQuality.MEDIUM, AudioQuality.LOW),
+                    selected = normalized,
                     label = { it.localizedLabel() },
                     detail = { stringResource(R.string.quality_hourly, it.detail, it.hourly) },
                     footer = stringResource(
@@ -2265,9 +2315,6 @@ fun SettingsChoicePage(
                         stringResource(if (wifi) R.string.wifi else R.string.mobile_data).lowercase(Locale.getDefault()),
                     ),
                 ) { quality ->
-                    // Writes the one ceiling being edited and nothing else —
-                    // which sources a rung consults is read per stream off the
-                    // connection in force; see [AudioQuality.permits].
                     if (wifi) AppSettings.setAudioQualityWifi(quality) else AppSettings.setAudioQualityCellular(quality)
                     onChosen()
                 }

@@ -284,9 +284,10 @@ fun GlassNavBar(
 }
 
 /**
- * Collapsed Liquid Glass bar rendered while a Short is playing: left wide pill
- * displays the creator avatar, channel name, and description/title preview;
- * right circular glass button returns straight to the Home feed.
+ * Collapsed Liquid Glass bar rendered while a Short is playing: matches the
+ * collapsed Home scroll-down bar layout with a circular Home button on the
+ * left and a wide pill displaying creator avatar, channel name, and description
+ * preview on the right.
  */
 @Composable
 fun ShortsGlassBottomBar(
@@ -304,6 +305,22 @@ fun ShortsGlassBottomBar(
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .liquidGlass(shape = androidx.compose.foundation.shape.CircleShape)
+                .clickable(onClick = onHomeClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = com.music.bitchord.ui.icons.BitChordIcons.Home,
+                contentDescription = "Home",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(INLINE_SPACING))
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -357,22 +374,6 @@ fun ShortsGlassBottomBar(
                     )
                 }
             }
-        }
-        Spacer(Modifier.width(INLINE_SPACING))
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .liquidGlass(shape = androidx.compose.foundation.shape.CircleShape)
-                .clickable(onClick = onHomeClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = com.music.bitchord.ui.icons.BitChordIcons.Home,
-                contentDescription = "Home",
-                tint = Color.White,
-                modifier = Modifier.size(22.dp),
-            )
         }
     }
 }

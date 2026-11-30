@@ -1776,8 +1776,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun fetchShorts(refresh: Boolean) {
         YtMusicRepository.youtubeShorts()
             .onSuccess { feed ->
+                val unique = feed.items.distinctBy { it.videoId }
                 shortsContinuation = feed.continuation
-                _shorts.value = UiState.Success(feed.items)
+                _shorts.value = UiState.Success(unique)
             }
             .onFailure { failure ->
                 if (!refresh || _shorts.value !is UiState.Success) {
