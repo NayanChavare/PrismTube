@@ -3313,7 +3313,7 @@ private fun BitChordApp(
                                 openSongMenu = openSongMenu,
                                 onSongSwipe = onSongSwipe,
                                 openBrowseMenu = openBrowseMenu,
-                                downloadIdFor = ::downloadIdFor,
+                                downloadIdFor = downloadIdFor,
                                 onSetPlaylistTarget = {
                                     viewModel.loadPlaylists()
                                     playlistTarget = it
@@ -6557,7 +6557,7 @@ private fun AppSearchRoutePage(
     filter: com.music.bitchord.data.model.SearchFilter,
     playerSong: com.music.bitchord.data.model.Song?,
     isPlaying: Boolean,
-    results: com.music.bitchord.data.model.UiState<List<com.music.bitchord.data.model.SearchResult>>,
+    results: com.music.bitchord.data.model.UiState<List<com.music.bitchord.data.model.SearchResult>>?,
     searchLoadingMore: Boolean,
     searchListState: LazyListState,
     searchScrollReset: Int,
@@ -6572,7 +6572,7 @@ private fun AppSearchRoutePage(
     openSongMenu: (com.music.bitchord.data.model.Song) -> Unit,
     onSongSwipe: (com.music.bitchord.data.model.Song) -> Unit,
     openBrowseMenu: (BrowseTarget) -> Unit,
-    downloadIdFor: (String) -> String?,
+    downloadIdFor: (String?) -> String?,
     onSetPlaylistTarget: (com.music.bitchord.data.model.Song) -> Unit,
 ) {
     SearchScreen(
