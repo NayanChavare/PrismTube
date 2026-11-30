@@ -223,8 +223,8 @@ private fun ShortVideoPage(
     onSave: () -> Unit,
 ) {
     var videoRendered by remember(short.videoId) { mutableStateOf(false) }
-    val likedIds by LikeState.liked.collectAsStateWithLifecycle()
-    val isLiked = short.videoId in likedIds
+    val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
+    val isLiked = likeOverrides[short.videoId] == LikeStatus.LIKE
 
     Box(
         modifier = Modifier
