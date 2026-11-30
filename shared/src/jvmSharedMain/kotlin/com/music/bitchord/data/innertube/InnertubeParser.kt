@@ -285,7 +285,6 @@ object InnertubeParser {
     private fun JsonElement?.webText(): String =
         this.s("simpleText")?.takeIf { it.isNotBlank() }
             ?: this.runs().trim()
-    }
 
     /**
      * The typeahead queries out of a `music/get_search_suggestions` response.

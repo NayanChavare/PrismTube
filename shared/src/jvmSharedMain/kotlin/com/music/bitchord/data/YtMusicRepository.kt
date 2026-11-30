@@ -92,18 +92,19 @@ object YtMusicRepository {
      */
     suspend fun youtubeHome(): Result<List<HomeShelf>> = call("youtube:home") {
         coroutineScope {
-            val subsDeferred = if (Innertube.cookie != null) {
-                async {
-                    runCatching {
-                        InnertubeParser.parseWebHome(
-                            Innertube.webBrowse("FEsubscriptions"),
-                            defaultTitle = "Subscriptions",
-                        )
-                    }.getOrDefault(emptyList())
+            val subsDeferred: kotlinx.coroutines.Deferred<List<HomeShelf>>? =
+                if (Innertube.cookie != null) {
+                    async {
+                        runCatching {
+                            InnertubeParser.parseWebHome(
+                                Innertube.webBrowse("FEsubscriptions"),
+                                defaultTitle = "Subscriptions",
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                } else {
+                    null
                 }
-            } else {
-                null
-            }
             val homeDeferred = async {
                 runCatching {
                     InnertubeParser.parseWebHome(
