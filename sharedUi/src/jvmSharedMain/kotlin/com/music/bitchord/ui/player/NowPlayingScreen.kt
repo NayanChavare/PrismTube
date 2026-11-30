@@ -2501,6 +2501,7 @@ fun NowPlayingScreen(
                                                 fullscreen = false,
                                                 onToggleFullscreen = enterFullscreen,
                                                 onOpenQuality = { showVideoQuality = true },
+                                                onEnterPip = PlayerPlatform.host::requestPip,
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
                                                     .padding(8.dp),
@@ -4120,6 +4121,7 @@ fun NowPlayingScreen(
                                         fullscreen = false,
                                         onToggleFullscreen = enterFullscreen,
                                         onOpenQuality = { showVideoQuality = true },
+                                        onEnterPip = PlayerPlatform.host::requestPip,
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .padding(8.dp),

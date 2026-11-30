@@ -97,6 +97,18 @@ interface PlayerHost {
     /** Holds the picture at [height] from now on, or lets it choose with null. Remembered. */
     fun setMusicVideoQuality(height: Int?) = Unit
 
+    /** Whether Picture-in-Picture is available for video playback on this platform. */
+    val pipSupported: Boolean get() = false
+
+    /** Whether the host window is currently in Picture-in-Picture mode. */
+    val isInPictureInPicture: StateFlow<Boolean> get() = NoPip
+
+    /** Enters Picture-in-Picture mode for the currently playing video. */
+    fun requestPip() = Unit
+
+    /** Reports the window bounds of the active video surface for smooth PiP transitions. */
+    fun onVideoSurfaceBounds(left: Int, top: Int, right: Int, bottom: Int) = Unit
+
     /**
      * Artwork for [song], resolving covers that live inside a remote file
      * (WebDAV, SMB) where the platform can. Returns [Song.thumbnailUrl] otherwise.
@@ -191,6 +203,8 @@ private val NoCast = MutableStateFlow(CastUi())
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 
 private val NoVideoQuality = MutableStateFlow(MusicVideoQualityUi())
+
+private val NoPip = MutableStateFlow(false)
 
 /** What the video quality box draws — the web player's VideoQuality, by the same rules. */
 data class MusicVideoQualityUi(

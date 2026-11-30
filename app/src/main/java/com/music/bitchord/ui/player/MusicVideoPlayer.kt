@@ -17,7 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +42,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
 import com.music.bitchord.playback.MusicOnlyPlayback
+import com.music.bitchord.playback.pip.PipController
 import com.music.bitchord.playback.toSong
 import com.music.bitchord.ui.rememberIsForeground
 import kotlinx.coroutines.CancellationException
@@ -594,7 +597,22 @@ internal fun AndroidMusicVideo(
         label = "musicVideoAlpha",
     )
 
-    Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+    Box(
+        modifier
+            .clipToBounds()
+            .onGloballyPositioned { coords ->
+                if (priority >= 1 && coords.isAttached) {
+                    val b = coords.boundsInWindow()
+                    PipController.updateBounds(
+                        b.left.roundToInt(),
+                        b.top.roundToInt(),
+                        b.right.roundToInt(),
+                        b.bottom.roundToInt(),
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         AndroidView(
             factory = { context ->
                 TextureView(context).apply {

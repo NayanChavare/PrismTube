@@ -377,6 +377,11 @@ import com.music.bitchord.ui.replay.cards
 import com.music.bitchord.ui.replay.ReplayShareSheet
 import com.music.bitchord.ui.replay.ReplayStories
 import com.music.bitchord.ui.replay.ReplayStoryPage
+import com.music.bitchord.playback.pip.PictureInPictureHelper
+import com.music.bitchord.playback.pip.PipController
+import com.music.bitchord.ui.player.AndroidMusicVideo
+import com.music.bitchord.ui.player.VideoLoadingBackdrop
+import com.music.bitchord.ui.player.showsMusicVideo
 import com.music.bitchord.ui.replay.rememberReplayState
 import com.music.bitchord.ui.theme.BitChordTheme
 import com.music.bitchord.ui.theme.rememberArtworkPalette
@@ -430,6 +435,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        PipController.bind(this)
+        PipController.setInPip(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode)
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
@@ -535,6 +542,29 @@ class MainActivity : AppCompatActivity() {
      * running a second tap on the widget does not rebuild anything — it arrives
      * here, and [onCreate] never runs again.
      */
+    override fun onStart() {
+        super.onStart()
+        PipController.bind(this)
+    }
+
+    override fun onDestroy() {
+        PipController.unbind(this)
+        super.onDestroy()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        PipController.onUserLeaveHint()
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipController.setInPip(isInPictureInPictureMode)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Replaces what getIntent() returns, so the extra this consumes is the
@@ -1132,6 +1162,39 @@ private fun BitChordApp(
     DisposableEffect(controller) {
         MusicVideoEngine.attach(controller)
         onDispose { MusicVideoEngine.attach(null) }
+    }
+    val inPip by PipController.isInPip.collectAsStateWithLifecycle()
+    val videoAspect by MusicVideoEngine.aspect.collectAsStateWithLifecycle()
+    val pipEligible = showNowPlaying && player.song?.let { showsMusicVideo(it) } == true
+    LaunchedEffect(pipEligible, player.isPlaying, player.hasNext, videoAspect) {
+        PipController.syncState(
+            eligible = pipEligible,
+            isPlaying = player.isPlaying,
+            hasNext = player.hasNext,
+            aspectRatio = videoAspect,
+        )
+    }
+    DisposableEffect(controller, context) {
+        val receiver = PictureInPictureHelper.createPipActionReceiver(
+            onPlay = { controller?.play() },
+            onPause = { controller?.pause() },
+            onPrevious = { controller?.seekToPrevious() },
+            onNext = { controller?.seekToNextMediaItem() },
+            onBackground = { (context as? android.app.Activity)?.moveTaskToBack(true) },
+            onReplay = {
+                controller?.seekTo(0)
+                controller?.play()
+            },
+        )
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            PictureInPictureHelper.getPipIntentFilter(),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
     }
     // A resume in a party is performed on the instant the server schedules, not
     // when it was pressed, and nothing about the player moves in between — so
@@ -6299,6 +6362,26 @@ private fun BitChordApp(
                 // here, the alert opened behind whichever it was.
                 inOwnWindow = playerRaised || songActions != null || browseActions != null,
             )
+        }
+
+        if (inPip) {
+            player.song?.let { pipSong ->
+                var pipRendered by remember(pipSong.videoId) { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black),
+                ) {
+                    if (!pipRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+                    AndroidMusicVideo(
+                        videoId = pipSong.videoId,
+                        fit = true,
+                        onRenderedChanged = { pipRendered = it },
+                        modifier = Modifier.fillMaxSize(),
+                        priority = 10,
+                    )
+                }
+            }
         }
 
     }

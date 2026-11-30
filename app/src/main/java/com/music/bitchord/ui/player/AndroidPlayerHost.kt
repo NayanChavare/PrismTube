@@ -30,6 +30,7 @@ import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.DacVolume
 import com.music.bitchord.playback.cast.CastController
+import com.music.bitchord.playback.pip.PipController
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
@@ -150,6 +151,18 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override val musicVideoQuality: StateFlow<MusicVideoQualityUi> get() = MusicVideoEngine.quality
 
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
+
+    override val pipSupported: Boolean get() = PipController.isSupported()
+
+    override val isInPictureInPicture: StateFlow<Boolean> get() = PipController.isInPip
+
+    override fun requestPip() {
+        PipController.requestPip()
+    }
+
+    override fun onVideoSurfaceBounds(left: Int, top: Int, right: Int, bottom: Int) {
+        PipController.updateBounds(left, top, right, bottom)
+    }
 
     @Composable
     override fun rememberRemoteArtworkUrl(song: Song?): String? =
