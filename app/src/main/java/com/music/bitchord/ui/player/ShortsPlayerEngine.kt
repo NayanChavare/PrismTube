@@ -18,9 +18,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import com.music.bitchord.data.innertube.Http
+import com.metrolist.innertubex.extraction.StreamResolveException
+import com.music.bitchord.data.Http
 import com.music.bitchord.data.innertube.InnerTubeXResolver
-import com.music.bitchord.data.innertube.StreamResolveException
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
 import kotlinx.coroutines.CancellationException

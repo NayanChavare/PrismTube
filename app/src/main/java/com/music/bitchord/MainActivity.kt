@@ -36,6 +36,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -673,16 +674,6 @@ private fun BitChordApp(
         )
     }
     playerSheetMotion.windowInfo = LocalWindowInfo.current
-    // Whether a portrait player fully up has the page covered. Derived, so the
-    // page's draw below hears when that flips rather than on every frame of the
-    // sheet's travel: read straight off the fraction, each of those frames
-    // redrew the page's whole window behind the player, glass and blurs and all.
-    val coveredByPlayer by remember {
-        derivedStateOf {
-            val isInActivityWatch = player.song?.isVideo == true && !watchFullscreen
-            showNowPlaying && !isInActivityWatch && playerDock.attached && playerDock.openFraction() >= 1f
-        }
-    }
     // "Reduce animation" keeps the player as it always was: M3's own slide up
     // and down, its own scrim and window animations, no pull from the mini
     // player and no artwork flying between the two. Everything below that
@@ -1183,6 +1174,12 @@ private fun BitChordApp(
         previousTabForShorts = selectedTab
     }
     val player = rememberPlayerState(controller)
+    val coveredByPlayer by remember {
+        derivedStateOf {
+            val isInActivityWatch = player.song?.isVideo == true && !watchFullscreen
+            showNowPlaying && !isInActivityWatch && playerDock.attached && playerDock.openFraction() >= 1f
+        }
+    }
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {

@@ -2684,7 +2684,7 @@ private fun YouTubeChannelContent(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = stringResource(if (sub.subscribed) R.string.subscribed else R.string.subscribe),
+                                text = if (sub.subscribed) "Subscribed" else stringResource(R.string.subscribe),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (sub.subscribed) {
                                     MaterialTheme.colorScheme.onSurface
