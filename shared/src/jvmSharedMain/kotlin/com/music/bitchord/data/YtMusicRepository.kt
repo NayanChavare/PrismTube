@@ -21,6 +21,8 @@ import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.ShortVideo
+import com.music.bitchord.data.model.ShortsFeed
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
 import com.music.bitchord.data.model.UserPlaylist
@@ -86,36 +88,104 @@ object YtMusicRepository {
         HomeFeed(InnertubeParser.parseHome(home), InnertubeParser.continuationToken(home))
     }
 
+    private val YOUTUBE_EXPLORE_DESTINATIONS = listOf(
+        Triple("Trending Gaming", "UCOpNcN46UbXVtpKMrmU4Abg", "Egh0cmVuZGluZw%3D%3D"),
+        Triple("News", "FEnews_destination", null),
+        Triple("Sports", "UCEgdi0XIXXZ-qJOFPf4JSKw", null),
+        Triple("Live", "UC4R8DWoMoI7CAwX8_LjQHig", null),
+        Triple("Learning", "UCtFRv9O2AHqOZjjynzrv-xg", null),
+    )
+
     /**
-     * Regular YouTube Home and (when signed in) Subscriptions shelves via the
-     * `WEB` client, returned as widescreen video [HomeShelf] carousels.
+     * Regular YouTube video Home feed via the plain `WEB` client (`FEwhat_to_watch`
+     * with continuation token when available, supplemented with public YouTube Explore
+     * video destinations when anonymous or sparse so Home always shows videos).
      */
-    suspend fun youtubeHome(): Result<List<HomeShelf>> = call("youtube:home") {
+    suspend fun youtubeHome(): Result<List<HomeShelf>> =
+        youtubeVideoHomeFeed().map { it.shelves }
+
+    /** Paginable YouTube Home video feed (`FEwhat_to_watch` + public destination fallbacks). */
+    suspend fun youtubeVideoHomeFeed(): Result<HomeFeed> = call("youtube:home") {
         coroutineScope {
-            val subsDeferred: kotlinx.coroutines.Deferred<List<HomeShelf>>? =
-                if (Innertube.cookie != null) {
-                    async {
-                        runCatching {
-                            InnertubeParser.parseWebHome(
-                                Innertube.webBrowse("FEsubscriptions"),
-                                defaultTitle = "Subscriptions",
-                            )
-                        }.getOrDefault(emptyList())
-                    }
-                } else {
-                    null
-                }
-            val homeDeferred = async {
-                runCatching {
-                    InnertubeParser.parseWebHome(
-                        Innertube.webBrowse("FEwhat_to_watch"),
-                        defaultTitle = "YouTube Home",
-                    )
-                }.getOrDefault(emptyList())
+            val whatToWatchResponse = runCatching {
+                Innertube.webBrowse("FEwhat_to_watch")
+            }.getOrNull()
+            val primaryShelves = whatToWatchResponse
+                ?.let { InnertubeParser.parseWebHome(it, defaultTitle = "Recommended") }
+                .orEmpty()
+            val continuation = whatToWatchResponse?.let { InnertubeParser.continuationToken(it) }
+
+            if (primaryShelves.isNotEmpty() && primaryShelves.sumOf { it.items.size } >= 6) {
+                return@coroutineScope HomeFeed(primaryShelves, continuation)
             }
-            val subs = subsDeferred?.await().orEmpty()
-            val home = homeDeferred.await()
-            (subs + home).filter { it.items.isNotEmpty() }
+
+            val destinationShelves = YOUTUBE_EXPLORE_DESTINATIONS.map { (title, browseId, params) ->
+                async {
+                    runCatching {
+                        InnertubeParser.parseWebHome(
+                            Innertube.webBrowse(browseId, params),
+                            defaultTitle = title,
+                        )
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+
+            val combined = (primaryShelves + destinationShelves).filter { it.items.isNotEmpty() }
+            HomeFeed(combined, continuation)
+        }
+    }
+
+    /** Loads the next page of YouTube `WEB` Home videos. */
+    suspend fun youtubeMoreHome(token: String): Result<HomeFeed> = call("youtube:home:more") {
+        val response = Innertube.webBrowseContinuation(token)
+        HomeFeed(
+            shelves = InnertubeParser.parseWebHome(response, defaultTitle = "Recommended"),
+            continuation = InnertubeParser.continuationToken(response),
+        )
+    }
+
+    /** Subscriptions video feed from `FEsubscriptions` (signed-in `WEB` client). */
+    suspend fun youtubeSubscriptions(continuation: String? = null): Result<HomeFeed> = call("youtube:subscriptions") {
+        if (Innertube.cookie == null) return@call HomeFeed(emptyList(), null)
+        val response = if (continuation.isNullOrBlank()) {
+            Innertube.webBrowse("FEsubscriptions")
+        } else {
+            Innertube.webBrowseContinuation(continuation)
+        }
+        HomeFeed(
+            shelves = InnertubeParser.parseWebHome(response, defaultTitle = "Subscriptions"),
+            continuation = InnertubeParser.continuationToken(response),
+        )
+    }
+
+    /**
+     * Fetches ad-free YouTube Shorts from `reel/reel_watch_sequence`, enriched concurrently
+     * with title/channel/like metadata from `reel/reel_item_watch`.
+     */
+    suspend fun youtubeShorts(continuation: String? = null): Result<ShortsFeed> = call("youtube:shorts") {
+        coroutineScope {
+            val sequenceJson = Innertube.webReelSequence(continuation = continuation)
+            val (entries, nextToken) = InnertubeParser.parseReelSequence(sequenceJson)
+            val items = entries.take(15).map { entry ->
+                async {
+                    val overlayJson = runCatching {
+                        Innertube.webReelItemWatch(entry.videoId, entry.playerParams)
+                    }.getOrNull()
+                    if (overlayJson != null) {
+                        InnertubeParser.parseReelItemWatch(entry, overlayJson)
+                    } else {
+                        ShortVideo(
+                            videoId = entry.videoId,
+                            title = "YouTube Short",
+                            channelName = "YouTube",
+                            thumbnailUrl = entry.posterUrl
+                                ?: "https://i.ytimg.com/vi/${entry.videoId}/frame0.jpg",
+                            playerParams = entry.playerParams,
+                        )
+                    }
+                }
+            }.awaitAll()
+            ShortsFeed(items = items, continuation = nextToken)
         }
     }
 

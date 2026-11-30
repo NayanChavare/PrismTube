@@ -16,6 +16,9 @@ import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.ShelfLayout
+import com.music.bitchord.data.model.ShortVideo
+import com.music.bitchord.data.model.ShortsFeed
 import com.music.bitchord.data.model.shelfLayoutFor
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
@@ -164,57 +167,47 @@ object InnertubeParser {
         return SearchPage(rows, continuationToken(response))
     }
 
+    /** A parsed entry from a `reel_watch_sequence` response. */
+    data class ReelSequenceEntry(
+        val videoId: String,
+        val playerParams: String? = null,
+        val posterUrl: String? = null,
+    )
+
     /**
-     * Parses a regular YouTube `WEB` browse response (`FEwhat_to_watch` or
-     * `FEsubscriptions`) into widescreen [HomeShelf] carousels.
+     * Parses a regular YouTube `WEB` browse response (`FEwhat_to_watch`,
+     * `FEsubscriptions`, channel/destination grids) into video [HomeShelf]s.
      */
     fun parseWebHome(response: JsonObject, defaultTitle: String): List<HomeShelf> {
         val shelves = mutableListOf<HomeShelf>()
         val seenVideos = HashSet<String>()
 
-        fun songsToShelf(title: String, songs: List<Song>) {
-            val items = songs.filter { seenVideos.add(it.videoId) }.map { song ->
-                ShelfItem(
-                    title = song.title,
-                    subtitle = listOfNotNull(
-                        song.artist.takeIf { it.isNotBlank() },
-                        song.durationText?.takeIf { it.isNotBlank() },
-                    ).joinToString(" • "),
-                    thumbnailUrl = song.thumbnailUrl,
-                    videoId = song.videoId,
-                    browseId = null,
-                    isVideo = true,
+        fun appendVideos(title: String, root: JsonElement) {
+            val items = mutableListOf<ShelfItem>()
+            for (name in listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")) {
+                for (r in collectRenderers(root, name)) {
+                    val item = parseWebVideoItem(r) ?: continue
+                    if (seenVideos.add(item.videoId!!)) items += item
+                }
+            }
+            for (r in collectRenderers(root, "lockupViewModel")) {
+                val item = parseLockupVideoItem(r) ?: continue
+                if (seenVideos.add(item.videoId!!)) items += item
+            }
+            if (items.isNotEmpty()) {
+                shelves += HomeShelf(
+                    title = title,
+                    items = items,
+                    layout = ShelfLayout.VIDEO,
                 )
             }
-            if (items.isNotEmpty()) shelves += HomeShelf(title = title, items = items)
         }
 
         for (shelf in collectRenderers(response, "shelfRenderer")) {
             val title = shelf.o("title").webText().ifBlank { defaultTitle }
-            val videos = buildList {
-                for (name in listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")) {
-                    for (r in collectRenderers(shelf, name)) {
-                        parseWebVideoRenderer(r)?.let(::add)
-                    }
-                }
-                for (r in collectRenderers(shelf, "lockupViewModel")) {
-                    parseLockupVideo(r)?.let(::add)
-                }
-            }
-            songsToShelf(title, videos)
+            appendVideos(title, shelf)
         }
-
-        val loose = buildList {
-            for (name in listOf("videoRenderer", "gridVideoRenderer")) {
-                for (r in collectRenderers(response, name)) {
-                    parseWebVideoRenderer(r)?.let(::add)
-                }
-            }
-            for (r in collectRenderers(response, "lockupViewModel")) {
-                parseLockupVideo(r)?.let(::add)
-            }
-        }
-        songsToShelf(defaultTitle, loose)
+        appendVideos(defaultTitle, response)
         return shelves
     }
 
@@ -231,8 +224,136 @@ object InnertubeParser {
         }
     }
 
+    /**
+     * Extracts ad-free Shorts entries and the next-page continuation token from
+     * `reel/reel_watch_sequence`. Filters out ad creatives (`REEL_VIDEO_TYPE_AD`
+     * and `adClientParams.isAd == true`).
+     */
+    fun parseReelSequence(response: JsonObject): Pair<List<ReelSequenceEntry>, String?> {
+        val entries = response.a("entries").orEmpty().mapNotNull { entry ->
+            val endpoint = entry.o("command").o("reelWatchEndpoint") ?: return@mapNotNull null
+            val videoId = endpoint.s("videoId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val isAd = endpoint.s("videoType") == "REEL_VIDEO_TYPE_AD" ||
+                (endpoint.o("adClientParams")?.get("isAd") as? JsonPrimitive)?.booleanOrNull == true
+            if (isAd) return@mapNotNull null
+            ReelSequenceEntry(
+                videoId = videoId,
+                playerParams = endpoint.s("playerParams"),
+                posterUrl = endpoint.o("thumbnail").a("thumbnails").best(),
+            )
+        }
+        val continuation = response.s("continuation")?.takeIf { it.isNotBlank() }
+            ?: response.o("continuationEndpoint")?.let { ep ->
+                ep.o("continuationCommand").s("token")
+                    ?: ep.o("reelWatchSequenceEndpoint").s("sequenceParams")
+            }?.takeIf { it.isNotBlank() }
+        return entries to continuation
+    }
+
+    /** Builds a [ShortVideo] from `reel/reel_item_watch` overlay + sequence fallback. */
+    fun parseReelItemWatch(
+        entry: ReelSequenceEntry,
+        response: JsonObject,
+    ): ShortVideo {
+        val overlay = response.o("overlay").o("reelPlayerOverlayRenderer")
+        val header = overlay.o("reelPlayerHeaderSupportedRenderers").o("reelPlayerHeaderRenderer")
+        val playerOverlay = overlay.o("playerOverlay").o("reelPlayerOverlayViewModel")
+        val items = (playerOverlay?.get("metapanel") ?: overlay?.get("metapanel"))
+            .o("reelMetapanelViewModel").a("metadataItems").orEmpty()
+        val channelBar = items.firstNotNullOfOrNull { it.o("reelChannelBarViewModel") }
+        val buttons = (playerOverlay?.get("actionBar") ?: overlay?.get("buttonBar"))
+            .o("reelActionBarViewModel").a("buttonViewModels").orEmpty()
+        val likeButton = buttons.firstNotNullOfOrNull { it.o("likeButtonViewModel") }
+            .o("toggleButtonViewModel").o("toggleButtonViewModel")
+
+        val title = items.firstNotNullOfOrNull {
+            it.o("shortsVideoTitleViewModel").o("text").s("content")
+        }?.takeIf { it.isNotBlank() }
+            ?: header.o("reelTitleText").webText().takeIf { it.isNotBlank() }
+            ?: "YouTube Short"
+        val channelName = channelBar.o("channelName").s("content")?.takeIf { it.isNotBlank() }
+            ?: header.o("channelTitleText").webText().takeIf { it.isNotBlank() }
+            ?: "YouTube"
+        val channelAvatar = channelBar
+            .o("decoratedAvatarViewModel").o("decoratedAvatarViewModel")
+            .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
+            ?: header.o("channelThumbnail").a("thumbnails").best()
+        val likeCountText = likeButton.o("defaultButtonViewModel").o("buttonViewModel").s("title")
+            ?: overlay.o("likeButton").o("likeButtonRenderer").o("likeCountText").webText()
+                .takeIf { it.isNotBlank() }
+        val poster = entry.posterUrl
+            ?.takeIf { it.isNotBlank() }
+            ?: "https://i.ytimg.com/vi/${entry.videoId}/frame0.jpg"
+        return ShortVideo(
+            videoId = entry.videoId,
+            title = title,
+            channelName = channelName,
+            channelAvatarUrl = channelAvatar,
+            thumbnailUrl = poster,
+            likeCountText = likeCountText,
+            playerParams = entry.playerParams,
+        )
+    }
+
+    private fun parseWebVideoItem(renderer: JsonObject?): ShelfItem? {
+        val song = parseWebVideoRenderer(renderer) ?: return null
+        val views = renderer.o("shortViewCountText").webText().ifBlank {
+            renderer.o("viewCountText").webText()
+        }
+        val published = renderer.o("publishedTimeText").webText()
+        val avatar = renderer.o("channelThumbnailSupportedRenderers")
+            .o("channelThumbnailWithLinkRenderer").o("thumbnail").a("thumbnails").best()
+            ?: renderer.o("channelThumbnail").a("thumbnails").best()
+        val subtitle = listOfNotNull(
+            song.artist.takeIf { it.isNotBlank() },
+            views.takeIf { it.isNotBlank() },
+            published.takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+        return ShelfItem(
+            title = song.title,
+            subtitle = subtitle,
+            thumbnailUrl = song.thumbnailUrl,
+            videoId = song.videoId,
+            browseId = null,
+            isVideo = true,
+            durationText = song.durationText,
+            channelAvatarUrl = avatar,
+        )
+    }
+
+    private fun parseLockupVideoItem(renderer: JsonObject?): ShelfItem? {
+        if (renderer == null) return null
+        // Skip vertical Shorts inside home lockups so Shorts live in the Shorts tab.
+        val isShort = renderer.o("rendererContext").o("commandContext").o("onTap")
+            .o("innertubeCommand").o("reelWatchEndpoint") != null
+        if (isShort) return null
+        val song = parseLockupVideo(renderer) ?: return null
+        val metadata = renderer.o("metadata").o("lockupMetadataViewModel")
+        val rows = metadata.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
+        val parts = rows.flatMap { row ->
+            row.a("metadataParts").orEmpty().mapNotNull { it.o("text")?.s("content")?.takeIf { t -> t.isNotBlank() } }
+        }
+        val subtitle = parts.ifEmpty { listOfNotNull(song.artist.takeIf { it.isNotBlank() }) }
+            .joinToString(" • ")
+        val avatar = metadata.o("image").o("decoratedAvatarViewModel")
+            .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
+        val duration = collectRenderers(renderer, "thumbnailBadgeViewModel")
+            .firstNotNullOfOrNull { it.s("text")?.takeIf { t -> t.isNotBlank() } }
+        return ShelfItem(
+            title = song.title,
+            subtitle = subtitle,
+            thumbnailUrl = song.thumbnailUrl,
+            videoId = song.videoId,
+            browseId = null,
+            isVideo = true,
+            durationText = duration ?: song.durationText,
+            channelAvatarUrl = avatar,
+        )
+    }
+
     private fun parseWebVideoRenderer(renderer: JsonObject?): Song? {
         if (renderer == null) return null
+        if (renderer.o("navigationEndpoint")?.o("reelWatchEndpoint") != null) return null
         val videoId = renderer.s("videoId") ?: return null
         val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: return null
         val byline = renderer.o("ownerText").a("runs")

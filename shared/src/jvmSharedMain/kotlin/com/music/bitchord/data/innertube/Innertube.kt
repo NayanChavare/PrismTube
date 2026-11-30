@@ -747,6 +747,30 @@ object Innertube {
             params?.let { put("params", it) }
         }
 
+    /** Regular YouTube Shorts sequence feed via the plain WEB client (`reel/reel_watch_sequence`). */
+    suspend fun webReelSequence(
+        sequenceParams: String = "CA8%3D",
+        continuation: String? = null,
+    ): JsonObject = postWeb("reel/reel_watch_sequence") {
+        if (continuation.isNullOrBlank()) {
+            put("sequenceParams", sequenceParams)
+        } else {
+            put("continuation", continuation)
+        }
+    }
+
+    /** Metadata and overlay for a single Short (`reel/reel_item_watch`). */
+    suspend fun webReelItemWatch(
+        videoId: String,
+        playerParams: String? = null,
+    ): JsonObject = postWeb("reel/reel_item_watch") {
+        putJsonObject("playerRequest") {
+            put("videoId", videoId)
+            playerParams?.let { put("params", it) }
+        }
+        put("disablePlayerResponse", true)
+    }
+
     suspend fun webSearchContinuation(token: String): JsonObject =
         postWeb("search", query = mapOf("ctoken" to token, "continuation" to token), region = searchRegion) {
             put("continuation", token)

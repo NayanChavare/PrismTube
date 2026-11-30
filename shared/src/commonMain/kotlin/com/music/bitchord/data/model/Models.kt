@@ -483,6 +483,34 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    val durationText: String? = null,
+    val channelAvatarUrl: String? = null,
+)
+
+/** A vertical YouTube Short item parsed from `reel_watch_sequence` / `reel_item_watch`. */
+data class ShortVideo(
+    val videoId: String,
+    val title: String,
+    val channelName: String,
+    val channelAvatarUrl: String? = null,
+    val thumbnailUrl: String,
+    val likeCountText: String? = null,
+    val playerParams: String? = null,
+) {
+    /** Convert this Short into a playable [Song] entry. */
+    fun toSong(): Song = Song(
+        videoId = videoId,
+        title = title.ifBlank { "YouTube Short" },
+        artist = channelName.ifBlank { "YouTube" },
+        thumbnailUrl = thumbnailUrl,
+        isVideo = true,
+    )
+}
+
+/** A page of the Shorts feed plus continuation token for infinite scroll. */
+data class ShortsFeed(
+    val items: List<ShortVideo>,
+    val continuation: String? = null,
 )
 
 /**
