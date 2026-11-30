@@ -3293,137 +3293,31 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute == AppRoute.Search) {
-                            SearchScreen(
+                            AppSearchRoutePage(
                                 query = query,
-                                onQueryChange = viewModel::onQueryChange,
                                 filter = filter,
-                                currentSong = player.song,
+                                playerSong = player.song,
                                 isPlaying = player.isPlaying,
-                                onFilterChange = viewModel::onFilterChange,
                                 results = results,
-                                loadingMore = searchLoadingMore,
-                                onLoadMore = viewModel::loadMoreSearchResults,
-                                listState = searchListState,
-                                scrollResetTrigger = searchScrollReset,
-                                focusRequested = searchFocusRequested,
+                                searchLoadingMore = searchLoadingMore,
+                                searchListState = searchListState,
+                                searchScrollReset = searchScrollReset,
+                                searchFocusRequested = searchFocusRequested,
                                 onFocusHandled = { searchFocusRequested = false },
-                                onSongClick = { songs, index ->
-                                    songs.getOrNull(index)?.let { song ->
-                                        viewModel.recordEntity(SearchHistoryEntity(
-                                            id = song.videoId,
-                                            title = song.title,
-                                            subtitle = song.artist.ifEmpty { "" },
-                                            artworkUrl = song.thumbnailUrl,
-                                            entityType = EntityType.TRACK,
-                                        ))
-                                        playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
-                                    }
-                                },
-                                onSongLongPress = openSongMenu,
+                                searchLabel = searchLabel,
+                                searchHistory = searchHistory,
+                                searchSuggestions = searchSuggestions,
+                                viewModel = viewModel,
+                                listPadding = listPadding,
+                                playRadio = playRadio,
+                                openSongMenu = openSongMenu,
                                 onSongSwipe = onSongSwipe,
-                                onTopResultPlay = { song ->
-                                    viewModel.recordEntity(SearchHistoryEntity(
-                                        id = song.videoId,
-                                        title = song.title,
-                                        subtitle = song.artist.ifEmpty { "" },
-                                        artworkUrl = song.thumbnailUrl,
-                                        entityType = EntityType.TRACK,
-                                    ))
-                                    playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
-                                },
-                                onTopResultPlaylist = { song ->
-                                    viewModel.recordEntity(SearchHistoryEntity(
-                                        id = song.videoId,
-                                        title = song.title,
-                                        subtitle = song.artist.ifEmpty { "" },
-                                        artworkUrl = song.thumbnailUrl,
-                                        entityType = EntityType.TRACK,
-                                    ))
+                                openBrowseMenu = openBrowseMenu,
+                                downloadIdFor = ::downloadIdFor,
+                                onSetPlaylistTarget = {
                                     viewModel.loadPlaylists()
-                                    playlistTarget = song
+                                    playlistTarget = it
                                 },
-                                onBrowseClick = { item ->
-                                    viewModel.recordEntity(SearchHistoryEntity(
-                                        id = item.browseId ?: "",
-                                        title = item.title,
-                                        subtitle = item.subtitle.ifBlank { "" },
-                                        artworkUrl = item.thumbnailUrl,
-                                        entityType = when (item.type) {
-                                            BrowseType.ALBUM -> EntityType.ALBUM
-                                            BrowseType.ARTIST -> EntityType.ARTIST
-                                            BrowseType.PLAYLIST -> EntityType.PLAYLIST
-                                            BrowseType.OTHER -> EntityType.OTHER
-                                        },
-                                    ))
-                                    viewModel.openDetail(
-                                        browseId = item.browseId,
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        thumbnailUrl = item.thumbnailUrl,
-                                        type = item.type,
-                                    )
-                                },
-                                onBrowseLongPress = { item ->
-                                    if (item.type != BrowseType.ARTIST) {
-                                        openBrowseMenu(
-                                            BrowseTarget(
-                                                browseId = item.browseId,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                                type = item.type,
-                                                downloadId = downloadIdFor(item.browseId),
-                                            ),
-                                        )
-                                    }
-                                },
-                                history = searchHistory,
-                                suggestions = searchSuggestions,
-                                typeaheadResults = viewModel.typeaheadResults.collectAsStateWithLifecycle().value,
-                                onSubmit = viewModel::submitSearch,
-                                onSuggestionClick = viewModel::searchFor,
-                                onHistoryClick = { entity ->
-                                    when (entity.entityType) {
-                                        EntityType.TRACK -> {
-                                            playRadio(
-                                                com.music.bitchord.data.model.Song(
-                                                    videoId = entity.id,
-                                                    title = entity.title,
-                                                    artist = entity.subtitle,
-                                                    thumbnailUrl = entity.artworkUrl,
-                                                    isVideo = true,
-                                                ),
-                                                QueueSource(entity.title, PlaybackSourceType.SEARCH),
-                                            )
-                                        }
-                                        EntityType.ALBUM, EntityType.ARTIST, EntityType.PLAYLIST, EntityType.OTHER -> {
-                                            viewModel.openDetail(
-                                                browseId = entity.id,
-                                                title = entity.title,
-                                                subtitle = entity.subtitle,
-                                                thumbnailUrl = entity.artworkUrl,
-                                            )
-                                        }
-                                    }
-                                },
-                                onHistoryRemove = viewModel::removeSearch,
-                                onHistoryClear = viewModel::clearSearchHistory,
-                                onTypeaheadLongPress = openSongMenu,
-                                contentPadding = listPadding,
-                                topPadding = topBarHeight() + 4.dp,
-                                showField = false,
-                                sourceSwitcher = null,
-                                searchingLibrary = false,
-                                libraryResults = null,
-                                searchingAddons = false,
-                                addonResults = null,
-                                isBlocked = { false },
-                                onBlockedSongClick = {},
-                                addonHistory = emptyList(),
-                                onAddonHistoryClick = {},
-                                onAddonHistoryRemove = {},
-                                onAddonHistoryClear = {},
-                                onLibrarySongClick = { _, _ -> },
                             )
                         } else if (pageRoute == AppRoute.AccountScrobbling) {
                             AccountAndScrobblingScreen(
@@ -4401,124 +4295,46 @@ private fun BitChordApp(
 
                 val inShortsPlayer = selectedTab == TAB_SHORTS && route == null && detail == null
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
-                if (inShortsPlayer) Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                ) {
-                    val currentShort = activeShort
-                    ShortsGlassBottomBar(
-                        channelName = currentShort?.channelName ?: player.song?.artist ?: "Shorts",
-                        descriptionPreview = currentShort?.description?.takeIf { it.isNotBlank() }
-                            ?: currentShort?.title
-                            ?: player.song?.title.orEmpty(),
-                        channelAvatarUrl = currentShort?.channelAvatarUrl,
-                        onChannelClick = {
-                            val chId = currentShort?.channelId ?: player.song?.artistId
-                            val chName = currentShort?.channelName ?: player.song?.artist ?: "Channel"
-                            if (chId != null) {
-                                viewModel.openDetail(
-                                    browseId = chId,
-                                    title = chName,
-                                    subtitle = "Channel",
-                                    thumbnailUrl = currentShort?.channelAvatarUrl,
-                                    type = BrowseType.ARTIST,
-                                )
-                            }
-                        },
-                        onHomeClick = { selectedTab = TAB_HOME },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else if (glassActive) Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                ) {
-                    QueueActionNoticeHost(queueNotice)
-                    // Liquid glass replaces the two stacked bars with the single
-                    // component they are stacked to imitate: the now playing
-                    // controls dock into the tab bar rather than riding above it,
-                    // and the pair folds together on scroll. See [GlassNavBar].
-                    GlassNavBar(
-                        tabs = tabs,
-                        selectedIndex = selectedTab,
-                        onTabSelected = onTabSelected,
-                        scrollConnection = navBarScroll,
-                        song = player.song,
-                        isPlaying = player.isPlaying,
-                        isLoading = playPauseBusy,
-                        animationsActive = !showNowPlaying,
-                        onPlayPause = {
-                            togglePlayPause()
-                        },
-                        onNext = { controller?.seekToNextMediaItem() },
-                        onPrevious = { controller?.seekToPrevious() },
-                        onExpand = if (reducePlayerMotion) {
-                            { showNowPlaying = true }
-                        } else {
-                            playerSheetMotion::open
-                        },
-                        controlsLocked = controlsLocked,
-                        onBlockedControl = showHostOnlyNotice,
-                        dock = activeDock,
-                        pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                        modifier = Modifier.fillMaxWidth(),
-                        onActiveTabTap = onActiveTabTap,
-                        autoMixArtwork = miniArtwork,
-                    )
-                } else Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        // Capped and centred rather than run to the page's edges
-                        // — see [FLOATING_BAR_MAX_WIDTH]. It sits on the Column
-                        // rather than on each bar so the two are held to the same
-                        // width and keep the shared left and right edge they have
-                        // on a phone. Before fillMaxWidth, so the fill has
-                        // already been bounded by the time it is applied.
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    QueueActionNoticeHost(queueNotice)
-                    player.song?.let { song ->
-                        MiniPlayer(
-                            song = song,
-                            isPlaying = player.isPlaying,
-                            isLoading = playPauseBusy,
-                            animationsActive = !showNowPlaying,
-                            hazeState = hazeState,
-                            onPlayPause = {
-                                togglePlayPause()
-                            },
-                            onNext = { controller?.seekToNextMediaItem() },
-                            onPrevious = { controller?.seekToPrevious() },
-                            onExpand = if (reducePlayerMotion) {
-                                { showNowPlaying = true }
-                            } else {
-                                playerSheetMotion::open
-                            },
-                            controlsLocked = controlsLocked,
-                            onBlockedControl = showHostOnlyNotice,
-                            dock = activeDock,
-                            pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                            modifier = Modifier.fillMaxWidth(),
-                            autoMixArtwork = miniArtwork,
+                AppBottomNavRegion(
+                    inShortsPlayer = inShortsPlayer,
+                    glassActive = glassActive,
+                    activeShort = activeShort,
+                    player = player,
+                    tabs = tabs,
+                    selectedTab = selectedTab,
+                    navBarScroll = navBarScroll,
+                    hazeState = hazeState,
+                    queueNotice = queueNotice,
+                    playPauseBusy = playPauseBusy,
+                    showNowPlaying = showNowPlaying,
+                    controlsLocked = controlsLocked,
+                    activeDock = activeDock,
+                    playerSheetMotion = playerSheetMotion,
+                    reducePlayerMotion = reducePlayerMotion,
+                    miniArtwork = miniArtwork,
+                    onMeasureHeight = { floatingBarsHeight.intValue = it },
+                    onTabSelected = onTabSelected,
+                    onActiveTabTap = onActiveTabTap,
+                    onGoHome = { selectedTab = TAB_HOME },
+                    onOpenShortChannel = { chId, chName, avatar ->
+                        viewModel.openDetail(
+                            browseId = chId,
+                            title = chName,
+                            subtitle = "Channel",
+                            thumbnailUrl = avatar,
+                            type = BrowseType.ARTIST,
                         )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    FloatingBottomBar(
-                        tabs = tabs,
-                        selectedIndex = selectedTab,
-                        hazeState = hazeState,
-                        onTabSelected = onTabSelected,
-                        onActiveTabTap = onActiveTabTap,
-                    )
-                }
+                    },
+                    onPlayPause = { togglePlayPause() },
+                    onNext = { controller?.seekToNextMediaItem() },
+                    onPrevious = { controller?.seekToPrevious() },
+                    onExpandPlayer = if (reducePlayerMotion) {
+                        { showNowPlaying = true }
+                    } else {
+                        playerSheetMotion::open
+                    },
+                    onBlockedControl = showHostOnlyNotice,
+                )
             }
 
         }
@@ -6733,3 +6549,288 @@ private suspend fun LazyListState.scrollToTopEased() {
 
 /** Safely converts a nullable Float to non-null, defaulting to 0f for null. */
 private fun Float?.orZero(): Float = this ?: 0f
+
+/** Extracted out of BitChordApp to keep its bytecode size well below the JVM 64KB cap. */
+@Composable
+private fun AppSearchRoutePage(
+    query: String,
+    filter: com.music.bitchord.data.model.SearchFilter,
+    playerSong: com.music.bitchord.data.model.Song?,
+    isPlaying: Boolean,
+    results: com.music.bitchord.data.model.UiState<List<com.music.bitchord.data.model.SearchResult>>,
+    searchLoadingMore: Boolean,
+    searchListState: LazyListState,
+    searchScrollReset: Int,
+    searchFocusRequested: Boolean,
+    onFocusHandled: () -> Unit,
+    searchLabel: String,
+    searchHistory: List<SearchHistoryEntity>,
+    searchSuggestions: List<String>,
+    viewModel: MainViewModel,
+    listPadding: PaddingValues,
+    playRadio: (com.music.bitchord.data.model.Song, QueueSource) -> Unit,
+    openSongMenu: (com.music.bitchord.data.model.Song) -> Unit,
+    onSongSwipe: (com.music.bitchord.data.model.Song) -> Unit,
+    openBrowseMenu: (BrowseTarget) -> Unit,
+    downloadIdFor: (String) -> String?,
+    onSetPlaylistTarget: (com.music.bitchord.data.model.Song) -> Unit,
+) {
+    SearchScreen(
+        query = query,
+        onQueryChange = viewModel::onQueryChange,
+        filter = filter,
+        currentSong = playerSong,
+        isPlaying = isPlaying,
+        onFilterChange = viewModel::onFilterChange,
+        results = results,
+        loadingMore = searchLoadingMore,
+        onLoadMore = viewModel::loadMoreSearchResults,
+        listState = searchListState,
+        scrollResetTrigger = searchScrollReset,
+        focusRequested = searchFocusRequested,
+        onFocusHandled = onFocusHandled,
+        onSongClick = { songs, index ->
+            songs.getOrNull(index)?.let { song ->
+                viewModel.recordEntity(SearchHistoryEntity(
+                    id = song.videoId,
+                    title = song.title,
+                    subtitle = song.artist.ifEmpty { "" },
+                    artworkUrl = song.thumbnailUrl,
+                    entityType = EntityType.TRACK,
+                ))
+                playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+            }
+        },
+        onSongLongPress = openSongMenu,
+        onSongSwipe = onSongSwipe,
+        onTopResultPlay = { song ->
+            viewModel.recordEntity(SearchHistoryEntity(
+                id = song.videoId,
+                title = song.title,
+                subtitle = song.artist.ifEmpty { "" },
+                artworkUrl = song.thumbnailUrl,
+                entityType = EntityType.TRACK,
+            ))
+            playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+        },
+        onTopResultPlaylist = { song ->
+            viewModel.recordEntity(SearchHistoryEntity(
+                id = song.videoId,
+                title = song.title,
+                subtitle = song.artist.ifEmpty { "" },
+                artworkUrl = song.thumbnailUrl,
+                entityType = EntityType.TRACK,
+            ))
+            onSetPlaylistTarget(song)
+        },
+        onBrowseClick = { item ->
+            viewModel.recordEntity(SearchHistoryEntity(
+                id = item.browseId ?: "",
+                title = item.title,
+                subtitle = item.subtitle.ifBlank { "" },
+                artworkUrl = item.thumbnailUrl,
+                entityType = when (item.type) {
+                    BrowseType.ALBUM -> EntityType.ALBUM
+                    BrowseType.ARTIST -> EntityType.ARTIST
+                    BrowseType.PLAYLIST -> EntityType.PLAYLIST
+                    BrowseType.OTHER -> EntityType.OTHER
+                },
+            ))
+            viewModel.openDetail(
+                browseId = item.browseId,
+                title = item.title,
+                subtitle = item.subtitle,
+                thumbnailUrl = item.thumbnailUrl,
+                type = item.type,
+            )
+        },
+        onBrowseLongPress = { item ->
+            if (item.type != BrowseType.ARTIST) {
+                openBrowseMenu(
+                    BrowseTarget(
+                        browseId = item.browseId,
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        thumbnailUrl = item.thumbnailUrl,
+                        type = item.type,
+                        downloadId = downloadIdFor(item.browseId),
+                    ),
+                )
+            }
+        },
+        history = searchHistory,
+        suggestions = searchSuggestions,
+        typeaheadResults = viewModel.typeaheadResults.collectAsStateWithLifecycle().value,
+        onSubmit = viewModel::submitSearch,
+        onSuggestionClick = viewModel::searchFor,
+        onHistoryClick = { entity ->
+            when (entity.entityType) {
+                EntityType.TRACK -> {
+                    playRadio(
+                        com.music.bitchord.data.model.Song(
+                            videoId = entity.id,
+                            title = entity.title,
+                            artist = entity.subtitle,
+                            thumbnailUrl = entity.artworkUrl,
+                            isVideo = true,
+                        ),
+                        QueueSource(entity.title, PlaybackSourceType.SEARCH),
+                    )
+                }
+                EntityType.ALBUM, EntityType.ARTIST, EntityType.PLAYLIST, EntityType.OTHER -> {
+                    viewModel.openDetail(
+                        browseId = entity.id,
+                        title = entity.title,
+                        subtitle = entity.subtitle,
+                        thumbnailUrl = entity.artworkUrl,
+                    )
+                }
+            }
+        },
+        onHistoryRemove = viewModel::removeSearch,
+        onHistoryClear = viewModel::clearSearchHistory,
+        onTypeaheadLongPress = openSongMenu,
+        contentPadding = listPadding,
+        topPadding = topBarHeight() + 4.dp,
+        showField = false,
+        sourceSwitcher = null,
+        searchingLibrary = false,
+        libraryResults = null,
+        searchingAddons = false,
+        addonResults = null,
+        isBlocked = { false },
+        onBlockedSongClick = {},
+        addonHistory = emptyList(),
+        onAddonHistoryClick = {},
+        onAddonHistoryRemove = {},
+        onAddonHistoryClear = {},
+        onLibrarySongClick = { _, _ -> },
+    )
+}
+
+/** Extracted out of BitChordApp to keep its bytecode size well below the JVM 64KB cap. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
+    inShortsPlayer: Boolean,
+    glassActive: Boolean,
+    activeShort: ShortVideo?,
+    player: com.music.bitchord.playback.PlayerState,
+    tabs: List<com.music.bitchord.ui.components.BottomTab>,
+    selectedTab: Int,
+    navBarScroll: com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarScrollConnection,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    queueNotice: QueueActionNotice?,
+    playPauseBusy: Boolean,
+    showNowPlaying: Boolean,
+    controlsLocked: Boolean,
+    activeDock: com.music.bitchord.ui.player.PlayerDock?,
+    playerSheetMotion: com.music.bitchord.ui.player.PlayerSheetMotion,
+    reducePlayerMotion: Boolean,
+    miniArtwork: @Composable (String?, Modifier) -> Unit,
+    onMeasureHeight: (Int) -> Unit,
+    onTabSelected: (Int) -> Unit,
+    onActiveTabTap: () -> Unit,
+    onGoHome: () -> Unit,
+    onOpenShortChannel: (String, String, String?) -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onExpandPlayer: () -> Unit,
+    onBlockedControl: () -> Unit,
+) {
+    if (inShortsPlayer) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                .fillMaxWidth()
+                .onSizeChanged { onMeasureHeight(it.height) },
+        ) {
+            ShortsGlassBottomBar(
+                channelName = activeShort?.channelName ?: player.song?.artist ?: "Shorts",
+                descriptionPreview = activeShort?.description?.takeIf { it.isNotBlank() }
+                    ?: activeShort?.title
+                    ?: player.song?.title.orEmpty(),
+                channelAvatarUrl = activeShort?.channelAvatarUrl,
+                onChannelClick = {
+                    val chId = activeShort?.channelId ?: player.song?.artistId
+                    val chName = activeShort?.channelName ?: player.song?.artist ?: "Channel"
+                    if (chId != null) {
+                        onOpenShortChannel(chId, chName, activeShort?.channelAvatarUrl)
+                    }
+                },
+                onHomeClick = onGoHome,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    } else if (glassActive) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                .fillMaxWidth()
+                .onSizeChanged { onMeasureHeight(it.height) },
+        ) {
+            QueueActionNoticeHost(queueNotice)
+            GlassNavBar(
+                tabs = tabs,
+                selectedIndex = selectedTab,
+                onTabSelected = onTabSelected,
+                scrollConnection = navBarScroll,
+                song = player.song,
+                isPlaying = player.isPlaying,
+                isLoading = playPauseBusy,
+                animationsActive = !showNowPlaying,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onExpand = onExpandPlayer,
+                controlsLocked = controlsLocked,
+                onBlockedControl = onBlockedControl,
+                dock = activeDock,
+                pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+                modifier = Modifier.fillMaxWidth(),
+                onActiveTabTap = onActiveTabTap,
+                autoMixArtwork = miniArtwork,
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                .fillMaxWidth()
+                .onSizeChanged { onMeasureHeight(it.height) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            QueueActionNoticeHost(queueNotice)
+            player.song?.let { song ->
+                MiniPlayer(
+                    song = song,
+                    isPlaying = player.isPlaying,
+                    isLoading = playPauseBusy,
+                    animationsActive = !showNowPlaying,
+                    hazeState = hazeState,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    onExpand = onExpandPlayer,
+                    controlsLocked = controlsLocked,
+                    onBlockedControl = onBlockedControl,
+                    dock = activeDock,
+                    pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+                    modifier = Modifier.fillMaxWidth(),
+                    autoMixArtwork = miniArtwork,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            FloatingBottomBar(
+                tabs = tabs,
+                selectedIndex = selectedTab,
+                hazeState = hazeState,
+                onTabSelected = onTabSelected,
+                onActiveTabTap = onActiveTabTap,
+            )
+        }
+    }
+}
