@@ -154,7 +154,7 @@ internal fun YouTubeWatchLayout(
                 onRenderedChanged = onRenderedChanged,
                 modifier = Modifier.fillMaxSize(),
             )
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = controlsVisible || !isPlaying,
                 enter = fadeIn(),
                 exit = fadeOut(),
