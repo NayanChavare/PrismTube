@@ -41,14 +41,14 @@ buildscript {
  * No "v" in the name — the in-app updater reads it as a number; the "v" is the
  * release tag's alone.
  */
-extra["prismtubeVersionCode"] = 1
+extra["prismtubeVersionCode"] = 2
 extra["prismtubeVersionName"] = "1.0.0"
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
  * "beta3", ...) and blank it out before cutting the real release.
  */
-extra["prismtubeBetaSuffix"] = "beta1"
+extra["prismtubeBetaSuffix"] = "beta2"
 
 plugins {
     id("com.android.application") version "8.10.1" apply false
