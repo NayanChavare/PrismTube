@@ -141,6 +141,8 @@ object MusicLink {
                 ?.let(LinkRequest::Page)
             "search" -> uri.getQueryParameter("q")?.trim()?.takeIf { it.isNotEmpty() }
                 ?.let { LinkRequest.Search(it, play = false) }
+            "results" -> uri.getQueryParameter("search_query")?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { LinkRequest.Search(it, play = false) }
             // A link to nothing in particular — music.youtube.com itself, an
             // account page. Opening the app on its own tab is the right answer,
             // and that has already happened by the time this is read.
