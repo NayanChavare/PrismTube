@@ -111,10 +111,13 @@ object MusicVideoEngine {
     /** The video loaded (or loading) into [player]. */
     private var loadedId: String? = null
     private var loadJob: Job? = null
+    private var holdTimeoutJob: Job? = null
     private var syncJob: Job? = null
     private var releaseJob: Job? = null
     private var lastSeekAt = 0L
     private var seekStartedAt = 0L
+    @Volatile
+    private var awaitingFirstFrameForId: String? = null
 
     /** How far ahead of the audio a seek is aimed: what the last one took to land. */
     private var seekLeadMs = 250L
@@ -208,6 +211,10 @@ object MusicVideoEngine {
         override fun onRenderedFirstFrame() {
             _frameOn.value = top()
             _shownVideoId.value = loadedId
+            val id = loadedId
+            if (id != null && awaitingFirstFrameForId == id) {
+                releaseAudioHold(id)
+            }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -403,6 +410,23 @@ object MusicVideoEngine {
     private fun load(videoId: String) {
         unload()
         loadedId = videoId
+        val audio = controller
+        val shouldHoldAudio = surfaces.isNotEmpty() &&
+            audio != null &&
+            audio.currentMediaItem?.mediaId == videoId &&
+            (audio.playWhenReady || audio.isPlaying) &&
+            audio.currentPosition < 2_500L
+        if (shouldHoldAudio && audio != null) {
+            awaitingFirstFrameForId = videoId
+            audio.pause()
+            holdTimeoutJob?.cancel()
+            holdTimeoutJob = scope.launch {
+                delay(4_000L)
+                if (awaitingFirstFrameForId == videoId) {
+                    releaseAudioHold(videoId)
+                }
+            }
+        }
         val cap = capFor(videoId)
         loadedCap = cap
         loadJob = scope.launch {
@@ -442,14 +466,37 @@ object MusicVideoEngine {
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
-            val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
-            exo.setMediaSource(source, start + seekLeadMs)
-            exo.playWhenReady = controller?.isPlaying == true
+            val start = if (awaitingFirstFrameForId == videoId) {
+                controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            } else {
+                (controller?.currentPosition?.coerceAtLeast(0L) ?: 0L) + seekLeadMs
+            }
+            exo.setMediaSource(source, start)
+            exo.playWhenReady = if (awaitingFirstFrameForId == videoId) {
+                true
+            } else {
+                controller?.isPlaying == true
+            }
             exo.prepare()
             lastSeekAt = System.currentTimeMillis()
             seekStartedAt = lastSeekAt
             startSync()
         }
+    }
+
+    private fun releaseAudioHold(videoId: String) {
+        if (awaitingFirstFrameForId != videoId) return
+        holdTimeoutJob?.cancel()
+        holdTimeoutJob = null
+        awaitingFirstFrameForId = null
+        val audio = controller ?: return
+        val exo = player ?: return
+        val pos = audio.currentPosition.coerceAtLeast(0L)
+        if (abs(exo.currentPosition - pos) > 150L) {
+            exo.seekTo(pos)
+        }
+        exo.playWhenReady = true
+        audio.play()
     }
 
     private fun cachedStream(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
@@ -464,6 +511,9 @@ object MusicVideoEngine {
     private fun unload() {
         loadJob?.cancel()
         loadJob = null
+        holdTimeoutJob?.cancel()
+        holdTimeoutJob = null
+        awaitingFirstFrameForId = null
         syncJob?.cancel()
         syncJob = null
         loadedId = null
@@ -493,6 +543,7 @@ object MusicVideoEngine {
         val audio = controller ?: return
         val exo = player ?: return
         if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return
+        if (awaitingFirstFrameForId == loadedId) return
         val speed = audio.playbackParameters.speed
         val audioPos = audio.currentPosition
         val now = System.currentTimeMillis()
@@ -527,8 +578,8 @@ object MusicVideoEngine {
         }
     }
 
-    /** Narrower than this is a cover held still, not a picture worth showing. */
-    private const val MIN_VIDEO_ASPECT = 1.2f
+    /** Degenerate aspect threshold; keeps portrait 9:16 Shorts working cleanly. */
+    private const val MIN_VIDEO_ASPECT = 0.25f
 
     /** Where Auto opens, as on the web player: the top of YouTube's H.264 ladder. */
     private const val AUTO_HEIGHT = 1080

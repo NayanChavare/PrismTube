@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -278,6 +279,100 @@ fun GlassNavBar(
             } else {
                 tab(key = index, icon = icon, title = title, onClick = onClick)
             }
+        }
+    }
+}
+
+/**
+ * Collapsed Liquid Glass bar rendered while a Short is playing: left wide pill
+ * displays the creator avatar, channel name, and description/title preview;
+ * right circular glass button returns straight to the Home feed.
+ */
+@Composable
+fun ShortsGlassBottomBar(
+    channelName: String,
+    descriptionPreview: String,
+    channelAvatarUrl: String?,
+    onChannelClick: () -> Unit,
+    onHomeClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .windowInsetsPadding(floatingBarInsets)
+            .padding(horizontal = INLINE_GUTTER, vertical = INLINE_LIFT)
+            .fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .clip(RoundedCornerShape(50))
+                .liquidGlass(shape = RoundedCornerShape(50))
+                .clickable(onClick = onChannelClick)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!channelAvatarUrl.isNullOrBlank()) {
+                coil3.compose.AsyncImage(
+                    model = channelAvatarUrl,
+                    contentDescription = channelName,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = channelName.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = channelName,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (descriptionPreview.isNotBlank()) {
+                    Text(
+                        text = descriptionPreview,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(INLINE_SPACING))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .liquidGlass(shape = androidx.compose.foundation.shape.CircleShape)
+                .clickable(onClick = onHomeClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = com.music.bitchord.ui.icons.BitChordIcons.Home,
+                contentDescription = "Home",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }

@@ -976,6 +976,8 @@ fun NowPlayingScreen(
      * rather than a still of it.
      */
     onLiveCanvasChanged: (Boolean) -> Unit = {},
+    onPlayRelated: (Song) -> Unit = {},
+    onShare: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -2705,6 +2707,48 @@ fun NowPlayingScreen(
                     },
                 )
             }
+        } else if (videoMode) {
+            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
+            val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
+            YouTubeWatchLayout(
+                song = song,
+                isPlaying = isPlaying,
+                rendered = videoRendered,
+                onRenderedChanged = { videoRendered = it },
+                likeStatus = likeStatus,
+                onToggleLike = onToggleLike,
+                onPlayPause = onPlayPause,
+                onEnterFullscreen = enterFullscreen,
+                onOpenQuality = { showVideoQuality = true },
+                onEnterPip = PlayerPlatform.host::requestPip,
+                onOpenMenu = onOpenMenu,
+                onShare = onShare,
+                onOpenChannel = onOpenArtist,
+                onPlayRelated = onPlayRelated,
+                fallbackQueue = queue,
+                scrubber = {
+                    PlayerScrubber(
+                        shown = shown,
+                        durationMs = durationMs,
+                        loading = versionAligning || audioVersionSwitching,
+                        mixing = mixing && !scrub.scrubbing,
+                        transitionWindow = transitionWindow
+                            ?.takeIf { !scrub.scrubbing && it.end > it.start }
+                            ?.let { it.start..it.end },
+                        onScrub = onScrub,
+                        onScrubFinished = onScrubFinished,
+                    ) {
+                        PlaybackQualityLabel(
+                            song = song,
+                            isLoading = isLoading,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 8.dp),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxSize().then(dockHost),
+            )
         } else {
             Box(
                 modifier = Modifier

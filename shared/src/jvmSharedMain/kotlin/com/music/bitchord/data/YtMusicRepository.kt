@@ -25,8 +25,11 @@ import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.ShortsFeed
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
+import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.VersionTimeMap
+import com.music.bitchord.data.model.VideoCommentsResult
+import com.music.bitchord.data.model.VideoWatchInfo
 import com.music.bitchord.data.model.WatchTarget
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
@@ -101,6 +104,16 @@ object YtMusicRepository {
      * with continuation token when available, supplemented with public YouTube Explore
      * video destinations when anonymous or sparse so Home always shows videos).
      */
+    /** Fetches watch metadata, channel info, comments token, and related videos (`next` `WEB`). */
+    suspend fun youtubeWatchInfo(videoId: String): Result<VideoWatchInfo> = call("youtube:watch:$videoId") {
+        InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId))
+    }
+
+    /** Fetches paginated YouTube comments using a `next` continuation token. */
+    suspend fun youtubeVideoComments(token: String): Result<VideoCommentsResult> = call("youtube:comments") {
+        InnertubeParser.parseWebComments(Innertube.webNextContinuation(token))
+    }
+
     suspend fun youtubeHome(): Result<List<HomeShelf>> =
         youtubeVideoHomeFeed().map { it.shelves }
 
@@ -156,6 +169,12 @@ object YtMusicRepository {
             shelves = InnertubeParser.parseWebHome(response, defaultTitle = "Subscriptions"),
             continuation = InnertubeParser.continuationToken(response),
         )
+    }
+
+    /** Subscribed YouTube channels from `FEchannels` for the Subscriptions channel bar. */
+    suspend fun youtubeSubscribedChannels(): Result<List<SubscribedChannel>> = call("youtube:channels") {
+        if (Innertube.cookie == null) return@call emptyList()
+        InnertubeParser.parseWebSubscribedChannels(Innertube.webBrowse("FEchannels"))
     }
 
     /**
@@ -864,16 +883,29 @@ object YtMusicRepository {
      * being read — see [moreSongs].
      */
     suspend fun browseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
+        val webSongs = runCatching {
+            if (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("UU")) {
+                val targetId = if (browseId.startsWith("PL")) "VL$browseId" else browseId
+                InnertubeParser.parseWebPlaylistSongs(Innertube.webBrowse(targetId))
+            } else {
+                emptyList()
+            }
+        }.getOrDefault(emptyList())
         val response = Innertube.browse(browseId)
         val page = if (browseId.startsWith("MPREb")) {
             albumPageOf(response)
         } else {
             pageOf(response)
         }
+        val finalPage = if (page.songs.isEmpty() && webSongs.isNotEmpty()) {
+            page.copy(songs = webSongs)
+        } else {
+            page
+        }
         // Only a playlist has an owner in the sense that matters — see
         // parsePlaylistOwned — and only its own first response can be asked.
-        if (!browseId.startsWith("VL")) page
-        else page.copy(owned = InnertubeParser.parsePlaylistOwned(response))
+        if (!browseId.startsWith("VL")) finalPage
+        else finalPage.copy(owned = InnertubeParser.parsePlaylistOwned(response))
     }
 
     /**
@@ -1253,35 +1285,43 @@ object YtMusicRepository {
      * full release shelves (Albums, Singles & EPs) are fetched to populate
      * their complete discography.
      */
+    /**
+     * Fetches a regular YouTube channel (`UC...`) via `WEB` Videos tab
+     * (`EgZ2aWRlb3PyBgQKAjoA`), falling back to channel landing + YT Music if needed.
+     */
     suspend fun artistPage(browseId: String): Result<ArtistPage> = call("artist:$browseId") {
-        val page = InnertubeParser.parseArtistPage(Innertube.browse(browseId))
         coroutineScope {
-            val fullSongsDeferred = async {
-                page.moreSongsBrowseId?.let { playlistId ->
-                    runCatching { songsPaged(playlistId) }.getOrNull()
-                }
+            val videosDeferred = async {
+                runCatching {
+                    InnertubeParser.parseWebChannelPage(
+                        Innertube.webBrowse(browseId, params = "EgZ2aWRlb3PyBgQKAjoA"),
+                        browseId,
+                    )
+                }.getOrNull()
             }
-            val shelvesDeferred = page.sections.map { shelf ->
-                async {
-                    val moreBrowseId = shelf.moreBrowseId
-                    if (moreBrowseId != null) {
-                        val fullItems = runCatching {
-                            itemsPaged(moreBrowseId, shelf.moreParams)
-                        }.getOrNull()
-                        if (!fullItems.isNullOrEmpty()) {
-                            shelf.copy(items = fullItems)
-                        } else {
-                            shelf
-                        }
-                    } else {
-                        shelf
-                    }
-                }
+            val landingDeferred = async {
+                runCatching {
+                    InnertubeParser.parseWebChannelPage(
+                        Innertube.webBrowse(browseId),
+                        browseId,
+                    )
+                }.getOrNull()
             }
-            val fullSongs = fullSongsDeferred.await()
-            val fullShelves = shelvesDeferred.awaitAll()
-            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
-            page.copy(songs = resolvedSongs, sections = fullShelves)
+            val videosPage = videosDeferred.await()
+            val landingPage = landingDeferred.await()
+            if (videosPage != null && videosPage.songs.isNotEmpty()) {
+                videosPage.copy(
+                    name = videosPage.name ?: landingPage?.name,
+                    thumbnailUrl = videosPage.thumbnailUrl ?: landingPage?.thumbnailUrl,
+                    description = videosPage.description ?: landingPage?.description,
+                    subscriberCountText = videosPage.subscriberCountText ?: landingPage?.subscriberCountText,
+                    subscription = videosPage.subscription ?: landingPage?.subscription,
+                )
+            } else if (landingPage != null && (landingPage.songs.isNotEmpty() || landingPage.name != null)) {
+                landingPage
+            } else {
+                InnertubeParser.parseArtistPage(Innertube.browse(browseId))
+            }
         }
     }
 

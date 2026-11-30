@@ -22,10 +22,14 @@ import com.music.bitchord.data.model.ShortsFeed
 import com.music.bitchord.data.model.shelfLayoutFor
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
+import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.SubscriptionState
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.VersionPair
 import com.music.bitchord.data.model.VersionTimeMap
+import com.music.bitchord.data.model.VideoComment
+import com.music.bitchord.data.model.VideoCommentsResult
+import com.music.bitchord.data.model.VideoWatchInfo
 import com.music.bitchord.data.model.WatchTarget
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -211,6 +215,302 @@ object InnertubeParser {
         return shelves
     }
 
+    /** Parses a regular YouTube `WEB` channel response (Videos tab or landing) into [ArtistPage]. */
+    fun parseWebChannelPage(response: JsonObject, requestedId: String): ArtistPage {
+        val pageHeader = collectRenderers(response, "pageHeaderViewModel").firstOrNull()
+        val legacy = collectRenderers(response, "c4TabbedHeaderRenderer").firstOrNull()
+        val metadata = response.o("metadata").o("channelMetadataRenderer")
+            ?: collectRenderers(response, "channelMetadataRenderer").firstOrNull()
+
+        val channelId = metadata.s("externalId")
+            ?: legacy.s("channelId")
+            ?: requestedId
+
+        val name = pageHeader.o("title").o("dynamicTextViewModel").o("text").s("content")
+            ?.takeIf { it.isNotBlank() }
+            ?: metadata.s("title")?.takeIf { it.isNotBlank() }
+            ?: legacy.s("title")?.takeIf { it.isNotBlank() }
+
+        val avatar = pageHeader.o("image").o("decoratedAvatarViewModel")
+            .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
+            ?: metadata.o("avatar").a("thumbnails").best()
+            ?: legacy.o("avatar").a("thumbnails").best()
+
+        val metadataRows = pageHeader.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
+        val subPart = metadataRows.flatMap { it.a("metadataParts").orEmpty() }
+            .mapNotNull { it.o("text").s("content")?.takeIf { t -> t.isNotBlank() } }
+            .firstOrNull { it.contains("subscriber", ignoreCase = true) }
+        val subscriberCount = subPart ?: legacy.o("subscriberCountText").webText().takeIf { it.isNotBlank() }
+        val description = metadata.s("description")?.takeIf { it.isNotBlank() }
+            ?: pageHeader.o("description").o("descriptionPreviewViewModel").o("description").s("content")
+
+        val subscribeRenderer = collectRenderers(response, "subscribeButtonRenderer").firstOrNull()
+        val subscribeViewModel = collectRenderers(response, "subscribeButtonViewModel").firstOrNull()
+        val isSubscribed = subscribeRenderer?.let {
+            (it["subscribed"] as? JsonPrimitive)?.booleanOrNull == true
+        } ?: subscribeViewModel?.let {
+            (it["isSubscribed"] as? JsonPrimitive)?.booleanOrNull == true
+        } ?: false
+        val subscription = SubscriptionState(
+            channelId = subscribeRenderer.s("channelId") ?: subscribeViewModel.s("channelId") ?: channelId,
+            subscribed = isSubscribed,
+        )
+
+        val seen = HashSet<String>()
+        val videos = buildList {
+            for (r in collectRenderers(response, "richItemRenderer")) {
+                val content = r.o("content")
+                val video = parseWebVideoItem(content.o("videoRenderer"))
+                    ?: parseLockupVideoItem(content.o("lockupViewModel"))
+                    ?: continue
+                val id = video.videoId ?: continue
+                if (!seen.add(id)) continue
+                add(
+                    Song(
+                        videoId = id,
+                        title = video.title,
+                        artist = listOfNotNull(
+                            name?.takeIf { it.isNotBlank() },
+                            video.subtitle.takeIf { it.isNotBlank() },
+                        ).distinct().joinToString(" • "),
+                        thumbnailUrl = video.thumbnailUrl,
+                        durationText = video.durationText,
+                        artistId = channelId,
+                        isVideo = true,
+                    ),
+                )
+            }
+            for (rendererName in listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")) {
+                for (r in collectRenderers(response, rendererName)) {
+                    val v = parseWebVideoItem(r) ?: continue
+                    val id = v.videoId ?: continue
+                    if (!seen.add(id)) continue
+                    add(
+                        Song(
+                            videoId = id,
+                            title = v.title,
+                            artist = v.subtitle.ifBlank { name.orEmpty() },
+                            thumbnailUrl = v.thumbnailUrl,
+                            durationText = v.durationText,
+                            artistId = channelId,
+                            isVideo = true,
+                        ),
+                    )
+                }
+            }
+            for (r in collectRenderers(response, "lockupViewModel")) {
+                val v = parseLockupVideoItem(r) ?: continue
+                val id = v.videoId ?: continue
+                if (!seen.add(id)) continue
+                add(
+                    Song(
+                        videoId = id,
+                        title = v.title,
+                        artist = v.subtitle.ifBlank { name.orEmpty() },
+                        thumbnailUrl = v.thumbnailUrl,
+                        durationText = v.durationText,
+                        artistId = channelId,
+                        isVideo = true,
+                    ),
+                )
+            }
+        }
+
+        return ArtistPage(
+            songs = videos,
+            moreSongsBrowseId = null,
+            sections = emptyList(),
+            thumbnailUrl = avatar,
+            name = name,
+            description = description,
+            subscriberCountText = subscriberCount,
+            subscription = subscription,
+        )
+    }
+
+    /** Parses videos from a regular YouTube `WEB` playlist (`playlistVideoRenderer` / `lockupViewModel`). */
+    fun parseWebPlaylistSongs(response: JsonObject): List<Song> {
+        val seen = HashSet<String>()
+        return buildList {
+            for (r in collectRenderers(response, "playlistVideoRenderer")) {
+                val videoId = r.s("videoId") ?: continue
+                if (!seen.add(videoId)) continue
+                val title = r.o("title").webText().takeIf { it.isNotBlank() } ?: continue
+                val channel = r.o("shortBylineText").webText()
+                val duration = r.o("lengthText").webText().takeIf { it.isNotBlank() }
+                val thumb = r.o("thumbnail").a("thumbnails").best()
+                    ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                add(
+                    Song(
+                        videoId = videoId,
+                        title = title,
+                        artist = channel,
+                        thumbnailUrl = thumb,
+                        durationText = duration,
+                        isVideo = true,
+                    ),
+                )
+            }
+            for (r in collectRenderers(response, "lockupViewModel")) {
+                val item = parseLockupVideoItem(r) ?: continue
+                val id = item.videoId ?: continue
+                if (!seen.add(id)) continue
+                add(
+                    Song(
+                        videoId = id,
+                        title = item.title,
+                        artist = item.subtitle,
+                        thumbnailUrl = item.thumbnailUrl,
+                        durationText = item.durationText,
+                        isVideo = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Parses the signed-in user's subscribed channels from `FEchannels` (`WEB`). */
+    fun parseWebSubscribedChannels(response: JsonObject): List<SubscribedChannel> {
+        val seen = HashSet<String>()
+        return buildList {
+            for (name in listOf("channelRenderer", "gridChannelRenderer")) {
+                for (r in collectRenderers(response, name)) {
+                    val channelId = r.s("channelId")
+                        ?: r.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                        ?: continue
+                    if (!channelId.startsWith("UC") || !seen.add(channelId)) continue
+                    val title = r.o("title").webText().takeIf { it.isNotBlank() } ?: continue
+                    var thumb = r.o("thumbnail").a("thumbnails").best()
+                    if (thumb != null && thumb.startsWith("//")) thumb = "https:$thumb"
+                    add(SubscribedChannel(channelId = channelId, title = title, thumbnailUrl = thumb))
+                }
+            }
+        }
+    }
+
+    /** Parses metadata, channel info, comments token, and Up Next videos from `next` (`WEB`). */
+    fun parseWebWatchInfo(response: JsonObject): VideoWatchInfo {
+        val primary = collectRenderers(response, "videoPrimaryInfoRenderer").firstOrNull()
+        val secondary = collectRenderers(response, "videoSecondaryInfoRenderer").firstOrNull()
+        val owner = secondary.o("owner").o("videoOwnerRenderer")
+        val viewCountText = primary.o("viewCount").o("videoViewCountRenderer").o("shortViewCount").webText()
+            .ifBlank { primary.o("viewCount").o("videoViewCountRenderer").o("viewCount").webText() }
+            .takeIf { it.isNotBlank() }
+        val publishedText = primary.o("relativeDateText").webText()
+            .ifBlank { primary.o("dateText").webText() }
+            .takeIf { it.isNotBlank() }
+        val likeButton = primary.o("videoActions").o("menuRenderer").a("topLevelButtons").orEmpty()
+            .firstNotNullOfOrNull { it.o("segmentedLikeDislikeButtonViewModel") }
+            .o("likeButtonViewModel").o("likeButtonViewModel")
+            .o("toggleButtonViewModel").o("toggleButtonViewModel")
+        val likeCountText = likeButton.o("defaultButtonViewModel").o("buttonViewModel").s("title")
+            ?.takeIf { it.isNotBlank() }
+        val channelId = owner.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+            ?: secondary.o("subscribeButton").o("subscribeButtonRenderer").s("channelId")
+        val channelName = owner.o("title").webText().takeIf { it.isNotBlank() }
+        val channelAvatar = owner.o("thumbnail").a("thumbnails").best()
+        val subCount = owner.o("subscriberCountText").webText().takeIf { it.isNotBlank() }
+        val description = secondary.o("attributedDescription").s("content")
+            ?: secondary.o("description").webText()
+
+        val contents = response.o("contents").o("twoColumnWatchNextResults")
+            .o("results").o("results").a("contents").orEmpty()
+        val commentsSection = contents.firstNotNullOfOrNull { entry ->
+            entry.o("itemSectionRenderer")?.takeIf {
+                it.s("sectionIdentifier") == "comment-item-section"
+            }
+        }
+        val commentsContinuation = commentsSection?.let { continuationToken(it) }
+            ?: response.a("engagementPanels").orEmpty().firstNotNullOfOrNull { panel ->
+                val p = panel.o("engagementPanelSectionListRenderer")
+                if (p.s("panelIdentifier")?.contains("comments") == true) continuationToken(panel) else null
+            }
+        val commentCount = response.a("engagementPanels").orEmpty()
+            .firstNotNullOfOrNull { panel ->
+                val p = panel.o("engagementPanelSectionListRenderer")
+                if (p.s("panelIdentifier")?.contains("comments") == true) {
+                    p.o("header").o("engagementPanelTitleHeaderRenderer").o("contextualInfo").webText()
+                        .takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            }
+        return VideoWatchInfo(
+            description = description,
+            likeCountText = likeCountText,
+            commentCountText = commentCount,
+            viewCountText = viewCountText,
+            publishedText = publishedText,
+            channelId = channelId,
+            channelName = channelName,
+            channelAvatarUrl = channelAvatar,
+            subscriberCountText = subCount,
+            commentsContinuation = commentsContinuation,
+            relatedVideos = parseWebNextRelated(response),
+        )
+    }
+
+    /** Parses a page of comments from `next` continuation (`commentEntityPayload` or `commentRenderer`). */
+    fun parseWebComments(response: JsonObject): VideoCommentsResult {
+        val mutations = response.o("frameworkUpdates").o("entityBatchUpdate")
+            .a("mutations").orEmpty()
+            .mapNotNull { m ->
+                val obj = m as? JsonObject ?: return@mapNotNull null
+                val key = obj.s("entityKey") ?: return@mapNotNull null
+                key to obj["payload"]
+            }.toMap()
+
+        val comments = mutableListOf<VideoComment>()
+        val seen = HashSet<String>()
+
+        for (vm in collectRenderers(response, "commentViewModel")) {
+            val model = vm.o("commentViewModel") ?: vm
+            val key = model.s("commentKey") ?: continue
+            val entity = mutations[key].o("commentEntityPayload") ?: continue
+            val props = entity.o("properties") ?: continue
+            val author = entity.o("author")
+            val toolbar = entity.o("toolbar")
+            val id = props.s("commentId") ?: continue
+            if (!seen.add(id)) continue
+            val text = props.o("content").s("content")
+                ?.takeIf { it.isNotBlank() }
+                ?: props.o("content").webText().takeIf { it.isNotBlank() }
+                ?: continue
+            var avatar = author.s("avatarThumbnailUrl")?.takeIf { it.isNotBlank() }
+                ?: entity.o("avatar").o("image").a("sources")?.lastOrNull().s("url")
+            if (avatar != null && avatar.startsWith("//")) avatar = "https:$avatar"
+            comments += VideoComment(
+                id = id,
+                author = author.s("displayName").orEmpty(),
+                authorAvatarUrl = avatar,
+                publishedText = props.s("publishedTime").orEmpty(),
+                text = text,
+                likeCountText = toolbar.s("likeCountNotliked")?.takeIf { it.isNotBlank() },
+            )
+        }
+
+        if (comments.isEmpty()) {
+            for (r in collectRenderers(response, "commentRenderer")) {
+                val id = r.s("commentId") ?: continue
+                if (!seen.add(id)) continue
+                val text = r.o("contentText").webText().takeIf { it.isNotBlank() } ?: continue
+                comments += VideoComment(
+                    id = id,
+                    author = r.o("authorText").webText(),
+                    authorAvatarUrl = r.o("authorThumbnail").a("thumbnails").best(),
+                    publishedText = r.o("publishedTimeText").webText(),
+                    text = text,
+                    likeCountText = r.o("voteCount").webText().takeIf { it.isNotBlank() },
+                )
+            }
+        }
+
+        return VideoCommentsResult(
+            comments = comments,
+            continuation = continuationToken(response),
+        )
+    }
+
     /** Parses related/up-next videos from `youtube.com/youtubei/v1/next` (`WEB`). */
     fun parseWebNextRelated(response: JsonObject): List<Song> {
         val seen = HashSet<String>()
@@ -284,14 +584,38 @@ object InnertubeParser {
         val poster = entry.posterUrl
             ?.takeIf { it.isNotBlank() }
             ?: "https://i.ytimg.com/vi/${entry.videoId}/frame0.jpg"
+        val channelId = channelBar.o("channelName").a("commandRuns")
+            ?.firstNotNullOfOrNull {
+                it.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
+            }
+            ?: header.o("channelNavigationEndpoint").o("browseEndpoint").s("browseId")
+        val commentsToken = response.a("engagementPanels").orEmpty()
+            .firstNotNullOfOrNull { panel ->
+                val p = panel.o("engagementPanelSectionListRenderer")
+                if (p.s("panelIdentifier")?.contains("comments") == true ||
+                    p.o("header").o("engagementPanelTitleHeaderRenderer") != null
+                ) {
+                    continuationToken(panel)
+                } else {
+                    null
+                }
+            } ?: continuationToken(response)
+        val desc = response.a("engagementPanels").orEmpty()
+            .firstNotNullOfOrNull { panel ->
+                collectRenderers(panel, "expandableVideoDescriptionBodyRenderer").firstOrNull()
+                    ?.o("attributedDescriptionBodyText")?.s("content")
+            } ?: header.o("timestampText").webText().takeIf { it.isNotBlank() }
         return ShortVideo(
             videoId = entry.videoId,
             title = title,
             channelName = channelName,
+            channelId = channelId,
             channelAvatarUrl = channelAvatar,
             thumbnailUrl = poster,
             likeCountText = likeCountText,
             playerParams = entry.playerParams,
+            description = desc,
+            commentsContinuation = commentsToken,
         )
     }
 
@@ -318,6 +642,7 @@ object InnertubeParser {
             isVideo = true,
             durationText = song.durationText,
             channelAvatarUrl = avatar,
+            channelId = song.artistId,
         )
     }
 
@@ -337,6 +662,10 @@ object InnertubeParser {
             .joinToString(" • ")
         val avatar = metadata.o("image").o("decoratedAvatarViewModel")
             .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
+        val channelId = song.artistId
+            ?: metadata.o("image").o("decoratedAvatarViewModel")
+                .o("rendererContext").o("commandContext").o("onTap")
+                .o("innertubeCommand").o("browseEndpoint").s("browseId")
         val duration = collectRenderers(renderer, "thumbnailBadgeViewModel")
             .firstNotNullOfOrNull { it.s("text")?.takeIf { t -> t.isNotBlank() } }
         return ShelfItem(
@@ -348,6 +677,7 @@ object InnertubeParser {
             isVideo = true,
             durationText = duration ?: song.durationText,
             channelAvatarUrl = avatar,
+            channelId = channelId,
         )
     }
 
@@ -391,6 +721,9 @@ object InnertubeParser {
             .a("metadataParts")?.firstOrNull()
             .o("text")?.s("content")
             .orEmpty()
+        val channelId = metadata.o("image").o("decoratedAvatarViewModel")
+            .o("rendererContext").o("commandContext").o("onTap")
+            .o("innertubeCommand").o("browseEndpoint").s("browseId")
         val thumb = renderer.o("contentImage").o("thumbnailViewModel")
             .o("image").a("sources")?.lastOrNull().s("url")
             ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
@@ -399,6 +732,8 @@ object InnertubeParser {
             title = title,
             artist = artistName,
             thumbnailUrl = thumb,
+            artistId = channelId,
+            artists = if (artistName.isNotBlank()) listOf(ArtistRef(artistName, channelId)) else emptyList(),
             isVideo = true,
         )
     }

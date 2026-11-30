@@ -22,12 +22,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import com.music.bitchord.data.web.QuietWebChromeClient
 
-private const val MUSIC_ORIGIN = "https://music.youtube.com"
+private const val YOUTUBE_ORIGIN = "https://www.youtube.com"
+private const val MOBILE_YOUTUBE_ORIGIN = "https://m.youtube.com"
 
 private const val LOGIN_URL =
     "https://accounts.google.com/ServiceLogin" +
-        "?ltmpl=music&service=youtube&prompt=select_account" +
-    "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
+        "?service=youtube&prompt=select_account" +
+        "&continue=https%3A%2F%2Fwww.youtube.com%2F"
 
 private const val TAG = "BitChord"
 
@@ -105,17 +106,14 @@ fun YtMusicLoginScreen(
 
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        // Reaching the Music origin only enables confirmation.
-                        // A multi-channel login can still be waiting for the
-                        // listener to choose an identity on this very page.
-                        // Capturing automatically here is the race that used to
-                        // create a fake "Personal" profile and close too soon.
-                        currentOnPageReady(url?.startsWith(MUSIC_ORIGIN) == true)
+                        val ready = url?.startsWith(YOUTUBE_ORIGIN) == true ||
+                            url?.startsWith(MOBILE_YOUTUBE_ORIGIN) == true
+                        currentOnPageReady(ready)
                     }
                 }
 
                 webView = this
-                loadUrl(if (mode == WebSessionMode.SIGN_IN) LOGIN_URL else "$MUSIC_ORIGIN/")
+                loadUrl(if (mode == WebSessionMode.SIGN_IN) LOGIN_URL else "$YOUTUBE_ORIGIN/")
             }
         },
     )
@@ -134,7 +132,8 @@ private fun captureFrom(
     onCaptured: (CapturedSession) -> Unit,
     onUnavailable: () -> Unit,
 ) {
-    val cookies = CookieManager.getInstance().getCookie(MUSIC_ORIGIN)
+    val cookies = CookieManager.getInstance().getCookie(YOUTUBE_ORIGIN)
+        ?: CookieManager.getInstance().getCookie(MOBILE_YOUTUBE_ORIGIN)
     if (cookies == null || !AuthStore.hasApiSid(cookies)) {
         onUnavailable()
         return

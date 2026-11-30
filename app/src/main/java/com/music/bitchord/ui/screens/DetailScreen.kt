@@ -727,7 +727,7 @@ fun DetailScreen(
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
                     )
-                } else if (isArtist) {
+                } else if (isArtist && !state.data.all { it.isVideo }) {
                     // An artist's full song list would bury the album shelves, so
                     // it pages sideways four at a time and stops at twenty.
                     item {
@@ -2515,7 +2515,7 @@ private val KIND_WORDS = setOf(
 private fun BrowseType.localizedLabel(): String? = when (this) {
         BrowseType.ALBUM -> stringResource(R.string.album)
         BrowseType.PLAYLIST -> stringResource(R.string.playlist)
-        BrowseType.ARTIST -> stringResource(R.string.artist)
+        BrowseType.ARTIST -> "Channel"
         BrowseType.OTHER -> null
     }
 

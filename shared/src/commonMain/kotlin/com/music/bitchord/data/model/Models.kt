@@ -485,6 +485,7 @@ data class ShelfItem(
     val isVideo: Boolean = false,
     val durationText: String? = null,
     val channelAvatarUrl: String? = null,
+    val channelId: String? = null,
 )
 
 /** A vertical YouTube Short item parsed from `reel_watch_sequence` / `reel_item_watch`. */
@@ -492,10 +493,13 @@ data class ShortVideo(
     val videoId: String,
     val title: String,
     val channelName: String,
+    val channelId: String? = null,
     val channelAvatarUrl: String? = null,
     val thumbnailUrl: String,
     val likeCountText: String? = null,
     val playerParams: String? = null,
+    val description: String? = null,
+    val commentsContinuation: String? = null,
 ) {
     /** Convert this Short into a playable [Song] entry. */
     fun toSong(): Song = Song(
@@ -503,6 +507,7 @@ data class ShortVideo(
         title = title.ifBlank { "YouTube Short" },
         artist = channelName.ifBlank { "YouTube" },
         thumbnailUrl = thumbnailUrl,
+        artistId = channelId,
         isVideo = true,
     )
 }
@@ -511,6 +516,44 @@ data class ShortVideo(
 data class ShortsFeed(
     val items: List<ShortVideo>,
     val continuation: String? = null,
+)
+
+/** A YouTube channel the signed-in account is subscribed to. */
+data class SubscribedChannel(
+    val channelId: String,
+    val title: String,
+    val thumbnailUrl: String? = null,
+)
+
+/** One YouTube comment parsed from `next` continuation (`commentEntityPayload` or `commentRenderer`). */
+data class VideoComment(
+    val id: String,
+    val author: String,
+    val authorAvatarUrl: String? = null,
+    val publishedText: String = "",
+    val text: String,
+    val likeCountText: String? = null,
+)
+
+/** One page of YouTube comments plus continuation token. */
+data class VideoCommentsResult(
+    val comments: List<VideoComment>,
+    val continuation: String? = null,
+)
+
+/** Watch-page metadata, channel info, comments token, and Up Next videos for a video. */
+data class VideoWatchInfo(
+    val description: String = "",
+    val likeCountText: String? = null,
+    val commentCountText: String? = null,
+    val viewCountText: String? = null,
+    val publishedText: String? = null,
+    val channelId: String? = null,
+    val channelName: String? = null,
+    val channelAvatarUrl: String? = null,
+    val subscriberCountText: String? = null,
+    val commentsContinuation: String? = null,
+    val relatedVideos: List<Song> = emptyList(),
 )
 
 /**

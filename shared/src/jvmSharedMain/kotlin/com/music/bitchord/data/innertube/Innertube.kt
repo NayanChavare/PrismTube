@@ -692,6 +692,12 @@ object Innertube {
         }.body<JsonObject>()
     }
 
+    /** Paginates comments or related results from `youtube.com/youtubei/v1/next` (`WEB`). */
+    suspend fun webNextContinuation(token: String): JsonObject =
+        postWeb("next", query = mapOf("ctoken" to token, "continuation" to token)) {
+            put("continuation", token)
+        }
+
     /**
      * A watch queue started from a playlist rather than a track: a mix such as
      * My Supermix, a playlist radio (`RDAMPL…`), or an artist's Mix / Shuffle
@@ -1137,12 +1143,12 @@ object Innertube {
     suspend fun setSubscribed(channelId: String, subscribed: Boolean) {
         requireSession()
         val endpoint = if (subscribed) "subscription/subscribe" else "subscription/unsubscribe"
-        val response = postMusic(endpoint) {
+        val response = postWeb(endpoint) {
             putJsonArray("channelIds") { add(channelId) }
         }
         response["error"]?.let { error ->
             val message = error.jsonObject["message"]?.jsonPrimitive?.contentOrNull
-            error("YouTube Music refused the change: ${message ?: error}")
+            error("YouTube refused the change: ${message ?: error}")
         }
         Log.d(TAG, "$endpoint $channelId -> ${findString(response, "text") ?: "no confirmation"}")
     }

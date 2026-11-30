@@ -1,252 +1,381 @@
 package com.music.bitchord.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbUpOffAlt
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
-import com.music.bitchord.ui.components.PAGE_GUTTER
-import com.music.bitchord.ui.components.PullToRefresh
-import com.music.bitchord.ui.components.thumbnailBorder
+import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.player.AndroidMusicVideo
+import com.music.bitchord.ui.player.VideoCommentsContent
 
 /**
- * Two-column vertical Shorts feed backed by ad-filtered `reel/reel_watch_sequence`.
+ * Full-bleed vertical-swipe YouTube Shorts player with Liquid Glass right-hand
+ * actions (Like, Comments, Share, Save — without Remix) and comments sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShortsScreen(
     state: UiState<List<ShortVideo>>,
-    gridState: LazyGridState,
-    onShortClick: (ShortVideo) -> Unit,
+    isPlaying: Boolean,
+    onActiveShortChanged: (ShortVideo) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onToggleLike: (ShortVideo) -> Unit,
+    onShare: (ShortVideo) -> Unit,
+    onSave: (ShortVideo) -> Unit,
     onRetry: () -> Unit,
-    refreshing: Boolean,
-    onRefresh: () -> Unit,
-    pullState: PullToRefreshState,
     contentPadding: PaddingValues,
     onLoadMore: (() -> Unit)? = null,
-    loadingMore: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    PullToRefresh(
-        refreshing = refreshing,
-        onRefresh = onRefresh,
-        state = pullState,
-        modifier = modifier,
-    ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = gridState,
-            contentPadding = PaddingValues(
-                start = PAGE_GUTTER,
-                end = PAGE_GUTTER,
-                top = contentPadding.calculateTopPadding() + 8.dp,
-                bottom = contentPadding.calculateBottomPadding() + 12.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            when (state) {
-                is UiState.Loading -> {
-                    items(6) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(9f / 16f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                        )
-                    }
+    var commentsShort by remember { mutableStateOf<ShortVideo?>(null) }
+
+    when (state) {
+        is UiState.Loading -> {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = Color.White)
+            }
+        }
+        is UiState.Error -> {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .padding(contentPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                MessageState(
+                    message = state.message,
+                    actionLabel = "Retry",
+                    onAction = onRetry,
+                )
+            }
+        }
+        is UiState.Success -> {
+            val shorts = state.data
+            if (shorts.isEmpty()) {
+                Box(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .padding(contentPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MessageState(
+                        message = "No Shorts available right now",
+                        actionLabel = "Refresh",
+                        onAction = onRetry,
+                    )
                 }
-                is UiState.Error -> {
-                    item(span = { GridItemSpan(2) }) {
-                        MessageState(
-                            message = state.message,
-                            actionLabel = "Retry",
-                            onAction = onRetry,
-                        )
-                    }
+                return
+            }
+
+            val pagerState = rememberPagerState(pageCount = { shorts.size })
+            val latestOnActive by rememberUpdatedState(onActiveShortChanged)
+            val latestLoadMore by rememberUpdatedState(onLoadMore)
+
+            LaunchedEffect(pagerState.settledPage, shorts.size) {
+                shorts.getOrNull(pagerState.settledPage)?.let(latestOnActive)
+                if (pagerState.settledPage >= shorts.lastIndex - 3) {
+                    latestLoadMore?.invoke()
                 }
-                is UiState.Success -> {
-                    if (state.data.isEmpty()) {
-                        item(span = { GridItemSpan(2) }) {
-                            MessageState(
-                                message = "No Shorts available right now",
-                                actionLabel = "Refresh",
-                                onAction = onRetry,
-                            )
-                        }
-                    } else {
-                        items(
-                            items = state.data,
-                            key = { "short:${it.videoId}" },
-                        ) { shortItem ->
-                            ShortGridCard(
-                                item = shortItem,
-                                onClick = { onShortClick(shortItem) },
-                            )
-                        }
-                        if (loadingMore) {
-                            items(2) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(9f / 16f)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                                )
-                            }
-                        }
-                    }
-                }
+            }
+
+            VerticalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                key = { index -> shorts[index].videoId },
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            ) { page ->
+                val short = shorts[page]
+                val isActive = page == pagerState.settledPage
+                ShortVideoPage(
+                    short = short,
+                    isActive = isActive,
+                    isPlaying = isPlaying,
+                    bottomInset = contentPadding.calculateBottomPadding(),
+                    onTogglePlayPause = onTogglePlayPause,
+                    onToggleLike = { onToggleLike(short) },
+                    onOpenComments = { commentsShort = short },
+                    onShare = { onShare(short) },
+                    onSave = { onSave(short) },
+                )
             }
         }
     }
 
-    if (onLoadMore != null && state is UiState.Success) {
-        val loadMore by rememberUpdatedState(onLoadMore)
-        LaunchedEffect(gridState, loadingMore) {
-            snapshotFlow {
-                val layout = gridState.layoutInfo
-                (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
-            }.collect { (lastVisible, total) ->
-                if (!loadingMore && total > 0 && lastVisible >= total - 4) loadMore()
+    commentsShort?.let { target ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { commentsShort = null },
+            sheetState = sheetState,
+            containerColor = Color(0xFF141418),
+            contentColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(480.dp)
+                    .navigationBarsPadding(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Comments",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { commentsShort = null }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                    }
+                }
+                VideoCommentsContent(
+                    continuation = target.commentsContinuation,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ShortGridCard(
-    item: ShortVideo,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ShortVideoPage(
+    short: ShortVideo,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    onTogglePlayPause: () -> Unit,
+    onToggleLike: () -> Unit,
+    onOpenComments: () -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit,
 ) {
+    var videoRendered by remember(short.videoId) { mutableStateOf(false) }
+    val likedIds by LikeState.liked.collectAsStateWithLifecycle()
+    val isLiked = short.videoId in likedIds
+
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(9f / 16f)
-            .clip(RoundedCornerShape(16.dp))
-            .thumbnailBorder(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onTogglePlayPause,
+            ),
     ) {
-        AsyncImage(
-            model = item.thumbnailUrl,
-            contentDescription = item.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (!videoRendered || !isActive) {
+            AsyncImage(
+                model = short.thumbnailUrl,
+                contentDescription = short.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (isActive) {
+            AndroidMusicVideo(
+                videoId = short.videoId,
+                fit = false,
+                onRenderedChanged = { videoRendered = it },
+                priority = 2,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (!videoRendered) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+
+        // Subtle readability scrim at top & bottom edges over the vertical video.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.45f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.82f),
+                        0f to Color.Black.copy(alpha = 0.35f),
+                        0.22f to Color.Transparent,
+                        0.68f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.65f),
                     ),
                 ),
         )
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.45f))
-                .padding(horizontal = 7.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
+
+        AnimatedVisibility(
+            visible = isActive && !isPlaying && videoRendered,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(13.dp),
-            )
-            item.likeCountText?.takeIf { it.isNotBlank() }?.let { likes ->
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = likes,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp),
                 )
             }
         }
+
+        // Right-hand Liquid Glass action stack (Like, Comments, Share, Save — no Remix).
         Column(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(10.dp),
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = bottomInset + 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            ShortGlassAction(
+                icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                label = short.likeCountText ?: "Like",
+                highlighted = isLiked,
+                onClick = onToggleLike,
             )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!item.channelAvatarUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = item.channelAvatarUrl,
-                        contentDescription = item.channelName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                }
-                Text(
-                    text = item.channelName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            ShortGlassAction(
+                icon = Icons.AutoMirrored.Rounded.Comment,
+                label = "Comments",
+                highlighted = false,
+                onClick = onOpenComments,
+            )
+            ShortGlassAction(
+                icon = Icons.Rounded.Share,
+                label = "Share",
+                highlighted = false,
+                onClick = onShare,
+            )
+            ShortGlassAction(
+                icon = Icons.Rounded.BookmarkAdd,
+                label = "Save",
+                highlighted = false,
+                onClick = onSave,
+            )
         }
+    }
+}
+
+@Composable
+private fun ShortGlassAction(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .liquidGlass(shape = CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (highlighted) MaterialTheme.colorScheme.primary else Color.White,
+                modifier = Modifier.size(23.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

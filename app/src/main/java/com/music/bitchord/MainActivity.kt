@@ -282,7 +282,9 @@ import com.music.bitchord.ui.components.FloatingBarsTapGuard
 import com.music.bitchord.ui.components.BottomTab
 import com.music.bitchord.ui.components.FLOATING_BAR_MAX_WIDTH
 import com.music.bitchord.ui.components.FloatingBottomBar
+import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.ui.components.GlassNavBar
+import com.music.bitchord.ui.components.ShortsGlassBottomBar
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
@@ -931,6 +933,8 @@ private fun BitChordApp(
     val shortsLoadingMore by viewModel.shortsLoadingMore.collectAsStateWithLifecycle()
     val subscriptionsState by viewModel.subscriptions.collectAsStateWithLifecycle()
     val subscriptionsLoadingMore by viewModel.subscriptionsLoadingMore.collectAsStateWithLifecycle()
+    val subscribedChannels by viewModel.subscribedChannels.collectAsStateWithLifecycle()
+    var activeShort by remember { mutableStateOf<ShortVideo?>(null) }
     val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
     val topPicksLoading by viewModel.topPicksLoading.collectAsStateWithLifecycle()
 
@@ -1160,6 +1164,15 @@ private fun BitChordApp(
         }
     }
     val controller = rememberMediaController()
+    var previousTabForShorts by remember { mutableIntStateOf(selectedTab) }
+    LaunchedEffect(selectedTab) {
+        if (previousTabForShorts == TAB_SHORTS && selectedTab != TAB_SHORTS &&
+            activeShort != null && controller?.currentMediaItem?.mediaId == activeShort?.videoId
+        ) {
+            controller?.pause()
+        }
+        previousTabForShorts = selectedTab
+    }
     val player = rememberPlayerState(controller)
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
@@ -1758,6 +1771,26 @@ private fun BitChordApp(
             if (song.isVideo && !showNowPlaying) {
                 if (reducePlayerMotion) showNowPlaying = true else playerSheetMotion.open()
             }
+        }
+    }
+
+    /** Plays a Short in-place inside the Shorts pager without opening the Watch sheet. */
+    val playShortInPlace: (ShortVideo) -> Unit = { short ->
+        activeShort = short
+        playRequestGeneration++
+        activeRadioSeed = null
+        scope.launch {
+            if (refusedByHost()) return@launch
+            val c = controller ?: return@launch
+            val song = short.toSong()
+            if (c.currentMediaItem?.mediaId == song.videoId && c.isPlaying) return@launch
+            val oneOffQueue = QueueCoordinator.buildOneOffQueue(
+                currentTimeline = emptyList(),
+                currentIndex = -1,
+                tappedSong = song,
+                source = QueueSource("Shorts", PlaybackSourceType.HOME),
+            )
+            c.playSongs(oneOffQueue, 0)
         }
     }
 
@@ -2710,6 +2743,16 @@ private fun BitChordApp(
             // the parameter.
             menuOpen = { songActions != null && menuFromPlayer && songMenuOrigin == null },
             onLiveCanvasChanged = { playerLiveCanvas = it },
+            onPlayRelated = { related ->
+                playRadio(related, QueueSource("Up Next", PlaybackSourceType.HOME))
+            },
+            onShare = {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=${displayedSong.videoId}")
+                }
+                context.startActivity(Intent.createChooser(sendIntent, displayedSong.title))
+            },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
             position = player.position,
@@ -2904,7 +2947,7 @@ private fun BitChordApp(
                     viewModel.openDetail(
                         id,
                         name,
-                        context.getString(R.string.artist),
+                        "Channel",
                         null,
                         BrowseType.ARTIST,
                     )
@@ -2915,7 +2958,7 @@ private fun BitChordApp(
                             viewModel.openDetail(
                                 found,
                                 name,
-                                context.getString(R.string.artist),
+                                "Channel",
                                 null,
                                 BrowseType.ARTIST,
                             )
@@ -3750,7 +3793,7 @@ private fun BitChordApp(
                                 listState = homeListState,
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
-                                title = stringResource(R.string.app_name),
+                                title = null,
                                 signedIn = signedIn,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onItemClick = { item, shelfTitle ->
@@ -3770,6 +3813,17 @@ private fun BitChordApp(
                                     }
                                 },
                                 onItemLongPress = onShelfLongPress,
+                                onChannelClick = { item ->
+                                    item.channelId?.let { id ->
+                                        viewModel.openDetail(
+                                            browseId = id,
+                                            title = item.subtitle.substringBefore(" • ").ifBlank { "Channel" },
+                                            subtitle = "Channel",
+                                            thumbnailUrl = item.channelAvatarUrl,
+                                            type = BrowseType.ARTIST,
+                                        )
+                                    }
+                                },
                                 onRetry = viewModel::loadHome,
                                 refreshing = MainViewModel.Feed.HOME in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
@@ -3790,24 +3844,35 @@ private fun BitChordApp(
                             )
                             TAB_SHORTS -> ShortsScreen(
                                 state = shortsState,
-                                gridState = shortsGridState,
-                                onShortClick = { short ->
-                                    playRadio(
-                                        short.toSong(),
-                                        QueueSource("Shorts", PlaybackSourceType.HOME),
-                                    )
+                                isPlaying = player.isPlaying,
+                                onActiveShortChanged = { short -> playShortInPlace(short) },
+                                onTogglePlayPause = { togglePlayPause() },
+                                onToggleLike = { short -> viewModel.toggleLike(short.videoId) },
+                                onShare = { short ->
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/shorts/${short.videoId}")
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, short.title))
                                 },
+                                onSave = { short -> openSongMenu(short.toSong()) },
                                 onRetry = viewModel::loadShorts,
-                                refreshing = MainViewModel.Feed.SHORTS in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.SHORTS) },
-                                pullState = shortsPull,
                                 contentPadding = listPadding,
                                 onLoadMore = viewModel::loadMoreShorts,
-                                loadingMore = shortsLoadingMore,
                             )
                             TAB_SUBSCRIPTIONS -> SubscriptionsScreen(
                                 signedIn = signedIn,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                channels = subscribedChannels,
+                                onChannelClick = { ch ->
+                                    viewModel.openDetail(
+                                        browseId = ch.channelId,
+                                        title = ch.title,
+                                        subtitle = "Channel",
+                                        thumbnailUrl = ch.thumbnailUrl,
+                                        type = BrowseType.ARTIST,
+                                    )
+                                },
                                 state = subscriptionsState,
                                 listState = subscriptionsListState,
                                 onItemClick = { item, shelfTitle ->
@@ -3827,6 +3892,17 @@ private fun BitChordApp(
                                     }
                                 },
                                 onItemLongPress = onShelfLongPress,
+                                onVideoChannelClick = { item ->
+                                    item.channelId?.let { id ->
+                                        viewModel.openDetail(
+                                            browseId = id,
+                                            title = item.subtitle.substringBefore(" • ").ifBlank { "Channel" },
+                                            subtitle = "Channel",
+                                            thumbnailUrl = item.channelAvatarUrl,
+                                            type = BrowseType.ARTIST,
+                                        )
+                                    }
+                                },
                                 onRetry = viewModel::loadSubscriptions,
                                 refreshing = MainViewModel.Feed.SUBSCRIPTIONS in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.SUBSCRIPTIONS) },
@@ -4323,8 +4399,39 @@ private fun BitChordApp(
                     }
                 }
 
+                val inShortsPlayer = selectedTab == TAB_SHORTS && route == null && detail == null
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
-                if (glassActive) Column(
+                if (inShortsPlayer) Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
+                ) {
+                    val currentShort = activeShort
+                    ShortsGlassBottomBar(
+                        channelName = currentShort?.channelName ?: player.song?.artist ?: "Shorts",
+                        descriptionPreview = currentShort?.description?.takeIf { it.isNotBlank() }
+                            ?: currentShort?.title
+                            ?: player.song?.title.orEmpty(),
+                        channelAvatarUrl = currentShort?.channelAvatarUrl,
+                        onChannelClick = {
+                            val chId = currentShort?.channelId ?: player.song?.artistId
+                            val chName = currentShort?.channelName ?: player.song?.artist ?: "Channel"
+                            if (chId != null) {
+                                viewModel.openDetail(
+                                    browseId = chId,
+                                    title = chName,
+                                    subtitle = "Channel",
+                                    thumbnailUrl = currentShort?.channelAvatarUrl,
+                                    type = BrowseType.ARTIST,
+                                )
+                            }
+                        },
+                        onHomeClick = { selectedTab = TAB_HOME },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = FLOATING_BAR_MAX_WIDTH)

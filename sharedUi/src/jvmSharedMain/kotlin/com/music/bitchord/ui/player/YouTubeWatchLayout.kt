@@ -1,0 +1,712 @@
+package com.music.bitchord.ui.player
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbUpOffAlt
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.VideoComment
+import com.music.bitchord.data.model.VideoWatchInfo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * YouTube-style portrait watch layout: 16:9 video player at the top followed by
+ * title/description, channel row, frosted action pills (Like, Comments, Share, Save),
+ * expandable Comments list, and Up Next videos below.
+ */
+@Composable
+internal fun YouTubeWatchLayout(
+    song: Song,
+    isPlaying: Boolean,
+    rendered: Boolean,
+    onRenderedChanged: (Boolean) -> Unit,
+    likeStatus: LikeStatus,
+    onToggleLike: () -> Unit,
+    onPlayPause: () -> Unit,
+    onEnterFullscreen: () -> Unit,
+    onOpenQuality: () -> Unit,
+    onEnterPip: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onShare: () -> Unit,
+    onOpenChannel: (String?, String) -> Unit,
+    onPlayRelated: (Song) -> Unit,
+    fallbackQueue: List<Song>,
+    scrubber: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var watchInfo by remember(song.videoId) { mutableStateOf<VideoWatchInfo?>(null) }
+    var descriptionExpanded by remember(song.videoId) { mutableStateOf(false) }
+    var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(song.videoId) {
+        watchInfo = null
+        watchInfo = YtMusicRepository.youtubeWatchInfo(song.videoId).getOrNull()
+    }
+
+    LaunchedEffect(controlsVisible, isPlaying) {
+        if (controlsVisible && isPlaying) {
+            delay(3_200L)
+            controlsVisible = false
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0B0D))
+            .statusBarsPadding(),
+    ) {
+        // 16:9 Video Player Surface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { controlsVisible = !controlsVisible },
+        ) {
+            if (!rendered) {
+                song.thumbnailUrl?.let { url ->
+                    AsyncImage(
+                        model = url,
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.35f)),
+                    )
+                }
+                VideoLoadingBackdrop(Modifier.fillMaxSize())
+            }
+            MusicVideoSurface(
+                videoId = song.videoId,
+                fit = true,
+                onRenderedChanged = onRenderedChanged,
+                modifier = Modifier.fillMaxSize(),
+            )
+            AnimatedVisibility(
+                visible = controlsVisible || !isPlaying,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.45f),
+                                0.5f to Color.Black.copy(alpha = 0.25f),
+                                1f to Color.Black.copy(alpha = 0.72f),
+                            ),
+                        ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(onClick = onOpenQuality) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "Quality", tint = Color.White)
+                        }
+                        IconButton(onClick = onEnterPip) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More",
+                                tint = Color.Transparent,
+                                modifier = Modifier.size(0.dp),
+                            )
+                            Text(
+                                text = "PiP",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                        }
+                        IconButton(onClick = onEnterFullscreen) {
+                            Icon(Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .clickable(onClick = onPlayPause),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        scrubber()
+                    }
+                }
+            }
+        }
+
+        if (commentsOpen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF141418))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = listOfNotNull("Comments", watchInfo?.commentCountText).joinToString(" • "),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { commentsOpen = false }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = Color.White)
+                }
+            }
+            VideoCommentsContent(
+                continuation = watchInfo?.commentsContinuation,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+            )
+            return@Column
+        }
+
+        val upNext = remember(watchInfo, fallbackQueue, song.videoId) {
+            val related = watchInfo?.relatedVideos.orEmpty()
+            if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "watch-header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { descriptionExpanded = !descriptionExpanded }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = if (descriptionExpanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = if (descriptionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                        )
+                    }
+                    val meta = listOfNotNull(
+                        watchInfo?.viewCountText,
+                        watchInfo?.publishedText,
+                    ).joinToString(" • ")
+                    if (meta.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.65f),
+                        )
+                    }
+                    if (descriptionExpanded && !watchInfo?.description.isNullOrBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = watchInfo?.description.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.82f),
+                        )
+                    }
+                }
+            }
+
+            item(key = "watch-channel") {
+                val channelName = watchInfo?.channelName?.ifBlank { null } ?: song.artist.ifBlank { "YouTube Channel" }
+                val channelId = watchInfo?.channelId ?: song.artistId
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenChannel(channelId, channelName) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val avatar = watchInfo?.channelAvatarUrl
+                    if (!avatar.isNullOrBlank()) {
+                        AsyncImage(
+                            model = avatar,
+                            contentDescription = channelName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.1f)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = channelName.first().uppercaseChar().toString(),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = channelName,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        watchInfo?.subscriberCountText?.let { subs ->
+                            Text(
+                                text = subs,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.6f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "watch-actions") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item {
+                        WatchActionChip(
+                            icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                            label = watchInfo?.likeCountText ?: "Like",
+                            highlighted = likeStatus == LikeStatus.LIKE,
+                            onClick = onToggleLike,
+                        )
+                    }
+                    item {
+                        WatchActionChip(
+                            icon = Icons.AutoMirrored.Rounded.Comment,
+                            label = watchInfo?.commentCountText?.let { "Comments ($it)" } ?: "Comments",
+                            highlighted = false,
+                            onClick = { commentsOpen = true },
+                        )
+                    }
+                    item {
+                        WatchActionChip(
+                            icon = Icons.Rounded.Share,
+                            label = "Share",
+                            highlighted = false,
+                            onClick = onShare,
+                        )
+                    }
+                    item {
+                        WatchActionChip(
+                            icon = Icons.Rounded.BookmarkAdd,
+                            label = "Save",
+                            highlighted = false,
+                            onClick = onOpenMenu,
+                        )
+                    }
+                    item {
+                        WatchActionChip(
+                            icon = Icons.Rounded.Fullscreen,
+                            label = "Fullscreen",
+                            highlighted = false,
+                            onClick = onEnterFullscreen,
+                        )
+                    }
+                }
+            }
+
+            item(key = "watch-comments-teaser") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.08f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { commentsOpen = true },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Comment,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (watchInfo?.commentCountText != null) {
+                                "View comments (${watchInfo?.commentCountText})"
+                            } else {
+                                "Tap to view comments"
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+
+            if (upNext.isNotEmpty()) {
+                item(key = "watch-upnext-header") {
+                    Text(
+                        text = "Up next",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+                items(
+                    items = upNext,
+                    key = { "upnext:${it.videoId}" },
+                ) { video ->
+                    UpNextVideoCard(video = video, onClick = { onPlayRelated(video) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchActionChip(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (highlighted) Color.White else Color.White.copy(alpha = 0.11f),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (highlighted) Color.Black else Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                color = if (highlighted) Color.Black else Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpNextVideoCard(
+    video: Song,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(152.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.08f)),
+        ) {
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            video.durationText?.takeIf { it.isNotBlank() }?.let { duration ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = duration,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = video.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (video.artist.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = video.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shared paginated YouTube comments list used by both [YouTubeWatchLayout] and
+ * the vertical Shorts player comments sheet.
+ */
+@Composable
+fun VideoCommentsContent(
+    continuation: String?,
+    modifier: Modifier = Modifier,
+) {
+    var comments by remember(continuation) { mutableStateOf<List<VideoComment>>(emptyList()) }
+    var nextToken by remember(continuation) { mutableStateOf<String?>(null) }
+    var loading by remember(continuation) { mutableStateOf(true) }
+    var loadingMore by remember(continuation) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(continuation) {
+        if (continuation.isNullOrBlank()) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        YtMusicRepository.youtubeVideoComments(continuation).onSuccess { result ->
+            comments = result.comments
+            nextToken = result.continuation
+        }
+        loading = false
+    }
+
+    if (loading) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White)
+        }
+        return
+    }
+
+    if (comments.isEmpty()) {
+        Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = "No comments available",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White.copy(alpha = 0.7f),
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        items(items = comments, key = { "comment:${it.id}" }) { comment ->
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                if (!comment.authorAvatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = comment.authorAvatarUrl,
+                        contentDescription = comment.author,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.1f)),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = comment.author.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    val headerLine = listOfNotNull(
+                        comment.author.takeIf { it.isNotBlank() },
+                        comment.publishedText.takeIf { it.isNotBlank() },
+                    ).joinToString(" • ")
+                    if (headerLine.isNotBlank()) {
+                        Text(
+                            text = headerLine,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.65f),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = comment.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                    )
+                    comment.likeCountText?.let { likes ->
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.ThumbUpOffAlt,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.6f),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = likes,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.6f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        nextToken?.let { token ->
+            item(key = "load-more-comments") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(
+                        enabled = !loadingMore,
+                        onClick = {
+                            scope.launch {
+                                loadingMore = true
+                                YtMusicRepository.youtubeVideoComments(token).onSuccess { next ->
+                                    comments = (comments + next.comments).distinctBy { it.id }
+                                    nextToken = next.continuation
+                                }
+                                loadingMore = false
+                            }
+                        },
+                    ) {
+                        Text(if (loadingMore) "Loading..." else "Load more comments", color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}

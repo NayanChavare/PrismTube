@@ -156,6 +156,7 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    onChannelClick: ((ShelfItem) -> Unit)? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -234,6 +235,7 @@ fun HomeScreen(
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
+                        onChannelClick = onChannelClick,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                     )
@@ -271,6 +273,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves: List<HomeShelf>,
     onItemClick: (ShelfItem, String) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
+    onChannelClick: ((ShelfItem) -> Unit)? = null,
     currentSong: Song?,
     isPlaying: Boolean,
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
@@ -297,6 +300,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     item = item,
                     onClick = { onItemClick(item, shelf.title) },
                     onLongPress = onItemLongPress?.let { { it(item) } },
+                    onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
                     isCurrent = isCurrent,
                     isPlaying = isCurrent && isPlaying,
                     modifier = Modifier.padding(bottom = 18.dp),
@@ -530,6 +534,7 @@ fun YouTubeVideoFeedCard(
     item: ShelfItem,
     onClick: () -> Unit,
     onLongPress: (() -> Unit)? = null,
+    onChannelClick: (() -> Unit)? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
@@ -583,23 +588,21 @@ fun YouTubeVideoFeedCard(
             verticalAlignment = Alignment.Top,
         ) {
             val channelLabel = item.subtitle.substringBefore(" • ").trim()
+            val avatarMod = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .let { if (onChannelClick != null) it.clickable(onClick = onChannelClick) else it }
             if (!item.channelAvatarUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = item.channelAvatarUrl,
                     contentDescription = channelLabel,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = avatarMod.background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 Spacer(Modifier.width(12.dp))
             } else if (channelLabel.isNotBlank()) {
                 Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    modifier = avatarMod.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

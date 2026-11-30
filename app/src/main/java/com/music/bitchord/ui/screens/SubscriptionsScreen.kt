@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,9 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Subscriptions
@@ -31,12 +35,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
@@ -45,18 +54,21 @@ import com.music.bitchord.ui.components.feedMoreSkeleton
 import com.music.bitchord.ui.components.feedSkeleton
 
 /**
- * Subscriptions video feed from YouTube `FEsubscriptions`, or a sign-in card
- * when the listener has not signed in yet.
+ * Subscriptions screen showing subscribed channels horizontally at the top
+ * (`FEchannels`) and vertical 16:9 video uploads (`FEsubscriptions`) below.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionsScreen(
     signedIn: Boolean,
     onSignIn: () -> Unit,
+    channels: List<SubscribedChannel>,
+    onChannelClick: (SubscribedChannel) -> Unit,
     state: UiState<List<HomeShelf>>,
     listState: LazyListState,
     onItemClick: (ShelfItem, String) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
+    onVideoChannelClick: ((ShelfItem) -> Unit)? = null,
     onRetry: () -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -132,6 +144,28 @@ fun SubscriptionsScreen(
             ),
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (channels.isNotEmpty()) {
+                item(key = "sub-channels-strip") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp),
+                    ) {
+                        items(
+                            items = channels,
+                            key = { "sub-ch:${it.channelId}" },
+                        ) { channel ->
+                            SubscribedChannelChip(
+                                channel = channel,
+                                onClick = { onChannelClick(channel) },
+                            )
+                        }
+                    }
+                }
+            }
+
             when (state) {
                 is UiState.Loading -> feedSkeleton()
                 is UiState.Error -> item {
@@ -159,6 +193,7 @@ fun SubscriptionsScreen(
                                 item = item,
                                 onClick = { onItemClick(item, shelfTitle) },
                                 onLongPress = onItemLongPress?.let { { it(item) } },
+                                onChannelClick = onVideoChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlaying,
                                 modifier = Modifier.padding(bottom = 18.dp),
@@ -181,5 +216,55 @@ fun SubscriptionsScreen(
                 if (!loadingMore && total > 0 && lastVisible >= total - 3) loadMore()
             }
         }
+    }
+}
+
+@Composable
+private fun SubscribedChannelChip(
+    channel: SubscribedChannel,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(64.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+    ) {
+        if (!channel.thumbnailUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = channel.thumbnailUrl,
+                contentDescription = channel.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = channel.title.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = channel.title,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }

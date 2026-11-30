@@ -54,6 +54,7 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShortVideo
+import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenre
@@ -171,6 +172,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _subscriptions = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val subscriptions: StateFlow<UiState<List<HomeShelf>>> = _subscriptions.asStateFlow()
+    private val _subscribedChannels = MutableStateFlow<List<SubscribedChannel>>(emptyList())
+    val subscribedChannels: StateFlow<List<SubscribedChannel>> = _subscribedChannels.asStateFlow()
     private var subscriptionsContinuation: String? = null
     private var subscriptionsRequestedFor: String? = null
     private val _subscriptionsLoadingMore = MutableStateFlow(false)
@@ -1821,17 +1824,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchSubscriptions(identity: String?, refresh: Boolean) {
-        YtMusicRepository.youtubeSubscriptions()
-            .onSuccess { feed ->
-                if (identity != listenerKey()) return@onSuccess
-                subscriptionsContinuation = feed.continuation
-                _subscriptions.value = UiState.Success(feed.shelves)
+        coroutineScope {
+            val channelsDeferred = async {
+                YtMusicRepository.youtubeSubscribedChannels().getOrNull()
             }
-            .onFailure { failure ->
-                if (identity == listenerKey() && (!refresh || _subscriptions.value !is UiState.Success)) {
-                    _subscriptions.value = UiState.Error(failure.friendly())
+            val feedResult = YtMusicRepository.youtubeSubscriptions()
+            channelsDeferred.await()?.let { list ->
+                if (identity == listenerKey()) _subscribedChannels.value = list
+            }
+            feedResult
+                .onSuccess { feed ->
+                    if (identity != listenerKey()) return@onSuccess
+                    subscriptionsContinuation = feed.continuation
+                    _subscriptions.value = UiState.Success(feed.shelves)
                 }
-            }
+                .onFailure { failure ->
+                    if (identity == listenerKey() && (!refresh || _subscriptions.value !is UiState.Success)) {
+                        _subscriptions.value = UiState.Error(failure.friendly())
+                    }
+                }
+        }
     }
 
     fun loadMoreSubscriptions() {
