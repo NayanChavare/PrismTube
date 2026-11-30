@@ -459,6 +459,8 @@ enum class SearchFilter(
     val params: String?,
     val requiresAuth: Boolean = false,
 ) {
+    /** Full YouTube video search via the WEB client. */
+    YOUTUBE("YouTube", "EgIQAQ=="),
     /** YouTube Music's mixed search page: songs, artists, albums and playlists. */
     ALL("All", null),
     SONGS("Songs", "EgWKAQIIAWoKEAkQChAFEAMQBA=="),

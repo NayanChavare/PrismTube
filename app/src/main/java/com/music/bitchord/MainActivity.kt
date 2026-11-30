@@ -1758,7 +1758,9 @@ private fun BitChordApp(
                 source = source,
             )
             c.playSongs(oneOffQueue, 0)
-            // Start radio in the mini-player; the user opens the full view by tapping it.
+            if (song.isVideo && !showNowPlaying) {
+                if (reducePlayerMotion) showNowPlaying = true else playerSheetMotion.open()
+            }
         }
     }
 

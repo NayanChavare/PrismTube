@@ -191,8 +191,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _results = MutableStateFlow<UiState<List<SearchResult>>?>(null)
     val results: StateFlow<UiState<List<SearchResult>>?> = _results.asStateFlow()
 
-    /** The mixed YouTube Music result page is the fast, useful default. */
-    private val _filter = MutableStateFlow(SearchFilter.ALL)
+    /** Full YouTube video search is the default for PrismTube; Music tabs sit alongside it. */
+    private val _filter = MutableStateFlow(SearchFilter.YOUTUBE)
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
 
     private val _searchLoadingMore = MutableStateFlow(false)
@@ -1870,9 +1870,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // The core feed plus one browse per supplement. Recently played is left
         // out: it has its own skeleton at the head of the page rather than the
         // one at the tail.
-        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
+        _homePendingShelves.value = 2 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
         loadTopPicks(identity, rebuild = false)
         viewModelScope.launch {
+            launch {
+                try {
+                    YtMusicRepository.youtubeHome()
+                        .onSuccess { shelves ->
+                            if (isCurrentHomeLoad(identity, generation) && shelves.isNotEmpty()) {
+                                publishHomeShelves(shelves, prepend = true)
+                            }
+                        }
+                } finally {
+                    homeShelfRequestSettled(identity, generation)
+                }
+            }
             launch {
                 try {
                     YtMusicRepository.home()

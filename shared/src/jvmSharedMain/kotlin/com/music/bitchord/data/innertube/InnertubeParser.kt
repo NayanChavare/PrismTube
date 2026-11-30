@@ -119,6 +119,175 @@ object InnertubeParser {
     }
 
     /**
+     * Parses a regular YouTube `WEB` search response (`videoRenderer`,
+     * `channelRenderer`, `playlistRenderer`, `lockupViewModel`) into [SearchPage].
+     */
+    fun parseWebVideoSearchPage(response: JsonObject): SearchPage {
+        val seen = HashSet<String>()
+        val rows = buildList {
+            for (renderer in collectRenderers(response, "videoRenderer")) {
+                parseWebVideoRenderer(renderer)?.let { song ->
+                    if (seen.add("v:${song.videoId}")) add(SearchResult.Track(song))
+                }
+            }
+            for (renderer in collectRenderers(response, "lockupViewModel")) {
+                parseLockupVideo(renderer)?.let { song ->
+                    if (seen.add("v:${song.videoId}")) add(SearchResult.Track(song))
+                }
+            }
+            for (renderer in collectRenderers(response, "channelRenderer")) {
+                val browseId = renderer.s("channelId")
+                    ?: renderer.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                    ?: continue
+                val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: continue
+                val subtitle = renderer.o("subscriberCountText").webText()
+                    .ifBlank { renderer.o("videoCountText").webText() }
+                val thumb = renderer.o("thumbnail").a("thumbnails").best()
+                if (seen.add("b:$browseId")) {
+                    add(SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.ARTIST)))
+                }
+            }
+            for (renderer in collectRenderers(response, "playlistRenderer")) {
+                val playlistId = renderer.s("playlistId") ?: continue
+                val browseId = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
+                val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: continue
+                val subtitle = renderer.o("shortBylineText").webText()
+                    .ifBlank { renderer.o("longBylineText").webText() }
+                val thumb = renderer.a("thumbnails")?.firstOrNull().a("thumbnails").best()
+                    ?: renderer.o("thumbnailRenderer").o("playlistVideoThumbnailRenderer")
+                        .o("thumbnail").a("thumbnails").best()
+                if (seen.add("b:$browseId")) {
+                    add(SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.PLAYLIST)))
+                }
+            }
+        }
+        return SearchPage(rows, continuationToken(response))
+    }
+
+    /**
+     * Parses a regular YouTube `WEB` browse response (`FEwhat_to_watch` or
+     * `FEsubscriptions`) into widescreen [HomeShelf] carousels.
+     */
+    fun parseWebHome(response: JsonObject, defaultTitle: String): List<HomeShelf> {
+        val shelves = mutableListOf<HomeShelf>()
+        val seenVideos = HashSet<String>()
+
+        fun songsToShelf(title: String, songs: List<Song>) {
+            val items = songs.filter { seenVideos.add(it.videoId) }.map { song ->
+                ShelfItem(
+                    title = song.title,
+                    subtitle = listOfNotNull(
+                        song.artist.takeIf { it.isNotBlank() },
+                        song.durationText?.takeIf { it.isNotBlank() },
+                    ).joinToString(" • "),
+                    thumbnailUrl = song.thumbnailUrl,
+                    videoId = song.videoId,
+                    browseId = null,
+                    isVideo = true,
+                )
+            }
+            if (items.isNotEmpty()) shelves += HomeShelf(title = title, items = items)
+        }
+
+        for (shelf in collectRenderers(response, "shelfRenderer")) {
+            val title = shelf.o("title").webText().ifBlank { defaultTitle }
+            val videos = buildList {
+                for (name in listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")) {
+                    for (r in collectRenderers(shelf, name)) {
+                        parseWebVideoRenderer(r)?.let(::add)
+                    }
+                }
+                for (r in collectRenderers(shelf, "lockupViewModel")) {
+                    parseLockupVideo(r)?.let(::add)
+                }
+            }
+            songsToShelf(title, videos)
+        }
+
+        val loose = buildList {
+            for (name in listOf("videoRenderer", "gridVideoRenderer")) {
+                for (r in collectRenderers(response, name)) {
+                    parseWebVideoRenderer(r)?.let(::add)
+                }
+            }
+            for (r in collectRenderers(response, "lockupViewModel")) {
+                parseLockupVideo(r)?.let(::add)
+            }
+        }
+        songsToShelf(defaultTitle, loose)
+        return shelves
+    }
+
+    /** Parses related/up-next videos from `youtube.com/youtubei/v1/next` (`WEB`). */
+    fun parseWebNextRelated(response: JsonObject): List<Song> {
+        val seen = HashSet<String>()
+        return buildList {
+            for (r in collectRenderers(response, "compactVideoRenderer")) {
+                parseWebVideoRenderer(r)?.let { if (seen.add(it.videoId)) add(it) }
+            }
+            for (r in collectRenderers(response, "lockupViewModel")) {
+                parseLockupVideo(r)?.let { if (seen.add(it.videoId)) add(it) }
+            }
+        }
+    }
+
+    private fun parseWebVideoRenderer(renderer: JsonObject?): Song? {
+        if (renderer == null) return null
+        val videoId = renderer.s("videoId") ?: return null
+        val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: return null
+        val byline = renderer.o("ownerText").a("runs")
+            ?: renderer.o("shortBylineText").a("runs")
+            ?: renderer.o("longBylineText").a("runs")
+        val artistName = byline?.joinToString("") { it.s("text").orEmpty() }?.trim().orEmpty()
+        val artistId = byline?.firstNotNullOfOrNull {
+            it.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+        }
+        val duration = renderer.o("lengthText").webText().takeIf { it.isNotBlank() }
+        val thumb = renderer.o("thumbnail").a("thumbnails").best()
+            ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        return Song(
+            videoId = videoId,
+            title = title,
+            artist = artistName,
+            thumbnailUrl = thumb,
+            durationText = duration,
+            artistId = artistId,
+            artists = if (artistName.isNotBlank()) listOf(ArtistRef(artistName, artistId)) else emptyList(),
+            isVideo = true,
+        )
+    }
+
+    private fun parseLockupVideo(renderer: JsonObject?): Song? {
+        if (renderer == null) return null
+        val videoId = renderer.s("contentId")?.takeIf { it.length == 11 }
+            ?: renderer.o("rendererContext").o("commandContext").o("onTap")
+                .o("innertubeCommand").o("watchEndpoint").s("videoId")
+            ?: return null
+        val metadata = renderer.o("metadata").o("lockupMetadataViewModel") ?: return null
+        val title = metadata.o("title").s("content")?.takeIf { it.isNotBlank() } ?: return null
+        val artistName = metadata.o("metadata").o("contentMetadataViewModel")
+            .a("metadataRows")?.firstOrNull()
+            .a("metadataParts")?.firstOrNull()
+            .o("text")?.s("content")
+            .orEmpty()
+        val thumb = renderer.o("contentImage").o("thumbnailViewModel")
+            .o("image").a("sources")?.lastOrNull().s("url")
+            ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        return Song(
+            videoId = videoId,
+            title = title,
+            artist = artistName,
+            thumbnailUrl = thumb,
+            isVideo = true,
+        )
+    }
+
+    private fun JsonElement?.webText(): String =
+        this.s("simpleText")?.takeIf { it.isNotBlank() }
+            ?: this.runs().trim()
+    }
+
+    /**
      * The typeahead queries out of a `music/get_search_suggestions` response.
      *
      * Two sections come back. The first is what this reads: query strings, as

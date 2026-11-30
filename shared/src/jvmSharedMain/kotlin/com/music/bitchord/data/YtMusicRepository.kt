@@ -86,6 +86,38 @@ object YtMusicRepository {
         HomeFeed(InnertubeParser.parseHome(home), InnertubeParser.continuationToken(home))
     }
 
+    /**
+     * Regular YouTube Home and (when signed in) Subscriptions shelves via the
+     * `WEB` client, returned as widescreen video [HomeShelf] carousels.
+     */
+    suspend fun youtubeHome(): Result<List<HomeShelf>> = call("youtube:home") {
+        coroutineScope {
+            val subsDeferred = if (Innertube.cookie != null) {
+                async {
+                    runCatching {
+                        InnertubeParser.parseWebHome(
+                            Innertube.webBrowse("FEsubscriptions"),
+                            defaultTitle = "Subscriptions",
+                        )
+                    }.getOrDefault(emptyList())
+                }
+            } else {
+                null
+            }
+            val homeDeferred = async {
+                runCatching {
+                    InnertubeParser.parseWebHome(
+                        Innertube.webBrowse("FEwhat_to_watch"),
+                        defaultTitle = "YouTube Home",
+                    )
+                }.getOrDefault(emptyList())
+            }
+            val subs = subsDeferred?.await().orEmpty()
+            val home = homeDeferred.await()
+            (subs + home).filter { it.items.isNotEmpty() }
+        }
+    }
+
     /** Recently played is rendered independently, at the top of the Play page. */
     suspend fun homeRecentlyPlayed(): Result<HomeShelf?> = call("home:recent") { recentlyPlayed() }
 
@@ -339,22 +371,30 @@ object YtMusicRepository {
      */
     suspend fun searchPage(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<SearchPage> =
         call("search:${filter.name}") {
-            InnertubeParser.parseSearchPage(
-                Innertube.search(query, filter.params, anonymous),
-                includeVideos = filter == SearchFilter.VIDEOS,
-            ).let { page ->
-                SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+            val page = if (filter == SearchFilter.YOUTUBE) {
+                InnertubeParser.parseWebVideoSearchPage(
+                    Innertube.webSearch(query, filter.params, anonymous),
+                )
+            } else {
+                InnertubeParser.parseSearchPage(
+                    Innertube.search(query, filter.params, anonymous),
+                    includeVideos = filter == SearchFilter.VIDEOS,
+                )
             }
+            SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
         }
 
     /** Fetches the next page of a search only when the result list needs it. */
     suspend fun searchContinuation(token: String, filter: SearchFilter): Result<SearchPage> = call("search:continuation") {
-        InnertubeParser.parseSearchPage(
-            Innertube.searchContinuation(token),
-            includeVideos = filter == SearchFilter.VIDEOS,
-        ).let { page ->
-            SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+        val page = if (filter == SearchFilter.YOUTUBE) {
+            InnertubeParser.parseWebVideoSearchPage(Innertube.webSearchContinuation(token))
+        } else {
+            InnertubeParser.parseSearchPage(
+                Innertube.searchContinuation(token),
+                includeVideos = filter == SearchFilter.VIDEOS,
+            )
         }
+        SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
     }
 
     /**
@@ -655,7 +695,17 @@ object YtMusicRepository {
      */
     suspend fun radio(videoId: String, preferVideo: Boolean = false): Result<List<Song>> =
         call("radio:$videoId:$preferVideo") {
-            InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = preferVideo)
+            val musicQueue = runCatching {
+                InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = preferVideo)
+            }.getOrDefault(emptyList())
+            if (musicQueue.isNotEmpty() && !preferVideo) {
+                musicQueue
+            } else {
+                val related = runCatching {
+                    InnertubeParser.parseWebNextRelated(Innertube.webNext(videoId))
+                }.getOrDefault(emptyList())
+                related.ifEmpty { musicQueue }
+            }
         }
 
     /**

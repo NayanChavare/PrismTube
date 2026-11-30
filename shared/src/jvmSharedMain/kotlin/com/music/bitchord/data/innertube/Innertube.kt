@@ -725,7 +725,93 @@ object Innertube {
             }
         }
 
-    /** The next page of a filtered search result. */
+    /**
+     * Regular YouTube browse (`FEwhat_to_watch`, `FEsubscriptions`, channel pages)
+     * using the plain WEB client, authenticated when signed in.
+     */
+    suspend fun webBrowse(browseId: String, params: String? = null): JsonObject =
+        postWeb("browse") {
+            put("browseId", browseId)
+            params?.let { put("params", it) }
+        }
+
+    suspend fun webBrowseContinuation(token: String): JsonObject =
+        postWeb("browse", query = mapOf("ctoken" to token, "continuation" to token)) {
+            put("continuation", token)
+        }
+
+    /** Regular YouTube video search via the plain WEB client. */
+    suspend fun webSearch(query: String, params: String? = null, anonymous: Boolean = false): JsonObject =
+        postWeb("search", anonymous = anonymous, region = searchRegion) {
+            put("query", query)
+            params?.let { put("params", it) }
+        }
+
+    suspend fun webSearchContinuation(token: String): JsonObject =
+        postWeb("search", query = mapOf("ctoken" to token, "continuation" to token), region = searchRegion) {
+            put("continuation", token)
+        }
+
+    private suspend fun postWeb(
+        endpoint: String,
+        anonymous: Boolean = false,
+        query: Map<String, String> = emptyMap(),
+        region: String? = currentRegion,
+        bodyExtras: JsonObjectBuilder.() -> Unit,
+    ): JsonObject {
+        val session = if (anonymous) null else scope
+        val activeCookie = if (anonymous) null else cookie
+        val hl = currentLanguage
+        val response = withRetry {
+            client.post("$YOUTUBE_ORIGIN/youtubei/v1/$endpoint") {
+                contentType(ContentType.Application.Json)
+                parameter("prettyPrint", "false")
+                parameter("hl", hl)
+                query.forEach { (k, v) -> parameter(k, v) }
+                header("User-Agent", WEB_USER_AGENT)
+                header("Accept-Language", acceptLanguageHeader)
+                header("X-Origin", YOUTUBE_ORIGIN)
+                header("Origin", YOUTUBE_ORIGIN)
+                header("Referer", "$YOUTUBE_ORIGIN/")
+                header("X-YouTube-Client-Name", WEB_CLIENT_ID)
+                header("X-YouTube-Client-Version", WEB_CLIENT_VERSION)
+                visitorData?.let { header("X-Goog-Visitor-Id", it) }
+                activeCookie?.let { c ->
+                    header("Cookie", c)
+                    header("X-Goog-AuthUser", authUserFor(session))
+                    pageIdFor(session)?.let { header("X-Goog-PageId", it) }
+                    sapisidFrom(c)?.let { header("Authorization", sapisidHash(it, YOUTUBE_ORIGIN)) }
+                }
+                setBody(
+                    buildJsonObject {
+                        putJsonObject("context") {
+                            putJsonObject("client") {
+                                put("clientName", "WEB")
+                                put("clientVersion", WEB_CLIENT_VERSION)
+                                put("hl", hl)
+                                region?.let { put("gl", it) }
+                                visitorData?.let { put("visitorData", it) }
+                            }
+                            putJsonObject("user") {
+                                put("lockedSafetyMode", false)
+                                if (!anonymous) dataSyncIdFor(session)?.let { put("onBehalfOfUser", it) }
+                            }
+                            putJsonObject("request") { put("useSsl", true) }
+                        }
+                        bodyExtras()
+                    },
+                )
+            }.body<JsonObject>()
+        }
+        if (visitorData == null) {
+            visitorData = response["responseContext"]?.jsonObject
+                ?.get("visitorData")?.jsonPrimitive?.content
+        }
+        return response
+    }
+
+    /**
+     * The next page of a filtered search result. */
     suspend fun searchContinuation(token: String): JsonObject = postMusic(
         endpoint = "search",
         query = mapOf("ctoken" to token, "continuation" to token, "type" to "next"),
