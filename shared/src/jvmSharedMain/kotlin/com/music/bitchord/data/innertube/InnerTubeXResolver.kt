@@ -255,7 +255,7 @@ object InnerTubeXResolver {
                 }
             }
         }
-        val stream: com.metrolist.innertubex.extraction.ResolvedStream? = try {
+        val stream = try {
             extractor.extract(
                 videoId = videoId,
                 hints = ContentHints(isUploaded = true.takeIf { uploaded })
