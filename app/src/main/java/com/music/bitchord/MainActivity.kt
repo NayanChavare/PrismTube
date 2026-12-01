@@ -1177,10 +1177,15 @@ private fun BitChordApp(
         previousTabForShorts = selectedTab
     }
     val player = rememberPlayerState(controller)
+    val activeWatchSongForCover = optimisticWatchSong?.takeIf {
+        showNowPlaying && player.song?.videoId != it.videoId
+    } ?: player.song
+    val latestIsInActivityWatch by androidx.compose.runtime.rememberUpdatedState(
+        activeWatchSongForCover?.isVideo == true && !watchFullscreen,
+    )
     val coveredByPlayer by remember {
         derivedStateOf {
-            val isInActivityWatch = player.song?.isVideo == true && !watchFullscreen
-            showNowPlaying && !isInActivityWatch && playerDock.attached && playerDock.openFraction() >= 1f
+            showNowPlaying && !latestIsInActivityWatch && playerDock.attached && playerDock.openFraction() >= 1f
         }
     }
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()

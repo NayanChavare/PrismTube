@@ -865,6 +865,28 @@ object Innertube {
         }
 
     /**
+     * YouTube (non-music) autocomplete completions via Google's `ds=yt` suggest
+     * endpoint, returning query completions tailored to regular YouTube search.
+     */
+    suspend fun youtubeSearchSuggestions(input: String): List<String> {
+        if (input.isBlank()) return emptyList()
+        val body = withRetry {
+            client.get("https://suggestqueries.google.com/complete/search") {
+                parameter("client", "firefox")
+                parameter("ds", "yt")
+                parameter("hl", currentLanguage)
+                searchRegion?.let { parameter("gl", it) }
+                parameter("q", input)
+            }.bodyAsText()
+        }
+        val root = Json.parseToJsonElement(body) as? JsonArray ?: return emptyList()
+        val items = root.getOrNull(1) as? JsonArray ?: return emptyList()
+        return items.mapNotNull { element ->
+            (element as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        }.distinct()
+    }
+
+    /**
      * Live media results for the typeahead phase — same shape as [search] but
      * deliberately unauthenticated so YouTube Music does not log each debounced
      * keystroke to the account's server-side search history.
