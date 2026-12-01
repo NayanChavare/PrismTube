@@ -6920,6 +6920,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
  * bar visible and smoothly morphs bounds, corner radius, and position straight
  * into the Mini Player pill on minimize/maximize.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InActivityWatchPlayerOverlay(
     showNowPlaying: Boolean,
