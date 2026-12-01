@@ -1018,7 +1018,41 @@ fun NowPlayingScreen(
     var showCast by remember { mutableStateOf(false) }
     var showAudioOutput by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
+    var showCaptionsSheet by remember { mutableStateOf(false) }
     var showLyricsProviders by remember { mutableStateOf(false) }
+    var preferredCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
+    var captionTracks by remember(song.videoId) {
+        mutableStateOf<List<com.music.bitchord.data.model.VideoCaptionTrack>>(emptyList())
+    }
+    var selectedCaption by remember(song.videoId) {
+        mutableStateOf<com.music.bitchord.data.model.VideoCaptionTrack?>(null)
+    }
+    var captionCues by remember(selectedCaption?.baseUrl) {
+        mutableStateOf<List<com.music.bitchord.data.model.VideoCaptionCue>>(emptyList())
+    }
+    LaunchedEffect(song.videoId, videoMode) {
+        if (!videoMode) {
+            captionTracks = emptyList()
+            selectedCaption = null
+            return@LaunchedEffect
+        }
+        val tracks = com.music.bitchord.data.YtMusicRepository.youtubeCaptions(song.videoId).getOrNull().orEmpty()
+        captionTracks = tracks
+        val lang = preferredCaptionLang
+        selectedCaption = if (lang != null) {
+            tracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+                ?: tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
+                ?: tracks.firstOrNull()
+        } else null
+    }
+    LaunchedEffect(selectedCaption?.baseUrl) {
+        val track = selectedCaption
+        captionCues = if (track == null) {
+            emptyList()
+        } else {
+            com.music.bitchord.data.YtMusicRepository.youtubeCaptionCues(track.baseUrl).getOrNull().orEmpty()
+        }
+    }
     // Gated on the Bluetooth permission the first time — see [rememberOutputPicker].
     val openAudioOutput = rememberOutputPicker { showAudioOutput = true }
     // Listening in a party whose host has taken the controls: the transport
@@ -1946,6 +1980,18 @@ fun NowPlayingScreen(
                 onDismiss = { showVideoQuality = false },
             )
         }
+        if (showCaptionsSheet) {
+            VideoCaptionsSheet(
+                hazeState = playerHaze,
+                tracks = captionTracks,
+                selected = selectedCaption,
+                onSelect = { chosen ->
+                    selectedCaption = chosen
+                    preferredCaptionLang = chosen?.languageCode
+                },
+                onDismiss = { showCaptionsSheet = false },
+            )
+        }
         if (showAudioOutput) {
             AudioOutputSheet(
                 hazeState = playerHaze,
@@ -2300,7 +2346,13 @@ fun NowPlayingScreen(
         overlayOpen = { overlayOpen.value && !currentMenuOpen() },
         overlays = playerOverlays,
     ) {
+        val currentPosMs = position.positionMs
+        val activeCaptionText = remember(captionCues, selectedCaption, currentPosMs) {
+            if (selectedCaption == null || captionCues.isEmpty()) null
+            else captionCues.lastOrNull { currentPosMs >= it.startMs && currentPosMs <= it.endMs }?.text
+        }
         if (videoFullscreen) {
+            PlayerBackHandler(enabled = true) { exitFullscreen() }
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
@@ -2312,6 +2364,10 @@ fun NowPlayingScreen(
                     onRenderedChanged = { videoRendered = it },
                     onExitFullscreen = exitFullscreen,
                     onOpenQuality = { showVideoQuality = true },
+                    activeCaptionText = activeCaptionText,
+                    captionsAvailable = captionTracks.isNotEmpty(),
+                    captionsActive = selectedCaption != null,
+                    onOpenCaptions = { showCaptionsSheet = true },
                     scrubber = {
                         PlayerScrubber(
                             shown = shown,
@@ -2393,6 +2449,10 @@ fun NowPlayingScreen(
                 expandFraction = expandFraction,
                 onDragDown = onDragDown,
                 onDragEnd = onDragEnd,
+                activeCaptionText = activeCaptionText,
+                captionsAvailable = captionTracks.isNotEmpty(),
+                captionsActive = selectedCaption != null,
+                onOpenCaptions = { showCaptionsSheet = true },
                 modifier = Modifier.fillMaxSize().then(videoDockHost),
             )
         } else if (landscape) {

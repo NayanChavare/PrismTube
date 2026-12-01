@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.player
 
+import android.graphics.SurfaceTexture
 import android.content.Context
 import android.view.TextureView
 import android.view.ViewGroup
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -26,6 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -111,6 +115,11 @@ object ShortsPlayerEngine {
     }
 
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(8_000, 20_000, 300, 750)
+                .build(),
+        )
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -175,7 +184,7 @@ object ShortsPlayerEngine {
     }
 
     fun preload(videoIds: List<String>) {
-        videoIds.distinct().take(2).forEach { id ->
+        videoIds.distinct().take(3).forEach { id ->
             if (cachedFor(id) == null && !preloadJobs.containsKey(id)) {
                 scope.launch(Dispatchers.IO) { resolveShort(id) }
             }
@@ -224,9 +233,13 @@ object ShortsPlayerEngine {
     }
 
     fun attachSurface(view: TextureView, videoId: String): () -> Unit {
-        activeSurface = view
         val exo = ensurePlayer(view.context)
-        if (loadedId == videoId) {
+        if (activeSurface !== view) {
+            activeSurface = view
+            if (loadedId == videoId) {
+                exo.setVideoTextureView(view)
+            }
+        } else if (loadedId == videoId) {
             exo.setVideoTextureView(view)
         }
         return {
@@ -234,6 +247,12 @@ object ShortsPlayerEngine {
                 activeSurface = null
                 player?.clearVideoTextureView(view)
             }
+        }
+    }
+
+    internal fun markFrameDrawn(videoId: String) {
+        if (loadedId == videoId && player?.playbackState != Player.STATE_IDLE && _renderedVideoId.value != videoId) {
+            _renderedVideoId.value = videoId
         }
     }
 
@@ -275,7 +294,7 @@ fun ShortsVideoSurface(
     videoId: String,
     modifier: Modifier = Modifier,
 ) {
-    val holder = remember(videoId) { arrayOfNulls<TextureView>(1) }
+    var textureView by remember(videoId) { mutableStateOf<TextureView?>(null) }
     val videoAspect by ShortsPlayerEngine.videoAspect.collectAsStateWithLifecycle()
     val renderedId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
     val rendered = renderedId == videoId
@@ -285,6 +304,12 @@ fun ShortsVideoSurface(
         label = "shortsVideoAlpha",
     )
     val aspect = videoAspect.coerceIn(0.25f, 3f)
+
+    DisposableEffect(textureView, videoId) {
+        val view = textureView ?: return@DisposableEffect onDispose {}
+        val detach = ShortsPlayerEngine.attachSurface(view, videoId)
+        onDispose { detach() }
+    }
 
     Box(
         modifier = modifier.clipToBounds(),
@@ -299,14 +324,20 @@ fun ShortsVideoSurface(
                     )
                     isOpaque = false
                     this.alpha = 0f
-                    holder[0] = this
-                    ShortsPlayerEngine.attachSurface(this, videoId)
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = Unit
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                            ShortsPlayerEngine.markFrameDrawn(videoId)
+                        }
+                    }
+                    textureView = this
                 }
             },
             update = { view ->
-                holder[0] = view
+                textureView = view
                 view.alpha = alpha
-                ShortsPlayerEngine.attachSurface(view, videoId)
             },
             modifier = Modifier.layout { measurable, constraints ->
                 val width = constraints.maxWidth.coerceAtLeast(1)
@@ -329,12 +360,5 @@ fun ShortsVideoSurface(
                 }
             },
         )
-    }
-    DisposableEffect(videoId) {
-        onDispose {
-            holder[0]?.let { view ->
-                ShortsPlayerEngine.attachSurface(view, "")()
-            }
-        }
     }
 }

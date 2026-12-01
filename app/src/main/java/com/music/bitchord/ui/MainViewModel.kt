@@ -209,8 +209,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _results = MutableStateFlow<UiState<List<SearchResult>>?>(null)
     val results: StateFlow<UiState<List<SearchResult>>?> = _results.asStateFlow()
 
-    /** Full YouTube video search is the default for PrismTube; Music tabs sit alongside it. */
-    private val _filter = MutableStateFlow(SearchFilter.YOUTUBE)
+    /** Mixed YouTube search (videos, Shorts, channels, playlists) is the default for PrismTube. */
+    private val _filter = MutableStateFlow(SearchFilter.YOUTUBE_ALL)
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
 
     private val _searchLoadingMore = MutableStateFlow(false)

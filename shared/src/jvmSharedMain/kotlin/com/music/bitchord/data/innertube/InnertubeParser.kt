@@ -126,48 +126,115 @@ object InnertubeParser {
     }
 
     /**
-     * Parses a regular YouTube `WEB` search response (`videoRenderer`,
-     * `channelRenderer`, `playlistRenderer`, `lockupViewModel`) into [SearchPage].
+     * Parses a regular YouTube `WEB` search response in its exact document
+     * order (`channelRenderer`, `videoRenderer`, `lockupViewModel`,
+     * `shortsLockupViewModel`, `reelItemRenderer`, `playlistRenderer`) into [SearchPage].
      */
     fun parseWebVideoSearchPage(response: JsonObject): SearchPage {
         val seen = HashSet<String>()
-        val rows = buildList {
-            for (renderer in collectRenderers(response, "videoRenderer")) {
-                parseWebVideoRenderer(renderer)?.let { song ->
-                    if (seen.add("v:${song.videoId}")) add(SearchResult.Track(song))
-                }
-            }
-            for (renderer in collectRenderers(response, "lockupViewModel")) {
-                parseLockupVideo(renderer)?.let { song ->
-                    if (seen.add("v:${song.videoId}")) add(SearchResult.Track(song))
-                }
-            }
-            for (renderer in collectRenderers(response, "channelRenderer")) {
-                val browseId = renderer.s("channelId")
-                    ?: renderer.o("navigationEndpoint").o("browseEndpoint").s("browseId")
-                    ?: continue
-                val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: continue
-                val subtitle = renderer.o("subscriberCountText").webText()
-                    .ifBlank { renderer.o("videoCountText").webText() }
-                val thumb = renderer.o("thumbnail").a("thumbnails").best()
-                if (seen.add("b:$browseId")) {
-                    add(SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.ARTIST)))
-                }
-            }
-            for (renderer in collectRenderers(response, "playlistRenderer")) {
-                val playlistId = renderer.s("playlistId") ?: continue
-                val browseId = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
-                val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: continue
-                val subtitle = renderer.o("shortBylineText").webText()
-                    .ifBlank { renderer.o("longBylineText").webText() }
-                val thumb = renderer.a("thumbnails")?.firstOrNull().a("thumbnails").best()
-                    ?: renderer.o("thumbnailRenderer").o("playlistVideoThumbnailRenderer")
-                        .o("thumbnail").a("thumbnails").best()
-                if (seen.add("b:$browseId")) {
-                    add(SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.PLAYLIST)))
-                }
+        val rows = mutableListOf<SearchResult>()
+
+        fun parseChannel(renderer: JsonObject) {
+            val browseId = renderer.s("channelId")
+                ?: renderer.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                ?: return
+            val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: return
+            val handle = renderer.o("subscriberCountText").webText()
+            val videosCount = renderer.o("videoCountText").webText()
+            val subtitle = listOf(handle, videosCount).filter { it.isNotBlank() }.joinToString(" • ")
+            val thumb = renderer.o("thumbnail").a("thumbnails").best()
+            if (seen.add("b:$browseId")) {
+                rows += SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.ARTIST))
             }
         }
+
+        fun parseShortLockup(renderer: JsonObject) {
+            val endpoint = renderer.o("onTap").o("innertubeCommand").o("reelWatchEndpoint")
+            val videoId = endpoint.s("videoId") ?: return
+            val meta = renderer.o("overlayMetadata")
+            val primary = meta.o("primaryText").s("content").orEmpty().trim()
+            val secondary = meta.o("secondaryText").s("content").orEmpty().trim()
+            val fallback = renderer.s("accessibilityText")?.substringBeforeLast(" - play Short")?.trim().orEmpty()
+            val title = primary.ifBlank { fallback }.ifBlank { "Short" }
+            val thumb = renderer.o("thumbnail").a("sources").best()
+                ?: renderer.o("thumbnailViewModel").o("thumbnailViewModel").o("image").a("sources").best()
+                ?: endpoint.o("thumbnail").a("thumbnails").best()
+                ?: "https://i.ytimg.com/vi/$videoId/frame0.jpg"
+            if (seen.add("v:$videoId")) {
+                rows += SearchResult.Track(
+                    Song(
+                        videoId = videoId,
+                        title = title,
+                        artist = secondary.ifBlank { "Shorts" },
+                        thumbnailUrl = thumb,
+                        isVideo = true,
+                    ),
+                )
+            }
+        }
+
+        fun parseReelItem(renderer: JsonObject) {
+            val videoId = renderer.s("videoId")
+                ?: renderer.o("navigationEndpoint").o("reelWatchEndpoint").s("videoId")
+                ?: return
+            val title = renderer.o("headline").webText().ifBlank { "Short" }
+            val views = renderer.o("viewCountText").webText()
+            val thumb = renderer.o("thumbnail").a("thumbnails").best()
+                ?: "https://i.ytimg.com/vi/$videoId/frame0.jpg"
+            if (seen.add("v:$videoId")) {
+                rows += SearchResult.Track(
+                    Song(
+                        videoId = videoId,
+                        title = title,
+                        artist = views.ifBlank { "Shorts" },
+                        thumbnailUrl = thumb,
+                        isVideo = true,
+                    ),
+                )
+            }
+        }
+
+        fun parsePlaylist(renderer: JsonObject) {
+            val playlistId = renderer.s("playlistId") ?: return
+            val browseId = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
+            val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: return
+            val subtitle = renderer.o("shortBylineText").webText()
+                .ifBlank { renderer.o("longBylineText").webText() }
+            val thumb = renderer.a("thumbnails")?.firstOrNull().a("thumbnails").best()
+                ?: renderer.o("thumbnailRenderer").o("playlistVideoThumbnailRenderer")
+                    .o("thumbnail").a("thumbnails").best()
+            if (seen.add("b:$browseId")) {
+                rows += SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.PLAYLIST))
+            }
+        }
+
+        fun walk(element: JsonElement?) {
+            when (element) {
+                is JsonObject -> {
+                    element["channelRenderer"]?.let { it as? JsonObject }?.let { parseChannel(it); return }
+                    element["videoRenderer"]?.let { it as? JsonObject }?.let { r ->
+                        parseWebVideoRenderer(r)?.let { song ->
+                            if (seen.add("v:${song.videoId}")) rows += SearchResult.Track(song)
+                        }
+                        return
+                    }
+                    element["lockupViewModel"]?.let { it as? JsonObject }?.let { r ->
+                        parseLockupVideo(r)?.let { song ->
+                            if (seen.add("v:${song.videoId}")) rows += SearchResult.Track(song)
+                        }
+                        return
+                    }
+                    element["shortsLockupViewModel"]?.let { it as? JsonObject }?.let { parseShortLockup(it); return }
+                    element["reelItemRenderer"]?.let { it as? JsonObject }?.let { parseReelItem(it); return }
+                    element["playlistRenderer"]?.let { it as? JsonObject }?.let { parsePlaylist(it); return }
+                    for (value in element.values) walk(value)
+                }
+                is JsonArray -> for (item in element) walk(item)
+                else -> Unit
+            }
+        }
+
+        walk(response)
         return SearchPage(rows, continuationToken(response))
     }
 
@@ -2532,7 +2599,9 @@ private fun JsonElement?.firstRunText(): String? =
  * [com.music.bitchord.data.model.artworkAt] — which trades up just as freely
  * as it trades down, and is what the player calls.
  */
-private fun JsonArray?.best(): String? = this?.lastOrNull().s("url")
+private fun JsonArray?.best(): String? = this?.lastOrNull().s("url")?.let { url ->
+    if (url.startsWith("//")) "https:$url" else url
+}
 
 /**
  * Catalogue art is always square; a music-video upload's thumbnail is

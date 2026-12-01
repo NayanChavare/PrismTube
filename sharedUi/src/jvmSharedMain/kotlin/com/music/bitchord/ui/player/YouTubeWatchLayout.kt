@@ -37,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -110,6 +112,10 @@ internal fun YouTubeWatchLayout(
     expandFraction: Float = 1f,
     onDragDown: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
+    activeCaptionText: String? = null,
+    captionsAvailable: Boolean = false,
+    captionsActive: Boolean = false,
+    onOpenCaptions: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var watchInfo by remember(song.videoId) { mutableStateOf<VideoWatchInfo?>(null) }
@@ -199,6 +205,16 @@ internal fun YouTubeWatchLayout(
                 onRenderedChanged = onRenderedChanged,
                 modifier = Modifier.fillMaxSize(),
             )
+            VideoCaptionOverlay(
+                text = activeCaptionText,
+                fullscreen = false,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        horizontal = 12.dp,
+                        vertical = if (expandFraction > 0.7f && (controlsVisible || !isPlaying)) 44.dp else 10.dp,
+                    ),
+            )
             androidx.compose.animation.AnimatedVisibility(
                 visible = expandFraction > 0.7f && (controlsVisible || !isPlaying),
                 enter = fadeIn(),
@@ -235,6 +251,15 @@ internal fun YouTubeWatchLayout(
                             .padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        if (captionsAvailable) {
+                            IconButton(onClick = onOpenCaptions) {
+                                Icon(
+                                    imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
+                                    contentDescription = "Captions",
+                                    tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
+                                )
+                            }
+                        }
                         IconButton(onClick = onOpenQuality) {
                             Icon(Icons.Rounded.Settings, contentDescription = "Quality", tint = Color.White)
                         }

@@ -32,6 +32,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.extraction.StreamResolveException
@@ -212,12 +213,26 @@ object MusicVideoEngine {
             _playing.value = isPlaying
             if (isPlaying) startSync() else sync()
         }
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val audio = controller ?: return
+            val activeId = audio.currentMediaItem?.mediaId
+            if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId &&
+                (audio.isPlaying || audio.playWhenReady)
+            ) {
+                audio.pause()
+            }
+        }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            val activeId = controller?.currentMediaItem?.mediaId
+            if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
+                controller?.pause()
+                return
+            }
             // A seek on the audio: follow it at once rather than on the next tick.
             lastSeekAt = 0L
             if (controller?.isPlaying == true) startSync() else sync()
@@ -337,6 +352,11 @@ object MusicVideoEngine {
     }
 
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context)
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(12_000, 30_000, 450, 1_000)
+                .build(),
+        )
         .build()
         .apply {
             volume = 0f
@@ -386,7 +406,7 @@ object MusicVideoEngine {
         }
         holdTimeoutJob?.cancel()
         holdTimeoutJob = scope.launch {
-            delay(3_500L)
+            delay(10_000L)
             if (awaitingFirstFrameForId == videoId) {
                 releaseAudioHold(videoId)
             }

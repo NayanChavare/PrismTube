@@ -20,7 +20,11 @@ class SearchFilterTest {
     @Test
     fun `public catalog search filters do not require auth`() {
         val publicFilters = listOf(
+            SearchFilter.YOUTUBE_ALL,
+            SearchFilter.SHORTS,
             SearchFilter.YOUTUBE,
+            SearchFilter.CHANNELS,
+            SearchFilter.YOUTUBE_PLAYLISTS,
             SearchFilter.ALL,
             SearchFilter.SONGS,
             SearchFilter.VIDEOS,

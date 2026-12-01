@@ -28,6 +28,8 @@ import com.music.bitchord.data.model.SongMenu
 import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.VersionTimeMap
+import com.music.bitchord.data.model.VideoCaptionCue
+import com.music.bitchord.data.model.VideoCaptionTrack
 import com.music.bitchord.data.model.VideoCommentsResult
 import com.music.bitchord.data.model.VideoWatchInfo
 import com.music.bitchord.data.model.WatchTarget
@@ -177,6 +179,12 @@ object YtMusicRepository {
         InnertubeParser.parseWebSubscribedChannels(Innertube.webBrowse("FEchannels"))
     }
 
+    suspend fun youtubeCaptions(videoId: String): Result<List<VideoCaptionTrack>> =
+        call("youtube:captions:$videoId") { Innertube.youtubeCaptionTracks(videoId) }
+
+    suspend fun youtubeCaptionCues(baseUrl: String): Result<List<VideoCaptionCue>> =
+        call("youtube:captionCues") { Innertube.fetchCaptionCues(baseUrl) }
+
     /**
      * Fetches ad-free YouTube Shorts from `reel/reel_watch_sequence`, enriched concurrently
      * with title/channel/like metadata from `reel/reel_item_watch`.
@@ -185,10 +193,12 @@ object YtMusicRepository {
         coroutineScope {
             val sequenceJson = Innertube.webReelSequence(continuation = continuation)
             val (entries, nextToken) = InnertubeParser.parseReelSequence(sequenceJson)
-            val items = entries.take(15).map { entry ->
+            val items = entries.take(10).map { entry ->
                 async {
                     val overlayJson = runCatching {
-                        Innertube.webReelItemWatch(entry.videoId, entry.playerParams)
+                        kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                            Innertube.webReelItemWatch(entry.videoId, entry.playerParams)
+                        }
                     }.getOrNull()
                     if (overlayJson != null) {
                         InnertubeParser.parseReelItemWatch(entry, overlayJson)
@@ -461,7 +471,7 @@ object YtMusicRepository {
      */
     suspend fun searchPage(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<SearchPage> =
         call("search:${filter.name}") {
-            val page = if (filter == SearchFilter.YOUTUBE) {
+            val page = if (filter.isWebYouTube) {
                 InnertubeParser.parseWebVideoSearchPage(
                     Innertube.webSearch(query, filter.params, anonymous),
                 )
@@ -476,7 +486,7 @@ object YtMusicRepository {
 
     /** Fetches the next page of a search only when the result list needs it. */
     suspend fun searchContinuation(token: String, filter: SearchFilter): Result<SearchPage> = call("search:continuation") {
-        val page = if (filter == SearchFilter.YOUTUBE) {
+        val page = if (filter.isWebYouTube) {
             InnertubeParser.parseWebVideoSearchPage(Innertube.webSearchContinuation(token))
         } else {
             InnertubeParser.parseSearchPage(

@@ -148,6 +148,7 @@ fun ShortsScreen(
                     listOfNotNull(
                         shorts.getOrNull(idx + 1)?.videoId,
                         shorts.getOrNull(idx + 2)?.videoId,
+                        shorts.getOrNull(idx + 3)?.videoId,
                     ),
                 )
                 if (idx >= shorts.lastIndex - 3) {

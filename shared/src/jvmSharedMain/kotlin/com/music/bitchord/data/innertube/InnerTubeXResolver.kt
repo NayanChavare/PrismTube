@@ -209,6 +209,9 @@ object InnerTubeXResolver {
     /** Clients refused a track mid-playback, by videoId, and until when. */
     private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
 
+    /** Paired audio returned during a recent [extractVideo] call so audio+video resolves share one lookup. */
+    private val pairedAudioCache = ConcurrentHashMap<String, Pair<Extracted, Long>>()
+
     /**
      * InnerTubeX picks one format per ask and has no bitrate ceiling of its own:
      * [maxKbps] only chooses between its smallest and best rungs, and
@@ -244,6 +247,14 @@ object InnerTubeXResolver {
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
         // Premium's rung is ~256kbps; a ceiling under that couldn't keep it.
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
+        if (!requireM4a && !premiumOpus && maxKbps > LOW_KBPS && !uploaded && skipClients.isEmpty()) {
+            pairedAudioCache.remove(videoId)?.let { (cached, at) ->
+                if (MonotonicClock.nowMs() - at <= 30_000L && cached.profileId !in excludedFor(videoId)) {
+                    minted[cached.url] = cached
+                    return cached
+                }
+            }
+        }
         val stream = extractor.extract(
             videoId = videoId,
             hints = ContentHints(isUploaded = true.takeIf { uploaded })
@@ -328,12 +339,30 @@ object InnerTubeXResolver {
                 maxVideoHeight = maxHeight,
             ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
             excludedClients = excludedFor(videoId) + skipClients,
-            audioQuality = AudioQuality.LOW,
+            audioQuality = AudioQuality.AUTO,
             clientPlaybackNonce = generateClientPlaybackNonce(),
         ) ?: return null
         // A live broadcast's video-only URL is a window that ends in seconds,
         // like its audio one; no picture beats a frozen one.
         val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
+        val pairedAudio = stream.audioUrl.takeUnless { it.isBlank() || StreamResolver.isLiveUrl(it) }
+        if (pairedAudio != null) {
+            val extractedAudio = Extracted(
+                videoId = videoId,
+                url = pairedAudio,
+                kbps = (stream.bitrate ?: 0) / 1000,
+                mimeType = stream.mimeType.orEmpty().let { m ->
+                    if (stream.codecs.isNullOrBlank()) m else "$m; codecs=\"${stream.codecs}\""
+                },
+                loudnessDb = stream.loudnessDb,
+                clientName = stream.clientName,
+                profileId = stream.profileId,
+                headers = stream.headers,
+            )
+            pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+            if (minted.size >= MAX_REMEMBERED) minted.clear()
+            minted[pairedAudio] = extractedAudio
+        }
         val width = stream.videoWidth ?: 0
         val height = stream.videoHeight ?: 0
         val mime = stream.videoMimeType.orEmpty()
@@ -355,7 +384,7 @@ object InnerTubeXResolver {
                 .distinct()
                 .sortedDescending(),
             profileId = stream.profileId,
-            audioUrl = stream.audioUrl.takeUnless { it.isBlank() || StreamResolver.isLiveUrl(it) },
+            audioUrl = pairedAudio,
         )
     }
 

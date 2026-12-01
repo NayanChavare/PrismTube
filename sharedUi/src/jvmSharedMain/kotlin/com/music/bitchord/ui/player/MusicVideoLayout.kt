@@ -22,9 +22,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.ui.text.style.TextAlign
+import com.music.bitchord.data.model.VideoCaptionTrack
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.height
@@ -88,6 +92,10 @@ internal fun FullscreenVideoPlayer(
     scrubber: @Composable () -> Unit,
     transport: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    activeCaptionText: String? = null,
+    captionsAvailable: Boolean = false,
+    captionsActive: Boolean = false,
+    onOpenCaptions: () -> Unit = {},
 ) {
     HideSystemBars(true)
     var controlsShown by remember { mutableStateOf(true) }
@@ -116,6 +124,14 @@ internal fun FullscreenVideoPlayer(
             fit = true,
             onRenderedChanged = onRenderedChanged,
             modifier = Modifier.fillMaxSize(),
+        )
+
+        VideoCaptionOverlay(
+            text = activeCaptionText,
+            fullscreen = true,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 32.dp, vertical = if (controlsShown) 88.dp else 28.dp),
         )
 
         AnimatedVisibility(
@@ -175,6 +191,9 @@ internal fun FullscreenVideoPlayer(
                         onToggleFullscreen = onExitFullscreen,
                         onOpenQuality = onOpenQuality,
                         onEnterPip = PlayerPlatform.host::requestPip,
+                        captionsAvailable = captionsAvailable,
+                        captionsActive = captionsActive,
+                        onOpenCaptions = onOpenCaptions,
                     )
                 }
                 Box(
@@ -225,6 +244,9 @@ internal fun VideoCornerControls(
     onOpenQuality: () -> Unit,
     modifier: Modifier = Modifier,
     onEnterPip: (() -> Unit)? = null,
+    captionsAvailable: Boolean = false,
+    captionsActive: Boolean = false,
+    onOpenCaptions: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier,
@@ -232,6 +254,23 @@ internal fun VideoCornerControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VideoQualityBox(onClick = onOpenQuality)
+        if (onOpenCaptions != null && captionsAvailable) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = if (captionsActive) 0.65f else 0.38f))
+                    .clickable(onClick = onOpenCaptions),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
+                    contentDescription = "Captions",
+                    tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         if (onEnterPip != null && PlayerPlatform.host.pipSupported) {
             Box(
                 modifier = Modifier
@@ -341,6 +380,73 @@ internal fun VideoQualitySheet(hazeState: HazeState, onDismiss: () -> Unit) {
                     active = quality.held != null && selected == height,
                 ) {
                     PlayerPlatform.host.setMusicVideoQuality(height)
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VideoCaptionOverlay(
+    text: String?,
+    modifier: Modifier = Modifier,
+    fullscreen: Boolean = false,
+) {
+    val shown = text?.takeIf { it.isNotBlank() } ?: return
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = 0.74f))
+            .padding(
+                horizontal = if (fullscreen) 14.dp else 10.dp,
+                vertical = if (fullscreen) 6.dp else 4.dp,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = shown,
+            color = Color.White,
+            fontSize = if (fullscreen) 16.sp else 12.sp,
+            lineHeight = if (fullscreen) 21.sp else 16.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+internal fun VideoCaptionsSheet(
+    hazeState: HazeState,
+    tracks: List<VideoCaptionTrack>,
+    selected: VideoCaptionTrack?,
+    onSelect: (VideoCaptionTrack?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    PlayerDrawer(
+        hazeState = hazeState,
+        title = "Captions",
+        onDismiss = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            QualityRow(
+                name = "Off",
+                detail = null,
+                active = selected == null,
+            ) {
+                onSelect(null)
+                onDismiss()
+            }
+            tracks.forEach { track ->
+                QualityRow(
+                    name = track.label,
+                    detail = if (track.isAutoGenerated) "Auto" else track.languageCode.uppercase(),
+                    active = selected?.baseUrl == track.baseUrl,
+                ) {
+                    onSelect(track)
                     onDismiss()
                 }
             }

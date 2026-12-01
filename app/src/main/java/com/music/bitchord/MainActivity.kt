@@ -1185,7 +1185,7 @@ private fun BitChordApp(
         showNowPlaying && player.song?.videoId != it.videoId
     } ?: player.song
     val latestIsInActivityWatch by androidx.compose.runtime.rememberUpdatedState(
-        activeWatchSongForCover?.isVideo == true && !watchFullscreen,
+        activeWatchSongForCover?.isVideo == true,
     )
     val coveredByPlayer by remember {
         derivedStateOf {
@@ -3143,7 +3143,17 @@ private fun BitChordApp(
         val activeWatchSong = optimisticWatchSong?.takeIf {
             showNowPlaying && player.song?.videoId != it.videoId
         } ?: playerSong
-        val watchInActivity = showNowPlaying && activeWatchSong?.isVideo == true && !watchFullscreen
+        val watchInActivity = showNowPlaying && activeWatchSong?.isVideo == true
+        val isDetailVisible = detail != null &&
+            (detail.type == BrowseType.ALBUM ||
+                detail.type == BrowseType.PLAYLIST ||
+                detail.type == BrowseType.ARTIST) &&
+            !isLocalDetail
+        val chromePageColor = if (isDetailVisible) {
+            detailPalette.background
+        } else {
+            MaterialTheme.colorScheme.background
+        }
 
         Row(
             Modifier
@@ -3900,16 +3910,6 @@ private fun BitChordApp(
                 // The top-bar footprint is transparent on every page so the
                 // shared app-level gradient is continuous; its controls float
                 // as separate circles in both the glass and blur materials.
-                val isDetailVisible = detail != null &&
-                    (detail.type == BrowseType.ALBUM ||
-                        detail.type == BrowseType.PLAYLIST ||
-                        detail.type == BrowseType.ARTIST) &&
-                    !isLocalDetail
-                val chromePageColor = if (isDetailVisible) {
-                    detailPalette.background
-                } else {
-                    MaterialTheme.colorScheme.background
-                }
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
                 // controls — rather than faded out to the page colour. It is a
@@ -4313,20 +4313,22 @@ private fun BitChordApp(
                 }
                 }
 
-                // Drawn before the bars so their own glass reads on top of it.
-                BottomFadeScrim(
-                    withMiniPlayer = player.song != null && !showNowPlaying,
-                    // Not the wash: by the foot of the screen the page has finished
-                    // easing out of it and into this, so this is what is actually
-                    // under the tab bar.
-                    pageColor = if (watchInActivity) Color(0xFF0B0B0D) else chromePageColor,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                if (!watchFullscreen) {
+                    // Drawn before the bars so their own glass reads on top of it.
+                    BottomFadeScrim(
+                        withMiniPlayer = player.song != null && !showNowPlaying,
+                        // Not the wash: by the foot of the screen the page has finished
+                        // easing out of it and into this, so this is what is actually
+                        // under the tab bar.
+                        pageColor = if (watchInActivity) Color(0xFF0B0B0D) else chromePageColor,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
 
-                FloatingBarsTapGuard(
-                    barsHeight = { floatingBarsHeight.intValue },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                    FloatingBarsTapGuard(
+                        barsHeight = { floatingBarsHeight.intValue },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
 
                 // One tab handler, whichever bar is drawing it.
                 // A tab is a fresh start: everything pushed over the old one —
@@ -4368,6 +4370,7 @@ private fun BitChordApp(
                     }
                 }
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
+                if (!watchFullscreen) {
                 AppBottomNavRegion(
                     inShortsPlayer = inShortsPlayer,
                     glassActive = glassActive,
@@ -4411,6 +4414,7 @@ private fun BitChordApp(
                     },
                     onBlockedControl = showHostOnlyNotice,
                 )
+                }
             }
 
         }
@@ -4419,7 +4423,7 @@ private fun BitChordApp(
             showNowPlaying && player.song?.videoId != it.videoId
         } ?: playerSong
         val playerRaised = showNowPlaying && effectiveSheetSong != null
-        val watchHandledInActivity = playerRaised && effectiveSheetSong?.isVideo == true && !watchFullscreen
+        val watchHandledInActivity = playerRaised && effectiveSheetSong?.isVideo == true
 
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
