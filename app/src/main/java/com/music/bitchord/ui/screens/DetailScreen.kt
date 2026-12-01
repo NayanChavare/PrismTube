@@ -2530,8 +2530,8 @@ private fun DetailPage.placeholderIcon(): ImageVector = deviceFolderIcon(browseI
 }
 
 private enum class ChannelTab(val label: String) {
-    VIDEOS("Videos"),
     HOME("Home"),
+    VIDEOS("Videos"),
     PLAYLISTS("Playlists"),
     ABOUT("About"),
 }
@@ -2556,15 +2556,15 @@ private fun YouTubeChannelContent(
     onToggleSubscription: (() -> Unit)?,
 ) {
     var selectedTab by rememberSaveable(page.browseId) { mutableIntStateOf(0) }
-    val tabs = remember(page.sections, page.channelPlaylists, page.description) {
+    val tabs = remember(page.channelPlaylists, page.description) {
         buildList {
+            add(ChannelTab.HOME)
             add(ChannelTab.VIDEOS)
-            if (page.sections.isNotEmpty()) add(ChannelTab.HOME)
             if (page.channelPlaylists.isNotEmpty()) add(ChannelTab.PLAYLISTS)
             if (!page.description.isNullOrBlank()) add(ChannelTab.ABOUT)
         }
     }
-    val activeTab = tabs.getOrElse(selectedTab) { ChannelTab.VIDEOS }
+    val activeTab = tabs.getOrElse(selectedTab) { ChannelTab.HOME }
     val videoColumns = when {
         maxWidth >= 900.dp -> 3
         maxWidth >= 600.dp -> 2
@@ -2640,7 +2640,6 @@ private fun YouTubeChannelContent(
                     val metaLine = listOfNotNull(
                         page.channelHandle?.takeIf { it.isNotBlank() },
                         page.subscriberCountText?.takeIf { it.isNotBlank() },
-                        page.videoCountText?.takeIf { it.isNotBlank() },
                     ).joinToString(" • ")
                     if (metaLine.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
@@ -2736,11 +2735,7 @@ private fun YouTubeChannelContent(
                             .clickable { selectedTab = index },
                     ) {
                         Text(
-                            text = if (tab == ChannelTab.VIDEOS && songs.isNotEmpty()) {
-                                "${tab.label} (${songs.size}${if (page.continuation != null) "+" else ""})"
-                            } else {
-                                tab.label
-                            },
+                            text = tab.label,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = if (selected) {
                                 MaterialTheme.colorScheme.background
@@ -2836,27 +2831,94 @@ private fun YouTubeChannelContent(
             }
 
             ChannelTab.HOME -> {
-                items(page.sections) { shelf ->
-                    Column(Modifier.padding(bottom = 18.dp)) {
-                        if (shelf.title.isNotBlank() && !shelf.title.equals("Home", ignoreCase = true)) {
-                            SectionHeading(
-                                title = shelf.title,
-                                palette = palette,
-                                horizontalPadding = PAGE_GUTTER,
-                            )
-                        }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            items(shelf.items) { item ->
-                                SectionCard(
-                                    item = item,
+                if (page.sections.isEmpty() && page.songs is UiState.Loading) {
+                    detailSkeleton(true)
+                } else {
+                    items(page.sections) { shelf ->
+                        Column(Modifier.padding(bottom = 18.dp)) {
+                            if (shelf.title.isNotBlank() && !shelf.title.equals("Home", ignoreCase = true)) {
+                                SectionHeading(
+                                    title = shelf.title,
                                     palette = palette,
-                                    onClick = { onSectionItemClick(item) },
-                                    onLongPress = onSectionItemLongPress?.let { { it(item) } },
-                                    modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
+                                    horizontalPadding = PAGE_GUTTER,
                                 )
+                            }
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(shelf.items) { item ->
+                                    SectionCard(
+                                        item = item,
+                                        palette = palette,
+                                        onClick = { onSectionItemClick(item) },
+                                        onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                                        modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val hasVideoSection = page.sections.any { it.items.any { item -> item.isVideo } }
+                    if ((page.sections.size < 2 || !hasVideoSection) && songs.isNotEmpty()) {
+                        item(key = "ch-home-latest") {
+                            Column(Modifier.padding(bottom = 18.dp)) {
+                                SectionHeading(
+                                    title = "Latest videos",
+                                    palette = palette,
+                                    horizontalPadding = PAGE_GUTTER,
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    val preview = songs.take(12)
+                                    itemsIndexed(preview) { idx, song ->
+                                        val videoItem = ShelfItem(
+                                            title = song.title,
+                                            subtitle = song.artist,
+                                            thumbnailUrl = song.thumbnailUrl,
+                                            videoId = song.videoId,
+                                            browseId = null,
+                                            durationText = song.durationText,
+                                            channelId = song.artistId ?: page.browseId,
+                                            channelAvatarUrl = page.thumbnailUrl,
+                                            isVideo = true,
+                                        )
+                                        SectionCard(
+                                            item = videoItem,
+                                            palette = palette,
+                                            onClick = { onSongClick(queue, idx) },
+                                            onLongPress = { onSongLongPress(song) },
+                                            modifier = Modifier.width(VIDEO_CARD_WIDTH),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (page.sections.isEmpty() && page.channelPlaylists.isNotEmpty()) {
+                        item(key = "ch-home-playlists") {
+                            Column(Modifier.padding(bottom = 18.dp)) {
+                                SectionHeading(
+                                    title = "Playlists",
+                                    palette = palette,
+                                    horizontalPadding = PAGE_GUTTER,
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    items(page.channelPlaylists) { pl ->
+                                        SectionCard(
+                                            item = pl,
+                                            palette = palette,
+                                            onClick = { onSectionItemClick(pl) },
+                                            onLongPress = onSectionItemLongPress?.let { { it(pl) } },
+                                            modifier = Modifier.width(SHELF_CARD_WIDTH),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -2901,7 +2963,7 @@ private fun YouTubeChannelContent(
                         stats = {
                             ArtistStatsRow(
                                 subscriberCountText = page.subscriberCountText,
-                                monthlyListenerCount = page.videoCountText,
+                                monthlyListenerCount = null,
                                 palette = palette,
                             )
                         },

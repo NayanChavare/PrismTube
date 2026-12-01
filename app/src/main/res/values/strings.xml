@@ -43,7 +43,7 @@
     <string name="on_device">On Device</string>
     <string name="playlists">Playlists</string>
     <string name="new_playlist">New playlist</string>
-    <string name="saved_to_youtube_music">Saved to YouTube Music</string>
+    <string name="saved_to_youtube_music">Saved to YouTube</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_out">Sign out</string>
     <string name="signed_in">Signed in</string>
@@ -169,9 +169,9 @@
     <string name="open_releases_page">Open Releases Page</string>
     <string name="whats_new">What’s new</string>
     <string name="log_copied">Log copied · %1$d lines</string>
-    <string name="sign_in_youtube_music">Sign in to YouTube Music</string>
+    <string name="sign_in_youtube_music">Sign in to YouTube</string>
     <string name="choose_a_channel">Choose a channel</string>
-    <string name="channel_session_unavailable">No session on this page yet — open YouTube Music first</string>
+    <string name="channel_session_unavailable">No session on this page yet — open YouTube first</string>
     <string name="channel_switch_instructions">Switch with the avatar, then tap Use this channel</string>
     <string name="use_this_channel">Use this channel</string>
     <string name="sign_in_discord">Sign in to Discord</string>
@@ -423,7 +423,7 @@
     <string name="clear_image_cache_subtitle">Frees space used by album artwork</string>
     <string name="play_next_on_swipe">Play next on swipe</string>
     <string name="dont_repeat_songs">Don’t repeat songs in current session</string>
-    <string name="stop_music_on_close">Stop music on close from recents</string>
+    <string name="stop_music_on_close">Stop playback on close from recents</string>
     <string name="stop_music_on_close_subtitle">Stops playback when swiped away from recent apps</string>
     <string name="hide_volume_bar">Hide volume bar</string>
     <string name="hide_volume_bar_subtitle">Removes the volume slider from the main player</string>
@@ -581,7 +581,7 @@
     <string name="saved_to_bitchord_folder">Saved to Music/BitChord</string>
     <string name="nothing_downloading">Nothing downloading</string>
     <string name="nothing_to_explore">Nothing to explore right now</string>
-    <string name="no_youtube_music_results">No results from YouTube Music</string>
+    <string name="no_youtube_music_results">No results from YouTube</string>
     <string name="library_empty">Nothing in your library yet</string>
     <string name="history_sign_in_required">Sign in to see what you have been listening to</string>
     <string name="history_empty">Nothing played yet</string>
@@ -589,7 +589,7 @@
     <string name="downloaded_playlist_empty">Nothing from this playlist remains on this device</string>
     <string name="no_local_audio_found">No audio files found on this device</string>
     <string name="no_internet_connection">No internet connection</string>
-    <string name="youtube_request_rejected">YouTube Music rejected the request. Try signing in again.</string>
+    <string name="youtube_request_rejected">YouTube rejected the request. Try signing in again.</string>
     <string name="something_went_wrong">Something went wrong</string>
     <string name="unknown_artist">Unknown artist</string>
     <plurals name="downloads_failed_count">
@@ -708,7 +708,7 @@
     <string name="save_name">Save name</string>
     <string name="save_order">Save</string>
     <string name="saved_to_downloads">Saved to Downloads</string>
-    <string name="saved_to_youtube_music_account">Saved to your YouTube Music account</string>
+    <string name="saved_to_youtube_music_account">Saved to your YouTube account</string>
     <string name="scrobble_delay">Scrobble delay</string>
     <string name="scrobble_delay_subtitle">How far into a song to scrobble it</string>
     <string name="scrobble_timing">Scrobble timing</string>
@@ -953,7 +953,7 @@
     <string name="swipe_plays_next">Swiping a song plays it next</string>
     <string name="swipe_adds_to_queue">When disabled, swiping adds the song to the end of the queue</string>
     <string name="import_backup_warning">This replaces this device’s settings and listening history with the contents of the file. Export the current data first if you want to keep it.</string>
-    <string name="youtube_music_account">YouTube Music account</string>
+    <string name="youtube_music_account">YouTube account</string>
     <string name="tap_to_sign_in_google">Tap to sign in with Google</string>
     <string name="export_succeeded">Exported settings and %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
@@ -987,7 +987,7 @@
     <string name="current_profile">Current profile</string>
     <string name="selected_account">Selected account</string>
     <string name="listen_as">Listen as</string>
-    <string name="default_youtube_profile">YouTube Music default profile</string>
+    <string name="default_youtube_profile">YouTube default profile</string>
     <string name="account_profiles_help">A Google account can have Personal and Brand profiles. Each has its own library, likes and history.</string>
     <string name="choose_profile">Choose a profile</string>
     <string name="use_this_profile">Use this profile</string>

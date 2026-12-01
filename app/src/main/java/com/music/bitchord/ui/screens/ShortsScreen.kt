@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +57,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -142,8 +142,15 @@ fun ShortsScreen(
             val latestLoadMore by rememberUpdatedState(onLoadMore)
 
             LaunchedEffect(pagerState.settledPage, shorts.size) {
-                shorts.getOrNull(pagerState.settledPage)?.let(latestOnActive)
-                if (pagerState.settledPage >= shorts.lastIndex - 3) {
+                val idx = pagerState.settledPage
+                shorts.getOrNull(idx)?.let(latestOnActive)
+                ShortsPlayerEngine.preload(
+                    listOfNotNull(
+                        shorts.getOrNull(idx + 1)?.videoId,
+                        shorts.getOrNull(idx + 2)?.videoId,
+                    ),
+                )
+                if (idx >= shorts.lastIndex - 3) {
                     latestLoadMore?.invoke()
                 }
             }
@@ -242,8 +249,8 @@ private fun ShortVideoPage(
         val stageModifier = if (isTablet) {
             Modifier
                 .padding(vertical = 16.dp)
-                .widthIn(max = 460.dp)
-                .aspectRatio(9f / 16f)
+                .widthIn(max = 680.dp)
+                .fillMaxSize()
                 .clip(frameShape)
         } else {
             Modifier.fillMaxSize()
@@ -251,7 +258,7 @@ private fun ShortVideoPage(
 
         Box(
             modifier = stageModifier
-                .background(Color(0xFF0C0C0E))
+                .background(Color.Black)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -262,7 +269,7 @@ private fun ShortVideoPage(
                 AsyncImage(
                     model = short.thumbnailUrl,
                     contentDescription = short.title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -214,16 +214,97 @@ fun ShelfSkeleton(index: Int = 0, cardWidth: Dp = SHELF_CARD_WIDTH, cardCorner: 
     }
 }
 
-/** Home and Explore while the first page of shelves is still loading. */
-fun LazyListScope.feedSkeleton(shelves: Int = 3) {
-    items(shelves, key = { "skeleton:shelf:$it" }) { index ->
-        ShelfSkeleton(index = index)
+/**
+ * YouTube-style 16:9 video card placeholder matching [YouTubeVideoFeedCard]:
+ * full-bleed 16:9 thumbnail box, channel avatar circle, and two title/meta lines.
+ */
+@Composable
+fun VideoCardSkeleton(
+    index: Int = 0,
+    horizontalMargin: Dp = PAGE_GUTTER,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        ShimmerBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalMargin)
+                .aspectRatio(16f / 9f),
+            shape = RoundedCornerShape(14.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalMargin),
+            verticalAlignment = Alignment.Top,
+        ) {
+            ShimmerBox(Modifier.size(36.dp), CircleShape)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                SkeletonLine(fraction = TitleWidths[index % TitleWidths.size], height = 14.dp)
+                Spacer(Modifier.height(6.dp))
+                SkeletonLine(fraction = SubtitleWidths[index % SubtitleWidths.size], height = 11.dp)
+            }
+        }
     }
 }
 
-/** Appended to the feed while a further page of shelves is on its way. */
+/** Responsive row of 1–3 [VideoCardSkeleton] items matching phone & tablet video grids. */
+@Composable
+fun VideoFeedSkeletonBlock(count: Int = 3) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = when {
+            maxWidth >= 1000.dp -> 3
+            maxWidth >= 600.dp -> 2
+            else -> 1
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (columns <= 1) {
+                repeat(count) { idx ->
+                    VideoCardSkeleton(index = idx)
+                }
+            } else {
+                val rows = (count + columns - 1) / columns
+                repeat(rows) { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        for (col in 0 until columns) {
+                            val idx = row * columns + col
+                            if (idx < count) {
+                                VideoCardSkeleton(
+                                    index = idx,
+                                    horizontalMargin = 0.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Home, Subscriptions, and video feeds while the initial video list is still loading. */
+fun LazyListScope.feedSkeleton(shelves: Int = 3) {
+    item(key = "skeleton:video-feed:$shelves") {
+        VideoFeedSkeletonBlock(count = shelves.coerceAtLeast(3))
+    }
+}
+
+/** Appended to the feed while a further page of videos is on its way. */
 fun LazyListScope.feedMoreSkeleton() {
-    item(key = "skeleton:more") { ShelfSkeleton() }
+    item(key = "skeleton:video-more") {
+        Spacer(Modifier.height(10.dp))
+        VideoFeedSkeletonBlock(count = 2)
+    }
 }
 
 /**
@@ -280,36 +361,26 @@ private fun DetailActionsSkeleton(isArtist: Boolean) {
  */
 fun LazyListScope.detailSkeleton(isArtist: Boolean) {
     if (isArtist) {
-        item(key = "skeleton:detail:actions") {
-            Column(Modifier.graphicsLayer { alpha = 0.4f }) {
-                DetailActionsSkeleton(isArtist = true)
-                Spacer(Modifier.height(22.dp))
-            }
-        }
-        item(key = "skeleton:detail:top") {
-            Column(Modifier.graphicsLayer { alpha = 0.4f }) {
-                SectionHeaderSkeleton()
-                // Top songs page four at a time — see [trackColumnWidth] for how
-                // wide a page lands.
-                BoxWithConstraints {
-                    val columnWidth = trackColumnWidth(maxWidth)
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        userScrollEnabled = false,
-                    ) {
-                        item {
-                            Column(Modifier.width(columnWidth)) {
-                                repeat(4) { index -> CompactSongRowSkeleton(index) }
-                            }
-                        }
-                    }
+        item(key = "skeleton:channel:tabs") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+                    .graphicsLayer { alpha = 0.4f },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                repeat(3) { idx ->
+                    ShimmerBox(
+                        Modifier.width(if (idx == 0) 76.dp else 88.dp).height(34.dp),
+                        CircleShape,
+                    )
                 }
             }
+            Spacer(Modifier.height(8.dp))
         }
-        item(key = "skeleton:detail:sections") {
+        item(key = "skeleton:channel:videos") {
             Box(Modifier.graphicsLayer { alpha = 0.4f }) {
-                ShelfSkeleton(index = 2, cardCorner = 10.dp)
+                VideoFeedSkeletonBlock(count = 3)
             }
         }
         return

@@ -210,7 +210,7 @@ object MusicVideoEngine {
                 return
             }
             _playing.value = isPlaying
-            sync()
+            if (isPlaying) startSync() else sync()
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
         override fun onPositionDiscontinuity(
@@ -220,7 +220,7 @@ object MusicVideoEngine {
         ) {
             // A seek on the audio: follow it at once rather than on the next tick.
             lastSeekAt = 0L
-            sync()
+            if (controller?.isPlaying == true) startSync() else sync()
         }
     }
 
@@ -309,12 +309,14 @@ object MusicVideoEngine {
             _frameOn.value = null
             exo.setVideoTextureView(view)
             val id = loadedId
-            if (id != null && awaitingFirstFrameForId == id && exo.playbackState == Player.STATE_READY) {
+            if (id != null && exo.playbackState != Player.STATE_IDLE && exo.playbackState != Player.STATE_ENDED &&
+                (controller?.isPlaying == true || awaitingFirstFrameForId == id)
+            ) {
                 exo.playWhenReady = true
             }
             repaint()
         }
-        if (loadedId == null) refresh() else startSync()
+        if (loadedId == null) refresh() else if (controller?.isPlaying == true || awaitingFirstFrameForId == loadedId) startSync()
         return release@{
             val wasTop = top() === view
             surfaces.removeAll { it.view === view }
@@ -384,7 +386,7 @@ object MusicVideoEngine {
         }
         holdTimeoutJob?.cancel()
         holdTimeoutJob = scope.launch {
-            delay(6_000L)
+            delay(3_500L)
             if (awaitingFirstFrameForId == videoId) {
                 releaseAudioHold(videoId)
             }
@@ -532,11 +534,7 @@ object MusicVideoEngine {
                 (controller?.currentPosition?.coerceAtLeast(0L) ?: 0L) + seekLeadMs
             }
             exo.setMediaSource(source, start)
-            exo.playWhenReady = if (awaitingFirstFrameForId == videoId) {
-                surfaces.isNotEmpty()
-            } else {
-                controller?.isPlaying == true
-            }
+            exo.playWhenReady = (awaitingFirstFrameForId == videoId) || (controller?.isPlaying == true)
             exo.prepare()
             lastSeekAt = System.currentTimeMillis()
             seekStartedAt = lastSeekAt
@@ -616,8 +614,10 @@ object MusicVideoEngine {
         if (!audio.isPlaying) {
             exo.playWhenReady = false
             setSpeed(exo, speed)
-            // Paused: the exact frame, so a scrub shows where it lands.
+            // Paused: align the exact frame once, then stop the 100ms polling loop to save battery.
             if (abs(exo.currentPosition - audioPos) > 40L && now - lastSeekAt > 120L) seek(exo, audioPos)
+            syncJob?.cancel()
+            syncJob = null
             return
         }
         exo.playWhenReady = true

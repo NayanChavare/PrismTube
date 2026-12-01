@@ -162,9 +162,10 @@ internal fun YouTubeWatchLayout(
                 ) { controlsVisible = !controlsVisible },
         ) {
             if (!rendered) {
-                song.thumbnailUrl?.let { url ->
+                val thumbUrl = song.thumbnailUrl
+                if (!thumbUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = url,
+                        model = thumbUrl,
                         contentDescription = song.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -174,8 +175,23 @@ internal fun YouTubeWatchLayout(
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.35f)),
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                } else {
+                    VideoLoadingBackdrop(Modifier.fillMaxSize())
                 }
-                VideoLoadingBackdrop(Modifier.fillMaxSize())
             }
             MusicVideoSurface(
                 videoId = song.videoId,
