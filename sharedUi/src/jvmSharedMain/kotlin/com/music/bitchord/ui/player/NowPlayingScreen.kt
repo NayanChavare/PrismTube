@@ -2347,6 +2347,54 @@ fun NowPlayingScreen(
                     },
                 )
             }
+        } else if (videoMode) {
+            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
+            val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
+            YouTubeWatchLayout(
+                song = song,
+                isPlaying = isPlaying,
+                rendered = videoRendered,
+                onRenderedChanged = { videoRendered = it },
+                likeStatus = likeStatus,
+                onToggleLike = onToggleLike,
+                onPlayPause = onPlayPause,
+                onEnterFullscreen = enterFullscreen,
+                onOpenQuality = { showVideoQuality = true },
+                onEnterPip = PlayerPlatform.host::requestPip,
+                onOpenMenu = onOpenMenu,
+                onMinimize = onMinimize,
+                onShare = onShare,
+                onOpenChannel = onOpenArtist,
+                onPlayRelated = onPlayRelated,
+                fallbackQueue = queue,
+                scrubber = {
+                    PlayerScrubber(
+                        shown = shown,
+                        durationMs = durationMs,
+                        loading = versionAligning || audioVersionSwitching,
+                        mixing = mixing && !scrub.scrubbing,
+                        transitionWindow = transitionWindow
+                            ?.takeIf { !scrub.scrubbing && it.end > it.start }
+                            ?.let { it.start..it.end },
+                        onScrub = onScrub,
+                        onScrubFinished = onScrubFinished,
+                    ) {
+                        PlaybackQualityLabel(
+                            song = song,
+                            isLoading = isLoading,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 8.dp),
+                        )
+                    }
+                },
+                windowWidth = windowWidth,
+                bottomInset = bottomInset,
+                expandFraction = expandFraction,
+                onDragDown = onDragDown,
+                onDragEnd = onDragEnd,
+                modifier = Modifier.fillMaxSize().then(videoDockHost),
+            )
         } else if (landscape) {
             // Paused always wins outright over a scrub in progress — see
             // [ARTWORK_PAUSE_SHRINK_SCALE].
@@ -2736,54 +2784,6 @@ fun NowPlayingScreen(
                     },
                 )
             }
-        } else if (videoMode) {
-            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
-            val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
-            YouTubeWatchLayout(
-                song = song,
-                isPlaying = isPlaying,
-                rendered = videoRendered,
-                onRenderedChanged = { videoRendered = it },
-                likeStatus = likeStatus,
-                onToggleLike = onToggleLike,
-                onPlayPause = onPlayPause,
-                onEnterFullscreen = enterFullscreen,
-                onOpenQuality = { showVideoQuality = true },
-                onEnterPip = PlayerPlatform.host::requestPip,
-                onOpenMenu = onOpenMenu,
-                onMinimize = onMinimize,
-                onShare = onShare,
-                onOpenChannel = onOpenArtist,
-                onPlayRelated = onPlayRelated,
-                fallbackQueue = queue,
-                scrubber = {
-                    PlayerScrubber(
-                        shown = shown,
-                        durationMs = durationMs,
-                        loading = versionAligning || audioVersionSwitching,
-                        mixing = mixing && !scrub.scrubbing,
-                        transitionWindow = transitionWindow
-                            ?.takeIf { !scrub.scrubbing && it.end > it.start }
-                            ?.let { it.start..it.end },
-                        onScrub = onScrub,
-                        onScrubFinished = onScrubFinished,
-                    ) {
-                        PlaybackQualityLabel(
-                            song = song,
-                            isLoading = isLoading,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 8.dp),
-                        )
-                    }
-                },
-                windowWidth = windowWidth,
-                bottomInset = bottomInset,
-                expandFraction = expandFraction,
-                onDragDown = onDragDown,
-                onDragEnd = onDragEnd,
-                modifier = Modifier.fillMaxSize().then(videoDockHost),
-            )
         } else {
             Box(
                 modifier = Modifier

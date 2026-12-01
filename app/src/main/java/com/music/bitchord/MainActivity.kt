@@ -494,6 +494,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
+                val feedBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
                     LocalLiquidGlassEnabled provides liquidGlassEnabled,
@@ -516,6 +517,7 @@ class MainActivity : AppCompatActivity() {
                         windowWidth = maxWidth,
                         windowHeight = maxHeight,
                         appBackdrop = appBackdrop,
+                        feedBackdrop = feedBackdrop,
                     )
                 }
                 }
@@ -609,11 +611,13 @@ private fun BitChordApp(
      */
     windowHeight: Dp,
     appBackdrop: LayerBackdrop,
+    feedBackdrop: LayerBackdrop,
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val hazeState = remember { HazeState() }
+    val feedHazeState = remember { HazeState() }
     // Recording the backdrop layer costs a draw pass, so it only runs when a
     // liquid-glass surface (the nav bar or artwork-page back button) can sample it.
     val glassActive = LocalLiquidGlassEnabled.current && isGlassSupported()
@@ -3136,12 +3140,23 @@ private fun BitChordApp(
         // Everything a page's menu floats over, and so what [pageBackdrop]
         // takes its still of; the menus themselves are drawn outside it. On the
         // window's background, which the pages don't paint: see `paintBackdrop`.
+        val activeWatchSong = optimisticWatchSong?.takeIf {
+            showNowPlaying && player.song?.videoId != it.videoId
+        } ?: playerSong
+        val watchInActivity = showNowPlaying && activeWatchSong?.isVideo == true && !watchFullscreen
+
         Row(
             Modifier
                 .fillMaxSize()
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .hazeSource(hazeState)
+                        .then(if (glassSamplesBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
+                ) {
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {
@@ -3182,7 +3197,7 @@ private fun BitChordApp(
                         }
                     },
                     modifier = Modifier
-                        .hazeSource(hazeState)
+                        .hazeSource(feedHazeState)
                         .then(
                             if (glassActive) {
                                 Modifier
@@ -3192,7 +3207,7 @@ private fun BitChordApp(
                                     // cost that setting exists to remove.
                                     .then(
                                         if (glassSamplesBackdrop) {
-                                            Modifier.layerBackdrop(appBackdrop)
+                                            Modifier.layerBackdrop(feedBackdrop)
                                         } else {
                                             Modifier
                                         },
@@ -3939,7 +3954,7 @@ private fun BitChordApp(
                     )
                 } else {
                     TopFadeBlur(
-                        hazeState = hazeState,
+                        hazeState = feedHazeState,
                         pageColor = chromePageColor,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -3947,7 +3962,8 @@ private fun BitChordApp(
                     )
                 }
 
-                FrostedTopBar(
+                CompositionLocalProvider(LocalAppBackdrop provides feedBackdrop) {
+                    FrostedTopBar(
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -3978,7 +3994,7 @@ private fun BitChordApp(
                     },
                     transparentBackdrop = true,
                     artworkPageChrome = true,
-                    backButtonHazeState = hazeState,
+                    backButtonHazeState = feedHazeState,
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
                     scrolled = {
                         when {
@@ -4282,11 +4298,8 @@ private fun BitChordApp(
                         }
                     },
                 )
+                }
 
-                val activeWatchSong = optimisticWatchSong?.takeIf {
-                    showNowPlaying && player.song?.videoId != it.videoId
-                } ?: playerSong
-                val watchInActivity = showNowPlaying && activeWatchSong?.isVideo == true && !watchFullscreen
                 if (watchInActivity && activeWatchSong != null) {
                     BackHandler(enabled = showNowPlaying) { dismissPlayer() }
                     InActivityWatchPlayerOverlay(
@@ -4298,6 +4311,7 @@ private fun BitChordApp(
                         content = { nowPlaying(activeWatchSong) },
                     )
                 }
+                }
 
                 // Drawn before the bars so their own glass reads on top of it.
                 BottomFadeScrim(
@@ -4305,7 +4319,7 @@ private fun BitChordApp(
                     // Not the wash: by the foot of the screen the page has finished
                     // easing out of it and into this, so this is what is actually
                     // under the tab bar.
-                    pageColor = chromePageColor,
+                    pageColor = if (watchInActivity) Color(0xFF0B0B0D) else chromePageColor,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
 
