@@ -108,6 +108,7 @@ fun PlayerDrawer(
      * share — asks for more so they are on screen without a scroll.
      */
     maxHeight: Dp = 560.dp,
+    bottomPadding: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
 
@@ -196,11 +197,15 @@ fun PlayerDrawer(
             enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it },
             exit = slideOutVertically(tween(180)) { it },
         ) {
+        val effectiveShape = if (bottomPadding > 0.dp) RoundedCornerShape(26.dp) else DRAWER_SHAPE
+        val effectiveMaxHeight = if (bottomPadding > 0.dp) minOf(maxHeight, 440.dp) else maxHeight
         Column(
             modifier = Modifier
+                .padding(bottom = bottomPadding)
+                .padding(horizontal = if (bottomPadding > 0.dp) 12.dp else 0.dp)
                 // Capped so a phone full of rows scrolls inside the drawer
                 // rather than growing one into a full-screen page.
-                .heightIn(max = maxHeight)
+                .heightIn(max = effectiveMaxHeight)
                 // Capped before the fill, so [Modifier.fillMaxWidth] fills to
                 // the cap rather than to the window. Centred by the parent's
                 // own BottomCenter alignment once it is narrower.
@@ -208,10 +213,10 @@ fun PlayerDrawer(
                 .fillMaxWidth()
                 .onSizeChanged { height = it.height }
                 .offset { IntOffset(0, offset.roundToInt()) }
-                .clip(DRAWER_SHAPE)
+                .clip(effectiveShape)
                 // The ⋯ menu's frost, so the drawers and the menu read as one
                 // material over the player — see [playerMenuSurface].
-                .playerMenuSurface(DRAWER_SHAPE, hazeState)
+                .playerMenuSurface(effectiveShape, hazeState)
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
@@ -229,7 +234,7 @@ fun PlayerDrawer(
                         drag = (drag + delta).coerceAtLeast(0f)
                     }
                 }
-                .navigationBarsPadding()
+                .then(if (bottomPadding > 0.dp) Modifier else Modifier.navigationBarsPadding())
                 .padding(horizontal = 16.dp)
                 .padding(top = 10.dp, bottom = 20.dp)
                 .verticalScroll(rememberScrollState()),

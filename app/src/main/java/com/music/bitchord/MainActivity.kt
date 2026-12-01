@@ -1200,19 +1200,22 @@ private fun BitChordApp(
     }
     val inPip by PipController.isInPip.collectAsStateWithLifecycle()
     val videoAspect by MusicVideoEngine.aspect.collectAsStateWithLifecycle()
-    val pipEligible = showNowPlaying && player.song?.let { showsMusicVideo(it) } == true
-    LaunchedEffect(pipEligible, player.isPlaying, player.hasNext, videoAspect) {
-        PipController.syncState(
-            eligible = pipEligible,
-            isPlaying = player.isPlaying,
-            hasNext = player.hasNext,
-            aspectRatio = videoAspect,
-        )
-    }
     DisposableEffect(controller, context) {
         val receiver = PictureInPictureHelper.createPipActionReceiver(
-            onPlay = { controller?.play() },
-            onPause = { controller?.pause() },
+            onPlay = {
+                if (com.music.bitchord.ui.player.ShortsPlayerEngine.hasLoadedShort()) {
+                    com.music.bitchord.ui.player.ShortsPlayerEngine.resume()
+                } else {
+                    controller?.play()
+                }
+            },
+            onPause = {
+                if (com.music.bitchord.ui.player.ShortsPlayerEngine.hasLoadedShort()) {
+                    com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
+                } else {
+                    controller?.pause()
+                }
+            },
             onPrevious = { controller?.seekToPrevious() },
             onNext = { controller?.seekToNextMediaItem() },
             onBackground = { (context as? android.app.Activity)?.moveTaskToBack(true) },
@@ -3144,6 +3147,7 @@ private fun BitChordApp(
             showNowPlaying && player.song?.videoId != it.videoId
         } ?: playerSong
         val watchInActivity = showNowPlaying && activeWatchSong?.isVideo == true
+        val navBarOnlyHeightPx = remember { mutableIntStateOf(0) }
         val isDetailVisible = detail != null &&
             (detail.type == BrowseType.ALBUM ||
                 detail.type == BrowseType.PLAYLIST ||
@@ -4304,7 +4308,7 @@ private fun BitChordApp(
                     BackHandler(enabled = showNowPlaying) { dismissPlayer() }
                     InActivityWatchPlayerOverlay(
                         showNowPlaying = showNowPlaying,
-                        floatingBarsHeightPx = floatingBarsHeight.intValue,
+                        navBarHeightPx = navBarOnlyHeightPx.intValue.takeIf { it > 0 } ?: floatingBarsHeight.intValue,
                         playerDock = playerDock,
                         playerSheetMotion = playerSheetMotion,
                         reducePlayerMotion = reducePlayerMotion,
@@ -4354,6 +4358,21 @@ private fun BitChordApp(
                 }
 
                 val inShortsPlayer = selectedTab == TAB_SHORTS && route == null && detail == null
+                val shortsPlaying by com.music.bitchord.ui.player.ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
+                val shortsAspect by com.music.bitchord.ui.player.ShortsPlayerEngine.videoAspect.collectAsStateWithLifecycle()
+                val pipWatchEligible = player.song?.let { showsMusicVideo(it) } == true && (showNowPlaying || player.isPlaying)
+                val pipShortsEligible = inShortsPlayer && activeShort != null && (shortsPlaying || inPip)
+                val pipEligible = pipWatchEligible || pipShortsEligible
+                val pipIsPlaying = if (pipShortsEligible) shortsPlaying else player.isPlaying
+                val pipAspect = if (pipShortsEligible) shortsAspect else videoAspect
+                LaunchedEffect(pipEligible, pipIsPlaying, player.hasNext, pipAspect, pipShortsEligible) {
+                    PipController.syncState(
+                        eligible = pipEligible,
+                        isPlaying = pipIsPlaying,
+                        hasNext = if (pipShortsEligible) false else player.hasNext,
+                        aspectRatio = pipAspect,
+                    )
+                }
                 navBarScroll.inlineBehavior = if (player.song != null) {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.OnScrollDown
                 } else {
@@ -4362,10 +4381,10 @@ private fun BitChordApp(
                 LaunchedEffect(player.song == null) {
                     if (player.song == null) navBarScroll.expand()
                 }
-                LaunchedEffect(inShortsPlayer, appForeground) {
+                LaunchedEffect(inShortsPlayer, appForeground, inPip) {
                     if (!inShortsPlayer) {
                         com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
-                    } else if (!appForeground) {
+                    } else if (!appForeground && !inPip) {
                         com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
                     }
                 }
@@ -4389,6 +4408,7 @@ private fun BitChordApp(
                     reducePlayerMotion = reducePlayerMotion,
                     miniArtwork = miniArtwork,
                     onMeasureHeight = { floatingBarsHeight.intValue = it },
+                    onMeasureNavBarHeight = { navBarOnlyHeightPx.intValue = it },
                     onTabSelected = onTabSelected,
                     onActiveTabTap = onActiveTabTap,
                     onGoHome = {
@@ -5817,6 +5837,7 @@ private fun BitChordApp(
             addonAlertInOwnWindow = playerRaised || songActions != null || browseActions != null,
             inPip = inPip,
             pipVideoId = player.song?.videoId,
+            pipShortId = activeShort?.videoId?.takeIf { selectedTab == TAB_SHORTS && route == null && detail == null },
         )
 
     }
@@ -6365,6 +6386,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     reducePlayerMotion: Boolean,
     miniArtwork: @Composable (String?, Modifier) -> Unit,
     onMeasureHeight: (Int) -> Unit,
+    onMeasureNavBarHeight: (Int) -> Unit,
     onTabSelected: (Int) -> Unit,
     onActiveTabTap: () -> Unit,
     onGoHome: () -> Unit,
@@ -6384,7 +6406,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
         label = "shortsContractMorph",
     )
     val openFractionNow = activeDock?.openFraction() ?: if (showNowPlaying) 1f else 0f
-    val miniAccessoryVisible = !inShortsPlayer && (!showNowPlaying || openFractionNow < 0.35f)
+    val miniAccessoryVisible = !inShortsPlayer && (!showNowPlaying || openFractionNow < 0.45f)
     val miniSong = player.song.takeIf { miniAccessoryVisible }
 
     Box(
@@ -6392,7 +6414,10 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
             .align(Alignment.BottomCenter)
             .widthIn(max = FLOATING_BAR_MAX_WIDTH)
             .fillMaxWidth()
-            .onSizeChanged { onMeasureHeight(it.height) },
+            .onSizeChanged {
+                onMeasureHeight(it.height)
+                if (!miniAccessoryVisible && !inShortsPlayer) onMeasureNavBarHeight(it.height)
+            },
     ) {
         if (shortsProgress > 0.005f) {
             ShortsContractingNavBar(
@@ -6485,7 +6510,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
 @Composable
 private fun InActivityWatchPlayerOverlay(
     showNowPlaying: Boolean,
-    floatingBarsHeightPx: Int,
+    navBarHeightPx: Int,
     playerDock: com.music.bitchord.ui.player.PlayerDock,
     playerSheetMotion: com.music.bitchord.ui.player.PlayerSheetMotion,
     reducePlayerMotion: Boolean,
@@ -6503,7 +6528,10 @@ private fun InActivityWatchPlayerOverlay(
             }
         }
     }
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         val containerWidth = maxWidth
         val containerHeight = maxHeight
         val totalHeightPx = with(density) { containerHeight.toPx() }.coerceAtLeast(1f)
@@ -6518,14 +6546,16 @@ private fun InActivityWatchPlayerOverlay(
             else -> (1f - rawOffset / totalHeightPx).coerceIn(0f, 1f)
         }
         val miniHeightPx = with(density) { 56.dp.toPx() }
-        val miniTopPx = (totalHeightPx - floatingBarsHeightPx - miniHeightPx).coerceAtLeast(0f)
+        val barTopPx = (totalHeightPx - navBarHeightPx.toFloat() - with(density) { 8.dp.toPx() }).coerceAtLeast(miniHeightPx)
+        val miniTopPx = (barTopPx - miniHeightPx).coerceAtLeast(0f)
         val topOffsetPx = androidx.compose.ui.util.lerp(miniTopPx, 0f, openFraction)
-        val horizontalPad = androidx.compose.ui.unit.lerp(14.dp, 0.dp, openFraction)
+        val miniWidthTarget = minOf(containerWidth - 28.dp, FLOATING_BAR_MAX_WIDTH).coerceAtLeast(200.dp)
+        val widthDp = androidx.compose.ui.unit.lerp(miniWidthTarget, containerWidth, openFraction)
         val heightDp = with(density) {
             androidx.compose.ui.util.lerp(miniHeightPx, totalHeightPx, openFraction).toDp()
         }
-        val cornerDp = androidx.compose.ui.unit.lerp(26.dp, 0.dp, openFraction)
-        val sheetAlpha = if (reducePlayerMotion) 1f else (openFraction / 0.14f).coerceIn(0f, 1f)
+        val cornerDp = androidx.compose.ui.unit.lerp(28.dp, 0.dp, openFraction)
+        val sheetAlpha = if (reducePlayerMotion) 1f else ((openFraction - 0.06f) / 0.36f).coerceIn(0f, 1f)
 
         Box(
             modifier = Modifier
@@ -6534,10 +6564,8 @@ private fun InActivityWatchPlayerOverlay(
         )
         Box(
             modifier = Modifier
-                .padding(horizontal = horizontalPad)
                 .offset { androidx.compose.ui.unit.IntOffset(0, topOffsetPx.toInt()) }
-                .fillMaxWidth()
-                .height(heightDp)
+                .size(widthDp, heightDp)
                 .clip(RoundedCornerShape(cornerDp))
                 .background(Color(0xFF0B0B0D))
                 .clickable(
@@ -6947,6 +6975,7 @@ private fun SourceAndPlaybackAlertOverlays(
     addonAlertInOwnWindow: Boolean,
     inPip: Boolean,
     pipVideoId: String?,
+    pipShortId: String? = null,
 ) {
     discordDialog?.let { which ->
         DiscordDialogHost(
@@ -7077,21 +7106,28 @@ private fun SourceAndPlaybackAlertOverlays(
         )
     }
 
-    if (inPip && pipVideoId != null) {
-        var pipRendered by remember(pipVideoId) { mutableStateOf(false) }
+    if (inPip && (pipShortId != null || pipVideoId != null)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            if (!pipRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
-            AndroidMusicVideo(
-                videoId = pipVideoId,
-                fit = true,
-                onRenderedChanged = { pipRendered = it },
-                modifier = Modifier.fillMaxSize(),
-                priority = 10,
-            )
+            if (pipShortId != null) {
+                com.music.bitchord.ui.player.ShortsVideoSurface(
+                    videoId = pipShortId,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (pipVideoId != null) {
+                var pipRendered by remember(pipVideoId) { mutableStateOf(false) }
+                if (!pipRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+                AndroidMusicVideo(
+                    videoId = pipVideoId,
+                    fit = true,
+                    onRenderedChanged = { pipRendered = it },
+                    modifier = Modifier.fillMaxSize(),
+                    priority = 10,
+                )
+            }
         }
     }
 }

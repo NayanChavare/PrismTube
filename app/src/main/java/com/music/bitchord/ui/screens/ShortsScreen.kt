@@ -28,11 +28,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.ThumbUpOffAlt
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.VideoCaptionCue
+import com.music.bitchord.data.model.VideoCaptionTrack
+import com.music.bitchord.ui.player.VideoCaptionOverlay
+import com.music.bitchord.ui.player.VideoCaptionsSheet
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.playback.pip.PipController
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
@@ -90,7 +100,11 @@ fun ShortsScreen(
 ) {
     val isPlaying by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
     val renderedVideoId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
+    val positionMs by ShortsPlayerEngine.positionMs.collectAsStateWithLifecycle()
     var commentsShort by remember { mutableStateOf<ShortVideo?>(null) }
+    var captionsShort by remember { mutableStateOf<ShortVideo?>(null) }
+    var preferredCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
+    val captionHaze = remember { HazeState() }
 
     when (state) {
         is UiState.Loading -> {
@@ -166,12 +180,46 @@ fun ShortsScreen(
             ) { page ->
                 val short = shorts[page]
                 val isActive = page == pagerState.settledPage
+                var captionTracks by remember(short.videoId) {
+                    mutableStateOf<List<VideoCaptionTrack>>(emptyList())
+                }
+                var selectedCaption by remember(short.videoId) {
+                    mutableStateOf<VideoCaptionTrack?>(null)
+                }
+                var captionCues by remember(selectedCaption?.baseUrl) {
+                    mutableStateOf<List<VideoCaptionCue>>(emptyList())
+                }
+                LaunchedEffect(short.videoId, isActive) {
+                    if (!isActive) return@LaunchedEffect
+                    val tracks = YtMusicRepository.youtubeCaptions(short.videoId).getOrNull().orEmpty()
+                    captionTracks = tracks
+                    val lang = preferredCaptionLang
+                    selectedCaption = if (lang != null) {
+                        tracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+                            ?: tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
+                            ?: tracks.firstOrNull()
+                    } else null
+                }
+                LaunchedEffect(selectedCaption?.baseUrl) {
+                    val track = selectedCaption
+                    captionCues = if (track == null) {
+                        emptyList()
+                    } else {
+                        YtMusicRepository.youtubeCaptionCues(track.baseUrl).getOrNull().orEmpty()
+                    }
+                }
+                val activeCaptionText = if (isActive && selectedCaption != null && captionCues.isNotEmpty()) {
+                    captionCues.lastOrNull { positionMs >= it.startMs && positionMs <= it.endMs }?.text
+                } else null
                 ShortVideoPage(
                     short = short,
                     isActive = isActive,
                     isPlaying = isPlaying,
                     videoRendered = renderedVideoId == short.videoId,
                     bottomInset = contentPadding.calculateBottomPadding(),
+                    activeCaptionText = activeCaptionText,
+                    captionsActive = selectedCaption != null,
+                    onOpenCaptions = { captionsShort = short },
                     onTogglePlayPause = ShortsPlayerEngine::togglePlayPause,
                     onToggleLike = { onToggleLike(short) },
                     onOpenComments = { commentsShort = short },
@@ -221,6 +269,28 @@ fun ShortsScreen(
             }
         }
     }
+
+    captionsShort?.let { target ->
+        var sheetTracks by remember(target.videoId) { mutableStateOf<List<VideoCaptionTrack>>(emptyList()) }
+        LaunchedEffect(target.videoId) {
+            sheetTracks = YtMusicRepository.youtubeCaptions(target.videoId).getOrNull().orEmpty()
+        }
+        val selectedTrack = preferredCaptionLang?.let { lang ->
+            sheetTracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+                ?: sheetTracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
+                ?: sheetTracks.firstOrNull()
+        }
+        VideoCaptionsSheet(
+            hazeState = captionHaze,
+            tracks = sheetTracks,
+            selected = selectedTrack,
+            onSelect = { chosen ->
+                preferredCaptionLang = chosen?.languageCode
+            },
+            onDismiss = { captionsShort = null },
+            bottomPadding = contentPadding.calculateBottomPadding() + 10.dp,
+        )
+    }
 }
 
 @Composable
@@ -230,6 +300,9 @@ private fun ShortVideoPage(
     isPlaying: Boolean,
     videoRendered: Boolean,
     bottomInset: androidx.compose.ui.unit.Dp,
+    activeCaptionText: String?,
+    captionsActive: Boolean,
+    onOpenCaptions: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onToggleLike: () -> Unit,
     onOpenComments: () -> Unit,
@@ -237,6 +310,7 @@ private fun ShortVideoPage(
     onSave: () -> Unit,
 ) {
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
+    val inPip by PipController.isInPip.collectAsStateWithLifecycle()
     val isLiked = likeOverrides[short.videoId] == LikeStatus.LIKE
 
     BoxWithConstraints(
@@ -274,7 +348,7 @@ private fun ShortVideoPage(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (isActive) {
+            if (isActive && !inPip) {
                 ShortsVideoSurface(
                     videoId = short.videoId,
                     modifier = Modifier.fillMaxSize(),
@@ -333,7 +407,15 @@ private fun ShortVideoPage(
             }
         }
 
-        // Right-hand Liquid Glass action stack (Like, Comments, Share, Save — no Remix).
+        VideoCaptionOverlay(
+            text = activeCaptionText,
+            fullscreen = false,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 76.dp, bottom = bottomInset + 22.dp),
+        )
+
+        // Right-hand Liquid Glass action stack (Like, Comments, Captions, Share, Save — no Remix).
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -352,6 +434,12 @@ private fun ShortVideoPage(
                 label = "Comments",
                 highlighted = false,
                 onClick = onOpenComments,
+            )
+            ShortGlassAction(
+                icon = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
+                label = "Captions",
+                highlighted = captionsActive,
+                onClick = onOpenCaptions,
             )
             ShortGlassAction(
                 icon = Icons.Rounded.Share,

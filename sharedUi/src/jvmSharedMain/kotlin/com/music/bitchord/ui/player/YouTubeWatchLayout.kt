@@ -29,10 +29,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -60,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,7 +131,23 @@ internal fun YouTubeWatchLayout(
     var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     val tabletLayout = windowWidth >= 600.dp
-    val detailsAlpha = ((expandFraction - 0.18f) / 0.82f).coerceIn(0f, 1f)
+    val detailsAlpha = ((expandFraction - 0.14f) / 0.45f).coerceIn(0f, 1f)
+    val watchPullNestedScroll = remember(onDragDown, onDragEnd) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    onDragDown(available.y)
+                    return available
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                onDragEnd(available.y)
+                return Velocity.Zero
+            }
+        }
+    }
 
     LaunchedEffect(song.videoId) {
         watchInfo = null
@@ -144,16 +168,25 @@ internal fun YouTubeWatchLayout(
 
     val videoPlayerSurface: @Composable (Modifier) -> Unit = { videoModifier ->
         val velocityTracker = remember { VelocityTracker() }
+        var videoRootOrigin by remember { mutableStateOf(Offset.Zero) }
+        var lastRootY by remember { mutableFloatStateOf(0f) }
         Box(
             modifier = videoModifier
                 .aspectRatio(16f / 9f)
                 .background(Color.Black)
+                .onGloballyPositioned { if (it.isAttached) videoRootOrigin = it.positionInRoot() }
                 .pointerInput(onDragDown, onDragEnd) {
                     detectVerticalDragGestures(
-                        onDragStart = { velocityTracker.resetTracking() },
-                        onVerticalDrag = { change, dragAmount ->
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            onDragDown(dragAmount)
+                        onDragStart = { startOffset ->
+                            velocityTracker.resetTracking()
+                            lastRootY = videoRootOrigin.y + startOffset.y
+                        },
+                        onVerticalDrag = { change, _ ->
+                            val rootPos = videoRootOrigin + change.position
+                            val deltaY = rootPos.y - lastRootY
+                            lastRootY = rootPos.y
+                            velocityTracker.addPosition(change.uptimeMillis, rootPos)
+                            if (deltaY != 0f) onDragDown(deltaY)
                         },
                         onDragEnd = {
                             val vy = runCatching { velocityTracker.calculateVelocity().y }.getOrDefault(0f)
@@ -251,30 +284,15 @@ internal fun YouTubeWatchLayout(
                             .padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        if (captionsAvailable) {
-                            IconButton(onClick = onOpenCaptions) {
-                                Icon(
-                                    imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
-                                    contentDescription = "Captions",
-                                    tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
-                                )
-                            }
+                        IconButton(onClick = onOpenCaptions) {
+                            Icon(
+                                imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
+                                contentDescription = "Captions",
+                                tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
+                            )
                         }
                         IconButton(onClick = onOpenQuality) {
                             Icon(Icons.Rounded.Settings, contentDescription = "Quality", tint = Color.White)
-                        }
-                        IconButton(onClick = onEnterPip) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "More",
-                                tint = Color.Transparent,
-                                modifier = Modifier.size(0.dp),
-                            )
-                            Text(
-                                text = "PiP",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                            )
                         }
                         IconButton(onClick = onEnterFullscreen) {
                             Icon(Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White)
@@ -468,6 +486,7 @@ internal fun YouTubeWatchLayout(
             modifier = modifier
                 .fillMaxSize()
                 .background(Color(0xFF0B0B0D))
+                .nestedScroll(watchPullNestedScroll)
                 .statusBarsPadding()
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -584,6 +603,7 @@ internal fun YouTubeWatchLayout(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF0B0B0D))
+            .nestedScroll(watchPullNestedScroll)
             .statusBarsPadding(),
     ) {
         videoPlayerSurface(Modifier.fillMaxWidth())

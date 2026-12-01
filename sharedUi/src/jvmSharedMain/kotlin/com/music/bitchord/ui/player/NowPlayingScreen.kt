@@ -1346,7 +1346,8 @@ fun NowPlayingScreen(
     val overlayOpen = remember {
         derivedStateOf {
             currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
-                showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
+                showCaptionsSheet || showLyricsProviders || showListenTogetherMembers ||
+                lyricsShare != null || currentLyricsOffsetOpen
         }
     }
     val lyricsShareEnabled = lyricsShareAvailable
@@ -1974,10 +1975,12 @@ fun NowPlayingScreen(
     // whichever layout is on screen, by [FrostedPlayerFrame] — they are
     // overlays over the player, not part of any shape of it.
     val playerOverlays: @Composable () -> Unit = {
+        val drawerBottomPadding = if (videoFullscreen) 0.dp else bottomInset + 10.dp
         if (showVideoQuality) {
             VideoQualitySheet(
                 hazeState = playerHaze,
                 onDismiss = { showVideoQuality = false },
+                bottomPadding = drawerBottomPadding,
             )
         }
         if (showCaptionsSheet) {
@@ -1990,6 +1993,7 @@ fun NowPlayingScreen(
                     preferredCaptionLang = chosen?.languageCode
                 },
                 onDismiss = { showCaptionsSheet = false },
+                bottomPadding = drawerBottomPadding,
             )
         }
         if (showAudioOutput) {
@@ -2640,7 +2644,8 @@ fun NowPlayingScreen(
                                                 fullscreen = false,
                                                 onToggleFullscreen = enterFullscreen,
                                                 onOpenQuality = { showVideoQuality = true },
-                                                onEnterPip = PlayerPlatform.host::requestPip,
+                                                captionsActive = selectedCaption != null,
+                                                onOpenCaptions = { showCaptionsSheet = true },
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
                                                     .padding(8.dp),
@@ -4260,7 +4265,8 @@ fun NowPlayingScreen(
                                         fullscreen = false,
                                         onToggleFullscreen = enterFullscreen,
                                         onOpenQuality = { showVideoQuality = true },
-                                        onEnterPip = PlayerPlatform.host::requestPip,
+                                        captionsActive = selectedCaption != null,
+                                        onOpenCaptions = { showCaptionsSheet = true },
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .padding(8.dp),

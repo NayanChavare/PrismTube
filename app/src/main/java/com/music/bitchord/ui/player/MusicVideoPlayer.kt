@@ -706,10 +706,12 @@ internal fun AndroidMusicVideo(
     priority: Int = 1,
 ) {
     val foreground = rememberIsForeground()
+    val inPip by PipController.isInPip.collectAsStateWithLifecycle()
+    val activeOnScreen = foreground || inPip
     var view by remember { mutableStateOf<TextureView?>(null) }
-    DisposableEffect(view, foreground, priority) {
+    DisposableEffect(view, activeOnScreen, priority) {
         val target = view
-        val release = if (target != null && foreground) MusicVideoEngine.claim(target, priority) else null
+        val release = if (target != null && activeOnScreen) MusicVideoEngine.claim(target, priority) else null
         onDispose { release?.invoke() }
     }
 

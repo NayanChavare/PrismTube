@@ -46,9 +46,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -92,9 +94,30 @@ object ShortsPlayerEngine {
     private val _videoAspect = MutableStateFlow(DEFAULT_SHORTS_ASPECT)
     val videoAspect: StateFlow<Float> = _videoAspect.asStateFlow()
 
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private var positionJob: Job? = null
+
+    private fun startPositionTicker() {
+        if (positionJob?.isActive == true) return
+        positionJob = scope.launch {
+            while (isActive) {
+                val exo = player ?: break
+                _positionMs.value = exo.currentPosition.coerceAtLeast(0L)
+                delay(120L)
+            }
+        }
+    }
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            if (isPlaying) startPositionTicker() else {
+                positionJob?.cancel()
+                positionJob = null
+                player?.let { _positionMs.value = it.currentPosition.coerceAtLeast(0L) }
+            }
         }
 
         override fun onRenderedFirstFrame() {
@@ -265,9 +288,18 @@ object ShortsPlayerEngine {
         player?.playWhenReady = false
     }
 
+    fun resume() {
+        player?.playWhenReady = true
+    }
+
+    fun hasLoadedShort(): Boolean = loadedId != null
+
     fun stop() {
         loadJob?.cancel()
         loadJob = null
+        positionJob?.cancel()
+        positionJob = null
+        _positionMs.value = 0L
         preloadJobs.values.forEach { it.cancel() }
         preloadJobs.clear()
         loadedId = null
