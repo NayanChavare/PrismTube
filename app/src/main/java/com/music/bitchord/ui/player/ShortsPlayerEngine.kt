@@ -288,12 +288,6 @@ object ShortsPlayerEngine {
         player?.playWhenReady = false
     }
 
-    fun resume() {
-        player?.playWhenReady = true
-    }
-
-    fun hasLoadedShort(): Boolean = loadedId != null
-
     fun stop() {
         loadJob?.cancel()
         loadJob = null

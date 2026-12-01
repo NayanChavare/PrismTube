@@ -1,0 +1,165 @@
+name: Manual Release Build & Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_version:
+        description: 'App version (e.g. 1.0.0 or 1.1.0)'
+        required: true
+        default: '1.0.0'
+        type: string
+      is_prerelease:
+        description: 'Is this a pre-release?'
+        required: true
+        default: true
+        type: boolean
+      prerelease_version:
+        description: 'Pre-release version (e.g. beta7, beta8, rc1) when pre-release is checked'
+        required: false
+        default: 'beta10'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish-release:
+    name: Build & Publish PrismTube Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve Version & Release Metadata
+        id: meta
+        shell: python3 {0}
+        env:
+          INPUT_VERSION: ${{ inputs.app_version }}
+          INPUT_IS_PRE: ${{ inputs.is_prerelease }}
+          INPUT_PRE_VERSION: ${{ inputs.prerelease_version }}
+        run: |
+          import os
+          import re
+          import sys
+
+          raw_ver = os.environ["INPUT_VERSION"].strip().lstrip("vV")
+          is_pre = os.environ["INPUT_IS_PRE"].strip().lower() == "true"
+          raw_pre = os.environ["INPUT_PRE_VERSION"].strip().lstrip("-.")
+
+          if not re.match(r"^\d+(\.\d+){1,2}$", raw_ver):
+              print(f"Invalid app_version '{raw_ver}'. Expected format like 1.0.0", file=sys.stderr)
+              sys.exit(1)
+
+          parts = [int(p) for p in raw_ver.split(".")]
+          while len(parts) < 3:
+              parts.append(0)
+          major, minor, patch = parts[0], parts[1], parts[2]
+          base_code = major * 100000 + minor * 1000 + patch * 100
+
+          if is_pre:
+              if not raw_pre or not re.match(r"^[A-Za-z0-9._-]+$", raw_pre):
+                  print(
+                      "Pre-release is enabled, please provide a valid prerelease_version (e.g. beta7, beta8).",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+              m = re.search(r"(\d+)$", raw_pre)
+              num = int(m.group(1)) if m else 1
+              low = raw_pre.lower()
+              if low.startswith("rc"):
+                  offset = 80 + min(num, 18)
+              elif low.startswith("beta"):
+                  offset = 20 + min(num, 59)
+              elif low.startswith("alpha"):
+                  offset = min(num, 19)
+              else:
+                  offset = 10 + min(num, 69)
+              version_code = max(10, base_code + offset)
+              beta_suffix = raw_pre
+              tag = f"v{raw_ver}-{raw_pre}"
+          else:
+              version_code = max(10, base_code + 99)
+              beta_suffix = ""
+              tag = f"v{raw_ver}"
+
+          gh_out = os.environ["GITHUB_OUTPUT"]
+          with open(gh_out, "a") as f:
+              f.write(f"version_name={raw_ver}\n")
+              f.write(f"version_code={version_code}\n")
+              f.write(f"beta_suffix={beta_suffix}\n")
+              f.write(f"tag={tag}\n")
+              f.write(f"is_prerelease={'true' if is_pre else 'false'}\n")
+
+          print(f"Resolved tag={tag}, versionCode={version_code}, betaSuffix='{beta_suffix}', prerelease={is_pre}")
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Secrets (Keystore & local.properties)
+        run: |
+          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
+          echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
+          echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
+
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > prismtube-release.jks
+            {
+              echo "storeFile=prismtube-release.jks"
+              echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}"
+              echo "keyAlias=${{ secrets.KEY_ALIAS }}"
+              echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
+            } > keystore.properties
+          fi
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Signed Prod Release APK
+        run: |
+          ./gradlew assembleProdRelease \
+            -Pprismtube.versionCode="${{ steps.meta.outputs.version_code }}" \
+            -Pprismtube.versionName="${{ steps.meta.outputs.version_name }}" \
+            -Pprismtube.betaSuffix="${{ steps.meta.outputs.beta_suffix }}"
+
+      - name: Prepare Release Assets
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p release-assets
+          for apk in app/build/outputs/apk/prod/release/*.apk; do
+            base=$(basename "$apk")
+            case "$base" in
+              *universal*.apk) cp "$apk" "release-assets/PrismTube-${TAG}.apk" ;;
+              *arm64-v8a*.apk) cp "$apk" "release-assets/PrismTube-${TAG}_arm64-v8a.apk" ;;
+              *armeabi-v7a*.apk) cp "$apk" "release-assets/PrismTube-${TAG}_armeabi-v7a.apk" ;;
+            esac
+          done
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          FLAGS="--generate-notes --target ${{ github.sha }}"
+          if [ "${{ steps.meta.outputs.is_prerelease }}" = "true" ]; then
+            FLAGS="$FLAGS --prerelease"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.apk --clobber
+          else
+            gh release create "$TAG" release-assets/*.apk \
+              --title "PrismTube $TAG" \
+              $FLAGS
+          fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prismtube-${{ steps.meta.outputs.tag }}
+          path: release-assets/*.apk

@@ -116,6 +116,8 @@ fun GlassNavBar(
     pull: MiniPlayerPull? = null,
     /** False while the expanded player covers either accessory density. */
     animationsActive: Boolean = true,
+    /** Smooth fade for the mini player accessory during Watch expand/minimize morphs. */
+    accessoryAlpha: Float = 1f,
     modifier: Modifier = Modifier,
     /** Called when the user taps the currently active tab (scroll-to-top). */
     onActiveTabTap: () -> Unit = {},
@@ -163,6 +165,7 @@ fun GlassNavBar(
                     isPlaying = isPlaying,
                     isLoading = isLoading,
                     animationsActive = animationsActive,
+                    accessoryAlpha = accessoryAlpha,
                     contentColor = contentColor,
                     onPlayPause = onPlayPause,
                     onNext = onNext,
@@ -185,6 +188,7 @@ fun GlassNavBar(
                     isPlaying = isPlaying,
                     isLoading = isLoading,
                     animationsActive = animationsActive,
+                    accessoryAlpha = accessoryAlpha,
                     contentColor = contentColor,
                     onPlayPause = onPlayPause,
                     onNext = onNext,
@@ -522,6 +526,7 @@ private fun GlassNowPlaying(
     isPlaying: Boolean,
     isLoading: Boolean,
     animationsActive: Boolean,
+    accessoryAlpha: Float = 1f,
     contentColor: Color,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -562,43 +567,45 @@ private fun GlassNowPlaying(
     val glyphSlot = if (isInline) 32.dp else 40.dp
     val glyphSize = if (isInline) 24.dp else EXPANDED_GLYPH_SIZE
 
+    val interactive = accessoryAlpha >= 0.25f
     Box(
-        // Inline, the accessory is stretched to the row's height by the tab bar
-        // (`fillMaxHeight` on a row measured at IntrinsicSize.Max), and this row
-        // is shorter than that — the tab pill beside it, with a 28dp glyph in
-        // 10dp of padding, is the tallest thing in the row and sets the height.
-        // A Box defaults to TopStart, so the artwork and the transport sat a
-        // couple of dp above the pill's centre line. Expanded the Box wraps its
-        // content, so centring is a no-op there.
         contentAlignment = Alignment.Center,
-        // The gestures and the tap belong to the whole glass surface, not the
-        // row centred in it. Inline, that row is shorter than the pill it sits
-        // in, and a pull started in the strip above or below it went nowhere —
-        // on a bar only 48dp tall to begin with.
         modifier = Modifier
-            // Outside the press scale, which it lifts along with everything else.
-            .miniPlayerGestures(
-                pull = pull,
-                onNext = {
-                    haptics.play(Haptic.SkipNext)
-                    onNext()
+            .graphicsLayer { alpha = accessoryAlpha }
+            .then(
+                if (interactive) {
+                    Modifier.miniPlayerGestures(
+                        pull = pull,
+                        onNext = {
+                            haptics.play(Haptic.SkipNext)
+                            onNext()
+                        },
+                        onPrevious = {
+                            haptics.play(Haptic.SkipPrevious)
+                            onPrevious()
+                        },
+                        locked = controlsLocked,
+                        onBlocked = onBlockedControl,
+                    )
+                } else {
+                    Modifier
                 },
-                onPrevious = {
-                    haptics.play(Haptic.SkipPrevious)
-                    onPrevious()
-                },
-                locked = controlsLocked,
-                onBlocked = onBlockedControl,
             )
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
             .then(modifier)
-            .clickable(
-                interactionSource = pressSource,
-                indication = null,
-                onClick = onExpand,
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = pressSource,
+                        indication = null,
+                        onClick = onExpand,
+                    )
+                } else {
+                    Modifier
+                },
             ),
     ) {
         Row(
@@ -678,6 +685,7 @@ private fun GlassNowPlaying(
                         playPauseMotion.onTap()
                         onPlayPause()
                     },
+                    enabled = interactive,
                     modifier = Modifier.size(glyphSlot),
                 ) {
                     PlayerPlayPauseGlyph(
@@ -704,7 +712,7 @@ private fun GlassNowPlaying(
                         nextMotion.onTap()
                         onNext()
                     },
-                    enabled = !controlsLocked,
+                    enabled = interactive && !controlsLocked,
                     modifier = Modifier.size(glyphSlot),
                 ) {
                     MiniPlayerNextGlyph(

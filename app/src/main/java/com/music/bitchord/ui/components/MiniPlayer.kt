@@ -368,6 +368,8 @@ fun MiniPlayer(
     pull: MiniPlayerPull? = null,
     /** False while the expanded player covers this bar. */
     animationsActive: Boolean = true,
+    /** Smooth fade for the mini player during Watch expand/minimize morphs. */
+    accessoryAlpha: Float = 1f,
     modifier: Modifier = Modifier,
     autoMixArtwork: (@Composable (String?, Modifier) -> Unit)? = null,
 ) {
@@ -385,22 +387,30 @@ fun MiniPlayer(
     // a pill instead of a rounded rectangle. Same idiom as [FloatingBottomBar]
     // directly below it, so the two shapes are the same family.
     val shape = RoundedCornerShape(percent = 50)
+    val interactive = accessoryAlpha >= 0.25f
     Box(
         modifier = modifier
             .padding(horizontal = BAR_GUTTER)
+            .graphicsLayer { alpha = accessoryAlpha }
             // Ahead of the surface, so a pull lifts the whole of it, frost and all.
-            .miniPlayerGestures(
-                pull = pull,
-                onNext = {
-                    haptics.play(Haptic.SkipNext)
-                    onNext()
+            .then(
+                if (interactive) {
+                    Modifier.miniPlayerGestures(
+                        pull = pull,
+                        onNext = {
+                            haptics.play(Haptic.SkipNext)
+                            onNext()
+                        },
+                        onPrevious = {
+                            haptics.play(Haptic.SkipPrevious)
+                            onPrevious()
+                        },
+                        locked = controlsLocked,
+                        onBlocked = onBlockedControl,
+                    )
+                } else {
+                    Modifier
                 },
-                onPrevious = {
-                    haptics.play(Haptic.SkipPrevious)
-                    onPrevious()
-                },
-                locked = controlsLocked,
-                onBlocked = onBlockedControl,
             )
             .clip(shape)
             .then(
@@ -417,7 +427,7 @@ fun MiniPlayer(
             // Deliberately silent: the whole bar is the target, so it catches
             // stray taps meant for the page behind it, and the sheet rising is
             // its own confirmation. The glyphs on it still buzz.
-            .clickable(onClick = onExpand),
+            .then(if (interactive) Modifier.clickable(onClick = onExpand) else Modifier),
     ) {
         Row(
             modifier = Modifier
@@ -489,6 +499,7 @@ fun MiniPlayer(
                         playPauseMotion.onTap()
                         onPlayPause()
                     },
+                    enabled = interactive,
                     modifier = Modifier.size(GLYPH_SLOT),
                 ) {
                     PlayerPlayPauseGlyph(
@@ -512,7 +523,7 @@ fun MiniPlayer(
                     nextMotion.onTap()
                     onNext()
                 },
-                enabled = !controlsLocked,
+                enabled = interactive && !controlsLocked,
                 modifier = Modifier.size(GLYPH_SLOT),
             ) {
                 MiniPlayerNextGlyph(

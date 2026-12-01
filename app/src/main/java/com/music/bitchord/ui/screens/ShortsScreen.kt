@@ -19,14 +19,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
@@ -40,8 +44,6 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.VideoCaptionCue
 import com.music.bitchord.data.model.VideoCaptionTrack
 import com.music.bitchord.ui.player.VideoCaptionOverlay
-import com.music.bitchord.ui.player.VideoCaptionsSheet
-import dev.chrisbanes.haze.HazeState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -72,7 +74,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.model.LikeStatus
-import com.music.bitchord.playback.pip.PipController
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
@@ -104,7 +105,6 @@ fun ShortsScreen(
     var commentsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var captionsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var preferredCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
-    val captionHaze = remember { HazeState() }
 
     when (state) {
         is UiState.Loading -> {
@@ -272,24 +272,157 @@ fun ShortsScreen(
 
     captionsShort?.let { target ->
         var sheetTracks by remember(target.videoId) { mutableStateOf<List<VideoCaptionTrack>>(emptyList()) }
+        var loadingTracks by remember(target.videoId) { mutableStateOf(true) }
         LaunchedEffect(target.videoId) {
+            loadingTracks = true
             sheetTracks = YtMusicRepository.youtubeCaptions(target.videoId).getOrNull().orEmpty()
+            loadingTracks = false
         }
         val selectedTrack = preferredCaptionLang?.let { lang ->
             sheetTracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
                 ?: sheetTracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
                 ?: sheetTracks.firstOrNull()
         }
-        VideoCaptionsSheet(
-            hazeState = captionHaze,
-            tracks = sheetTracks,
-            selected = selectedTrack,
-            onSelect = { chosen ->
-                preferredCaptionLang = chosen?.languageCode
-            },
-            onDismiss = { captionsShort = null },
-            bottomPadding = contentPadding.calculateBottomPadding() + 10.dp,
+        val captionSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { captionsShort = null },
+            sheetState = captionSheetState,
+            containerColor = Color(0xFF141418),
+            contentColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 20.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Captions",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { captionsShort = null }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ShortCaptionOptionRow(
+                        label = "Off",
+                        badge = null,
+                        selected = selectedTrack == null,
+                        onClick = {
+                            preferredCaptionLang = null
+                            captionsShort = null
+                        },
+                    )
+                    if (loadingTracks) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Checking captions...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.7f),
+                            )
+                        }
+                    } else if (sheetTracks.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            Text(
+                                text = "No captions available for this Short",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.65f),
+                            )
+                        }
+                    } else {
+                        sheetTracks.forEach { track ->
+                            ShortCaptionOptionRow(
+                                label = track.label,
+                                badge = if (track.isAutoGenerated) "Auto" else track.languageCode.uppercase(),
+                                selected = selectedTrack?.baseUrl == track.baseUrl,
+                                onClick = {
+                                    preferredCaptionLang = track.languageCode
+                                    captionsShort = null
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortCaptionOptionRow(
+    label: String,
+    badge: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = if (selected) 0.14f else 0.06f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
+        if (badge != null) {
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -310,7 +443,6 @@ private fun ShortVideoPage(
     onSave: () -> Unit,
 ) {
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
-    val inPip by PipController.isInPip.collectAsStateWithLifecycle()
     val isLiked = likeOverrides[short.videoId] == LikeStatus.LIKE
 
     BoxWithConstraints(
@@ -348,7 +480,7 @@ private fun ShortVideoPage(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (isActive && !inPip) {
+            if (isActive) {
                 ShortsVideoSurface(
                     videoId = short.videoId,
                     modifier = Modifier.fillMaxSize(),

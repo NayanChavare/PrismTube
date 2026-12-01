@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -40,6 +41,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.lerp as lerpDp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -131,7 +135,11 @@ internal fun YouTubeWatchLayout(
     var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     val tabletLayout = windowWidth >= 600.dp
-    val detailsAlpha = ((expandFraction - 0.14f) / 0.45f).coerceIn(0f, 1f)
+    val dock = LocalPlayerDock.current
+    val collapseT = (1f - expandFraction).coerceIn(0f, 1f)
+    val bgAlpha = ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val detailsAlpha = ((expandFraction - 0.48f) / 0.45f).coerceIn(0f, 1f)
+    val heroFadeAlpha = (expandFraction / 0.14f).coerceIn(0f, 1f)
     val watchPullNestedScroll = remember(onDragDown, onDragEnd) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -169,12 +177,20 @@ internal fun YouTubeWatchLayout(
     val videoPlayerSurface: @Composable (Modifier) -> Unit = { videoModifier ->
         val velocityTracker = remember { VelocityTracker() }
         var videoRootOrigin by remember { mutableStateOf(Offset.Zero) }
+        var heroBounds by remember { mutableStateOf(Rect.Zero) }
         var lastRootY by remember { mutableFloatStateOf(0f) }
+        val heroCornerDp = lerpDp(if (tabletLayout) 16.dp else 0.dp, 8.dp, collapseT)
         Box(
             modifier = videoModifier
+                .zIndex(10f)
                 .aspectRatio(16f / 9f)
-                .background(Color.Black)
-                .onGloballyPositioned { if (it.isAttached) videoRootOrigin = it.positionInRoot() }
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        val origin = coords.positionInRoot()
+                        videoRootOrigin = origin
+                        heroBounds = Rect(origin, coords.size.toSize())
+                    }
+                }
                 .pointerInput(onDragDown, onDragEnd) {
                     detectVerticalDragGestures(
                         onDragStart = { startOffset ->
@@ -195,11 +211,42 @@ internal fun YouTubeWatchLayout(
                         onDragCancel = { onDragEnd(0f) },
                     )
                 }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { controlsVisible = !controlsVisible },
+                .then(
+                    if (expandFraction > 0.7f) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { controlsVisible = !controlsVisible }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = heroFadeAlpha
+                        if (collapseT > 0.001f && heroBounds.width > 0f && heroBounds.height > 0f) {
+                            val target = dock?.miniArtInRoot()
+                            if (target != null && target.width > 0f && target.height > 0f) {
+                                val targetScale = (target.width / heroBounds.width).coerceIn(0.04f, 1f)
+                                val s = androidx.compose.ui.util.lerp(1f, targetScale, collapseT)
+                                scaleX = s
+                                scaleY = s
+                                translationX = (target.center.x - heroBounds.center.x) * collapseT
+                                translationY = (target.center.y - heroBounds.center.y) * collapseT
+                            } else {
+                                val s = androidx.compose.ui.util.lerp(1f, 0.25f, collapseT)
+                                scaleX = s
+                                scaleY = s
+                                translationY = collapseT * heroBounds.height * 0.65f
+                            }
+                        }
+                    }
+                    .clip(RoundedCornerShape(heroCornerDp))
+                    .background(Color.Black),
+            ) {
             if (!rendered) {
                 val thumbUrl = song.thumbnailUrl
                 if (!thumbUrl.isNullOrBlank()) {
@@ -325,6 +372,7 @@ internal fun YouTubeWatchLayout(
                         scrubber()
                     }
                 }
+            }
             }
         }
     }
@@ -485,26 +533,28 @@ internal fun YouTubeWatchLayout(
         Row(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color(0xFF0B0B0D))
+                .background(Color(0xFF0B0B0D).copy(alpha = bgAlpha))
                 .nestedScroll(watchPullNestedScroll)
                 .statusBarsPadding()
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .weight(0.58f)
-                    .fillMaxHeight(),
-                contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+                    .fillMaxHeight()
+                    .zIndex(10f),
             ) {
-                item(key = "watch-tablet-player") {
-                    videoPlayerSurface(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp)),
-                    )
+                videoPlayerSurface(Modifier.fillMaxWidth())
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = detailsAlpha },
+                    contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+                ) {
+                    renderMetaItems()
                 }
-                renderMetaItems()
             }
             Column(
                 modifier = Modifier
@@ -602,7 +652,7 @@ internal fun YouTubeWatchLayout(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0B0D))
+            .background(Color(0xFF0B0B0D).copy(alpha = bgAlpha))
             .nestedScroll(watchPullNestedScroll)
             .statusBarsPadding(),
     ) {

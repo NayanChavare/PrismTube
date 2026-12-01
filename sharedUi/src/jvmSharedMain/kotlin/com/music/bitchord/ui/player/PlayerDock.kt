@@ -84,6 +84,15 @@ class PlayerDock {
         )
     }
 
+    internal fun miniArtInRoot(): Rect? {
+        val coordinates = miniArt?.takeIf { it.isAttached } ?: return null
+        val size = coordinates.size.toSize()
+        return Rect(
+            coordinates.localToRoot(Offset.Zero),
+            coordinates.localToRoot(Offset(size.width, size.height)),
+        )
+    }
+
     internal fun miniArtCorner(): Dp = miniArtCorner
 
     /** The sheet's offset this frame, or null with no sheet laid out. */
