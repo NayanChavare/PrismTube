@@ -114,6 +114,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -4975,7 +4976,7 @@ private fun BitChordApp(
                         ),
                     ) {
                         CompositionLocalProvider(LocalPlayerDock provides activeDock) {
-                            nowPlaying(playerSong)
+                            effectiveSheetSong?.let { song -> nowPlaying(song) }
                         }
                     }
                     IosMenuPopover(
@@ -6941,7 +6942,9 @@ private fun InActivityWatchPlayerOverlay(
         }
     }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val totalHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val containerWidth = maxWidth
+        val containerHeight = maxHeight
+        val totalHeightPx = with(density) { containerHeight.toPx() }.coerceAtLeast(1f)
         androidx.compose.runtime.SideEffect {
             playerDock.sheetTravel = totalHeightPx
             playerSheetMotion.laidOut = true
@@ -6982,7 +6985,7 @@ private fun InActivityWatchPlayerOverlay(
                 .graphicsLayer { alpha = sheetAlpha },
             contentAlignment = Alignment.TopCenter,
         ) {
-            Box(modifier = Modifier.requiredSize(maxWidth, maxHeight)) {
+            Box(modifier = Modifier.requiredSize(containerWidth, containerHeight)) {
                 CompositionLocalProvider(
                     com.music.bitchord.ui.player.LocalPlayerDock provides playerDock.takeIf { !reducePlayerMotion },
                 ) {

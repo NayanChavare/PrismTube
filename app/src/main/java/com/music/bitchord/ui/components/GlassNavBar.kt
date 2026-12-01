@@ -308,10 +308,10 @@ fun ShortsContractingNavBar(
     val contentColor = glassContentColor()
     val unselectedColor = contentColor.copy(alpha = 0.65f)
     val indicatorColor = glassIndicatorColor()
-    val horizontalGutter = lerp(NAV_BAR_GUTTER, INLINE_GUTTER, t)
+    val horizontalGutter = NAV_BAR_GUTTER
     val bottomPadding = lerp(NAV_BAR_LIFT, INLINE_LIFT, t)
-    val barHeight = lerp(62.dp, 48.dp, t)
-    val circleSize = 48.dp
+    val barHeight = lerp(62.dp, 54.dp, t)
+    val circleSize = 54.dp
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -322,7 +322,7 @@ fun ShortsContractingNavBar(
             .fillMaxWidth(),
     ) {
         val totalWidth = maxWidth
-        val gap = INLINE_SPACING * t
+        val gap = 12.dp * t
         val homePillWidth = lerp(totalWidth, circleSize, t).coerceAtLeast(circleSize)
         val infoWidth = (totalWidth - homePillWidth - gap).coerceAtLeast(0.dp)
         val labelAlpha = (1f - t * 2.4f).coerceIn(0f, 1f)
@@ -372,7 +372,7 @@ fun ShortsContractingNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = tint,
-                                modifier = Modifier.size(lerp(TAB_ICON_SIZE, 22.dp, t)),
+                                modifier = Modifier.size(TAB_ICON_SIZE),
                             )
                             if (labelAlpha > 0.02f) {
                                 Text(
@@ -446,7 +446,7 @@ fun ShortsContractingNavBar(
                         .clip(RoundedCornerShape(50))
                         .liquidGlass(shape = RoundedCornerShape(50))
                         .clickable(onClick = onChannelClick)
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!channelAvatarUrl.isNullOrBlank()) {
@@ -455,20 +455,20 @@ fun ShortsContractingNavBar(
                             contentDescription = channelName,
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(34.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape),
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(34.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
                                 .background(contentColor.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = channelName.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleSmall,
                                 color = contentColor,
                             )
                         }
@@ -477,7 +477,10 @@ fun ShortsContractingNavBar(
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = channelName,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -485,7 +488,7 @@ fun ShortsContractingNavBar(
                         if (descriptionPreview.isNotBlank()) {
                             Text(
                                 text = descriptionPreview,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = contentColor.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
