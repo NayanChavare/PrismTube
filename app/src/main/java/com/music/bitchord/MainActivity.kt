@@ -3058,17 +3058,12 @@ private fun BitChordApp(
             } else {
                 with(LocalDensity.current) { floatingBarsHeight.intValue.toDp() }
             },
-            expandFraction = if (reducePlayerMotion) {
-                1f
-            } else {
-                val pos = playerSheetMotion.position()
-                val travel = playerDock.sheetTravel
-                when {
-                    pos.isNaN() -> if (showNowPlaying) 1f else 0f
-                    travel > 0f -> (1f - pos / travel).coerceIn(0f, 1f)
-                    else -> if (playerSheetMotion.holding) 0f else if (showNowPlaying) 1f else 0f
-                }
-            },
+            expandFraction = computeWatchExpandFraction(
+                reducePlayerMotion = reducePlayerMotion,
+                showNowPlaying = showNowPlaying,
+                playerDock = playerDock,
+                playerSheetMotion = playerSheetMotion,
+            ),
             onDragDown = playerSheetMotion::dragFromOpen,
             onDragEnd = playerSheetMotion::release,
             onVideoFullscreenChanged = { watchFullscreen = it },
@@ -5610,94 +5605,23 @@ private fun BitChordApp(
 
         // ---- Google sign-in (full screen WebView) ----
         webSession?.let { mode ->
-            BackHandler { webSession = null }
-            // Raised by "Use this channel", read by the browser as "take the
-            // session from the page as it now stands". A counter rather than a
-            // flag so a second tap, after a failed first one, is still a new
-            // request rather than a value that was already true.
-            var captureRequest by remember(mode) { mutableIntStateOf(0) }
-            var captureFailed by remember(mode) { mutableStateOf(false) }
-            var pageReady by remember(mode) { mutableStateOf(false) }
-            var confirmingProfile by remember(mode) { mutableStateOf(false) }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { webSession = null }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = when (mode) {
-                                    WebSessionMode.SIGN_IN -> stringResource(R.string.sign_in_youtube_music)
-                                    WebSessionMode.SWITCH_CHANNEL -> stringResource(R.string.choose_profile)
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            if (pageReady) {
-                                Text(
-                                    text = if (captureFailed) {
-                                         stringResource(R.string.profile_unavailable)
-                                     } else {
-                                         stringResource(R.string.switch_profile_hint)
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                )
-                            }
-                        }
-                        if (pageReady) {
-                            TextButton(onClick = {
-                                captureFailed = false
-                                confirmingProfile = true
-                                captureRequest++
-                            }, enabled = !confirmingProfile) {
-                                Text(
-                                    if (confirmingProfile) stringResource(R.string.checking)
-                                    else stringResource(R.string.use_this_profile),
-                                )
-                            }
-                        }
+            WebSessionOverlay(
+                mode = mode,
+                initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
+                    googleAccounts.firstOrNull { it.accountId == activeAccountId }?.cookie
+                } else null,
+                onClose = { webSession = null },
+                onSubmitSession = { session, onComplete ->
+                    viewModel.onWebSession(session, mode, onComplete)
+                },
+                onSignedInAccepted = {
+                    webSession = null
+                    if (mode == WebSessionMode.SIGN_IN) {
+                        navigator.clear()
+                        selectedTab = TAB_YOU
                     }
-                    YtMusicLoginScreen(
-                        mode = mode,
-                        initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
-                            googleAccounts.firstOrNull { it.accountId == activeAccountId }?.cookie
-                        } else null,
-                        captureRequest = captureRequest,
-                        onPageReady = { pageReady = it },
-                        onCaptureUnavailable = {
-                            confirmingProfile = false
-                            captureFailed = true
-                        },
-                        onCaptured = { session ->
-                            viewModel.onWebSession(session, mode) { accepted ->
-                                confirmingProfile = false
-                                if (accepted) {
-                                    webSession = null
-                                    if (mode == WebSessionMode.SIGN_IN) {
-                                        navigator.clear()
-                                        selectedTab = TAB_YOU
-                                    }
-                                } else {
-                                    captureFailed = true
-                                }
-                            }
-                        },
-                    )
-                }
-            }
+                },
+            )
         }
 
         // ---- Update available (once per launch; held until the welcome is done) ----
@@ -6993,6 +6917,109 @@ private fun InActivityWatchPlayerOverlay(
                     content()
                 }
             }
+        }
+    }
+}
+
+/** Extracted out of BitChordApp to keep its bytecode size well below the JVM 64KB cap. */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun computeWatchExpandFraction(
+    reducePlayerMotion: Boolean,
+    showNowPlaying: Boolean,
+    playerDock: com.music.bitchord.ui.player.PlayerDock,
+    playerSheetMotion: com.music.bitchord.ui.player.PlayerSheetMotion,
+): Float {
+    if (reducePlayerMotion) return 1f
+    val pos = playerSheetMotion.position()
+    val travel = playerDock.sheetTravel
+    return when {
+        pos.isNaN() -> if (showNowPlaying) 1f else 0f
+        travel > 0f -> (1f - pos / travel).coerceIn(0f, 1f)
+        else -> if (playerSheetMotion.holding) 0f else if (showNowPlaying) 1f else 0f
+    }
+}
+
+/** Extracted out of BitChordApp to keep its bytecode size well below the JVM 64KB cap. */
+@Composable
+private fun WebSessionOverlay(
+    mode: WebSessionMode,
+    initialCookie: String?,
+    onClose: () -> Unit,
+    onSubmitSession: (com.music.bitchord.auth.CapturedSession, (Boolean) -> Unit) -> Unit,
+    onSignedInAccepted: () -> Unit,
+) {
+    BackHandler(onBack = onClose)
+    var captureRequest by remember(mode) { mutableIntStateOf(0) }
+    var captureFailed by remember(mode) { mutableStateOf(false) }
+    var pageReady by remember(mode) { mutableStateOf(false) }
+    var confirmingProfile by remember(mode) { mutableStateOf(false) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.close),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = when (mode) {
+                            WebSessionMode.SIGN_IN -> stringResource(R.string.sign_in_youtube_music)
+                            WebSessionMode.SWITCH_CHANNEL -> stringResource(R.string.choose_profile)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    if (pageReady) {
+                        Text(
+                            text = if (captureFailed) {
+                                stringResource(R.string.profile_unavailable)
+                            } else {
+                                stringResource(R.string.switch_profile_hint)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                }
+                if (pageReady) {
+                    TextButton(onClick = {
+                        captureFailed = false
+                        confirmingProfile = true
+                        captureRequest++
+                    }, enabled = !confirmingProfile) {
+                        Text(
+                            if (confirmingProfile) stringResource(R.string.checking)
+                            else stringResource(R.string.use_this_profile),
+                        )
+                    }
+                }
+            }
+            YtMusicLoginScreen(
+                mode = mode,
+                initialCookie = initialCookie,
+                captureRequest = captureRequest,
+                onPageReady = { pageReady = it },
+                onCaptureUnavailable = {
+                    confirmingProfile = false
+                    captureFailed = true
+                },
+                onCaptured = { session ->
+                    onSubmitSession(session) { accepted ->
+                        confirmingProfile = false
+                        if (accepted) onSignedInAccepted() else captureFailed = true
+                    }
+                },
+            )
         }
     }
 }
