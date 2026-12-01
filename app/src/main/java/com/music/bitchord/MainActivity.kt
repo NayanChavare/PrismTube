@@ -5761,271 +5761,45 @@ private fun BitChordApp(
             )
         }
 
-        // A clash mid-upload, answered here so the scrim covers the tab bar
-        // and mini player like every other alert. Backing out is a skip —
-        // leaving the batch suspended on a dismissed dialog would hang the
-        // upload with no way to reach the question again.
-        val uploadConflict by com.music.bitchord.data.webdav.WebDavUploads.conflict.collectAsStateWithLifecycle()
-        uploadConflict?.let { req ->
-            var applyToAll by remember(req) { mutableStateOf(false) }
-            val answer: (com.music.bitchord.data.webdav.WebDavUploads.Choice) -> Unit = { choice ->
-                req.answer.complete(
-                    com.music.bitchord.data.webdav.WebDavUploads.Resolution(choice, applyToAll),
-                )
-            }
-            BackHandler { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) }
-            WebDavConflictAlert(
-                hazeState = hazeState,
-                fileName = req.fileName,
-                showApplyToAll = req.remaining > 0,
-                applyToAll = applyToAll,
-                onApplyToAllChange = { applyToAll = it },
-                onOverwrite = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.OVERWRITE) },
-                onKeepBoth = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.KEEP_BOTH) },
-                onSkip = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
-                onDismiss = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
-            )
-        }
-
-        // ---- Discord sign-in (full screen WebView) ----
-        if (showDiscordLogin) {
-            BackHandler { showDiscordLogin = false }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { showDiscordLogin = false }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        Text(
-                            "Sign in to Discord",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    DiscordLoginScreen(
-                        onTokenCaptured = { token ->
-                            AppSettings.setDiscordToken(token)
-                            showDiscordLogin = false
-                        },
-                    )
-                }
-            }
-        }
-
-        // ---- Spotify sign-in (full screen WebView) ----
-        // Out here with Discord's rather than on the Spotify page itself: see
-        // SpotifyLoginScreen for what the blurred content tree does to a WebView.
-        if (showSpotifyLogin) {
-            BackHandler { showSpotifyLogin = false }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { showSpotifyLogin = false }) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                        Text(
-                            stringResource(R.string.spotify_sign_in),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    SpotifyLoginScreen(
-                        modifier = Modifier.navigationBarsPadding(),
-                        onConnected = { token ->
-                            AppSettings.setSpotifySpdcToken(token)
-                            showSpotifyLogin = false
-                        },
-                    )
-                }
-            }
-        }
-
-        if (showSpotifyCanvasAuth) {
-            BackHandler { showSpotifyCanvasAuth = false }
-            SpotifyCanvasAuthScreen(
-                onNavigateUp = { showSpotifyCanvasAuth = false }
-            )
-        }
-
-        discordDialog?.let { which ->
-            DiscordDialogHost(
-                which = which,
-                hazeState = hazeState,
-                onDismiss = { discordDialog = null },
-            )
-        }
-
-        // At the root with the source editor, and for the same two reasons: it
-        // is a haze card that has to sample the backdrop it is *not* inside,
-        // and a full-window scrim that has to be full-window.
-        if (editingPartyServer) {
-            PartyServerEditor(
-                hazeState = hazeState,
-                onDismiss = { editingPartyServer = false },
-            )
-        }
-
-        if (editingSignatureApi) {
-            SignatureApiEditor(
-                hazeState = hazeState,
-                onDismiss = { editingSignatureApi = false },
-            )
-        }
-
-        editingSource?.let { config ->
-            SourceEditorAlert(
-                hazeState = hazeState,
-                config = config,
-                onDismiss = { editingSource = null },
-                onSaved = { editingSource = null },
-                onDelete = {
-                    SourceRegistry.remove(config.id)
-                    editingSource = null
-                },
-                scope = scope,
-            )
-        }
-
-        choosingSourceQuality?.let { config ->
-            ChoiceAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.audio_quality),
-                message = null,
-                options = config.qualityOptions,
-                selected = config.activeQuality,
-                label = { it?.label.orEmpty() },
-                onSelect = { option ->
-                    // Off the stored config, not the one this list opened with:
-                    // a probe may have refreshed it since.
-                    SourceRegistry.config(config.id)?.let {
-                        SourceRegistry.update(it.copy(pickedQuality = option?.value))
-                    }
-                    choosingSourceQuality = null
-                },
-                onDismiss = { choosingSourceQuality = null },
-            )
-        }
-
-        if (confirmJioSaavn) {
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.enable_jiosaavn),
-                description = stringResource(R.string.jiosaavn_mismatch_warning),
-                confirmLabel = stringResource(R.string.enable_anyway),
-                onConfirm = {
-                    SourceRegistry.configs.value
-                        .firstOrNull { it.kind == SourceKind.JIOSAAVN }
-                        ?.let { SourceRegistry.setEnabled(it.id, true) }
-                    confirmJioSaavn = false
-                },
-                onDismiss = { confirmJioSaavn = false },
-            )
-        }
-
-        confirmBitPerfect?.let { mode ->
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.bit_perfect_confirm_title),
-                description = stringResource(R.string.bit_perfect_confirm_message),
-                confirmLabel = stringResource(R.string.enable),
-                onConfirm = {
-                    AppSettings.setBitPerfectMode(mode)
-                    confirmBitPerfect = null
-                },
-                onDismiss = { confirmBitPerfect = null },
-            )
-        }
-
-        // Google Drive backup's questions; see DriveBackupAlertsHost.
-        DriveBackupAlertsHost(
-            alerts = driveAlerts,
+        WebDavAndThirdPartyAuthOverlays(
             hazeState = hazeState,
-            // Back to the backup page, where the bar shows the restore running.
-            onRestoreStarted = { if (navigator.visibleRoute() == AppRoute.DriveDevices) navigator.pop() },
+            showDiscordLogin = showDiscordLogin,
+            onDismissDiscordLogin = { showDiscordLogin = false },
+            showSpotifyLogin = showSpotifyLogin,
+            onDismissSpotifyLogin = { showSpotifyLogin = false },
+            showSpotifyCanvasAuth = showSpotifyCanvasAuth,
+            onDismissSpotifyCanvasAuth = { showSpotifyCanvasAuth = false },
         )
 
-        if (confirmFixedVolume) {
-            ConfirmationAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
-                description = stringResource(R.string.usb_allow_fixed_volume_confirm_message),
-                confirmLabel = stringResource(R.string.enable),
-                onConfirm = {
-                    AppSettings.setUsbAllowFixedVolume(true)
-                    confirmFixedVolume = false
-                },
-                onDismiss = { confirmFixedVolume = false },
-            )
-        }
-
-        // Over the page and its frosted bars, under nothing but the alerts.
-        DacVolumeHud(hazeState)
-
-        blockedAddonSong?.let { song ->
-            AddonBlockedAlert(
-                hazeState = hazeState,
-                song = song,
-                onDismiss = { blockedAddonSong = null },
-            )
-        }
-
-        addonLeftOutOfDownload?.let { (addon, why) ->
-            InfoAlert(
-                hazeState = hazeState,
-                title = stringResource(R.string.download_addon_left_out_title, addon),
-                description = when (why) {
-                    SourceRegistry.DownloadExclusion.DOWNLOADS_NOT_ALLOWED ->
-                        stringResource(R.string.download_addon_not_allowed, addon)
-                    SourceRegistry.DownloadExclusion.NEEDS_LOSSLESS_OUTPUT ->
-                        stringResource(R.string.download_addon_needs_lossless_output, addon)
-                },
-                onDismiss = { addonLeftOutOfDownload = null },
-                // A download can be asked for from the player or from either
-                // menu, and each is a window of its own over this one. Drawn
-                // here, the alert opened behind whichever it was.
-                inOwnWindow = playerRaised || songActions != null || browseActions != null,
-            )
-        }
-
-        if (inPip) {
-            player.song?.let { pipSong ->
-                var pipRendered by remember(pipSong.videoId) { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black),
-                ) {
-                    if (!pipRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
-                    AndroidMusicVideo(
-                        videoId = pipSong.videoId,
-                        fit = true,
-                        onRenderedChanged = { pipRendered = it },
-                        modifier = Modifier.fillMaxSize(),
-                        priority = 10,
-                    )
-                }
-            }
-        }
+        SourceAndPlaybackAlertOverlays(
+            hazeState = hazeState,
+            scope = scope,
+            discordDialog = discordDialog,
+            onDismissDiscordDialog = { discordDialog = null },
+            editingPartyServer = editingPartyServer,
+            onDismissPartyServer = { editingPartyServer = false },
+            editingSignatureApi = editingSignatureApi,
+            onDismissSignatureApi = { editingSignatureApi = false },
+            editingSource = editingSource,
+            onDismissEditingSource = { editingSource = null },
+            choosingSourceQuality = choosingSourceQuality,
+            onDismissChoosingSourceQuality = { choosingSourceQuality = null },
+            confirmJioSaavn = confirmJioSaavn,
+            onDismissJioSaavn = { confirmJioSaavn = false },
+            confirmBitPerfect = confirmBitPerfect,
+            onDismissBitPerfect = { confirmBitPerfect = null },
+            driveAlerts = driveAlerts,
+            onRestoreStarted = { if (navigator.visibleRoute() == AppRoute.DriveDevices) navigator.pop() },
+            confirmFixedVolume = confirmFixedVolume,
+            onDismissFixedVolume = { confirmFixedVolume = false },
+            blockedAddonSong = blockedAddonSong,
+            onDismissBlockedAddon = { blockedAddonSong = null },
+            addonLeftOutOfDownload = addonLeftOutOfDownload,
+            onDismissAddonLeftOutOfDownload = { addonLeftOutOfDownload = null },
+            addonAlertInOwnWindow = playerRaised || songActions != null || browseActions != null,
+            inPip = inPip,
+            pipVideoId = player.song?.videoId,
+        )
 
     }
 }
@@ -7015,6 +6789,291 @@ private fun NowPlayingModalSheet(
             ) { song ->
                 songMenuBody(song)
             }
+        }
+    }
+}
+
+@Composable
+private fun WebDavAndThirdPartyAuthOverlays(
+    hazeState: HazeState,
+    showDiscordLogin: Boolean,
+    onDismissDiscordLogin: () -> Unit,
+    showSpotifyLogin: Boolean,
+    onDismissSpotifyLogin: () -> Unit,
+    showSpotifyCanvasAuth: Boolean,
+    onDismissSpotifyCanvasAuth: () -> Unit,
+) {
+    val uploadConflict by com.music.bitchord.data.webdav.WebDavUploads.conflict.collectAsStateWithLifecycle()
+    uploadConflict?.let { req ->
+        var applyToAll by remember(req) { mutableStateOf(false) }
+        val answer: (com.music.bitchord.data.webdav.WebDavUploads.Choice) -> Unit = { choice ->
+            req.answer.complete(
+                com.music.bitchord.data.webdav.WebDavUploads.Resolution(choice, applyToAll),
+            )
+        }
+        BackHandler { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) }
+        WebDavConflictAlert(
+            hazeState = hazeState,
+            fileName = req.fileName,
+            showApplyToAll = req.remaining > 0,
+            applyToAll = applyToAll,
+            onApplyToAllChange = { applyToAll = it },
+            onOverwrite = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.OVERWRITE) },
+            onKeepBoth = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.KEEP_BOTH) },
+            onSkip = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
+            onDismiss = { answer(com.music.bitchord.data.webdav.WebDavUploads.Choice.SKIP) },
+        )
+    }
+
+    if (showDiscordLogin) {
+        BackHandler { onDismissDiscordLogin() }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismissDiscordLogin) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Text(
+                        "Sign in to Discord",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                DiscordLoginScreen(
+                    onTokenCaptured = { token ->
+                        AppSettings.setDiscordToken(token)
+                        onDismissDiscordLogin()
+                    },
+                )
+            }
+        }
+    }
+
+    if (showSpotifyLogin) {
+        BackHandler { onDismissSpotifyLogin() }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDismissSpotifyLogin) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.spotify_sign_in),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                SpotifyLoginScreen(
+                    modifier = Modifier.navigationBarsPadding(),
+                    onConnected = { token ->
+                        AppSettings.setSpotifySpdcToken(token)
+                        onDismissSpotifyLogin()
+                    },
+                )
+            }
+        }
+    }
+
+    if (showSpotifyCanvasAuth) {
+        BackHandler { onDismissSpotifyCanvasAuth() }
+        SpotifyCanvasAuthScreen(onNavigateUp = onDismissSpotifyCanvasAuth)
+    }
+}
+
+@Composable
+private fun SourceAndPlaybackAlertOverlays(
+    hazeState: HazeState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    discordDialog: DiscordDialog?,
+    onDismissDiscordDialog: () -> Unit,
+    editingPartyServer: Boolean,
+    onDismissPartyServer: () -> Unit,
+    editingSignatureApi: Boolean,
+    onDismissSignatureApi: () -> Unit,
+    editingSource: SourceConfig?,
+    onDismissEditingSource: () -> Unit,
+    choosingSourceQuality: SourceConfig?,
+    onDismissChoosingSourceQuality: () -> Unit,
+    confirmJioSaavn: Boolean,
+    onDismissJioSaavn: () -> Unit,
+    confirmBitPerfect: BitPerfectMode?,
+    onDismissBitPerfect: () -> Unit,
+    driveAlerts: DriveBackupAlerts,
+    onRestoreStarted: () -> Unit,
+    confirmFixedVolume: Boolean,
+    onDismissFixedVolume: () -> Unit,
+    blockedAddonSong: com.music.bitchord.data.model.Song?,
+    onDismissBlockedAddon: () -> Unit,
+    addonLeftOutOfDownload: Pair<String, SourceRegistry.DownloadExclusion>?,
+    onDismissAddonLeftOutOfDownload: () -> Unit,
+    addonAlertInOwnWindow: Boolean,
+    inPip: Boolean,
+    pipVideoId: String?,
+) {
+    discordDialog?.let { which ->
+        DiscordDialogHost(
+            which = which,
+            hazeState = hazeState,
+            onDismiss = onDismissDiscordDialog,
+        )
+    }
+
+    if (editingPartyServer) {
+        PartyServerEditor(
+            hazeState = hazeState,
+            onDismiss = onDismissPartyServer,
+        )
+    }
+
+    if (editingSignatureApi) {
+        SignatureApiEditor(
+            hazeState = hazeState,
+            onDismiss = onDismissSignatureApi,
+        )
+    }
+
+    editingSource?.let { config ->
+        SourceEditorAlert(
+            hazeState = hazeState,
+            config = config,
+            onDismiss = onDismissEditingSource,
+            onSaved = onDismissEditingSource,
+            onDelete = {
+                SourceRegistry.remove(config.id)
+                onDismissEditingSource()
+            },
+            scope = scope,
+        )
+    }
+
+    choosingSourceQuality?.let { config ->
+        ChoiceAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.audio_quality),
+            message = null,
+            options = config.qualityOptions,
+            selected = config.activeQuality,
+            label = { it?.label.orEmpty() },
+            onSelect = { option ->
+                SourceRegistry.config(config.id)?.let {
+                    SourceRegistry.update(it.copy(pickedQuality = option?.value))
+                }
+                onDismissChoosingSourceQuality()
+            },
+            onDismiss = onDismissChoosingSourceQuality,
+        )
+    }
+
+    if (confirmJioSaavn) {
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.enable_jiosaavn),
+            description = stringResource(R.string.jiosaavn_mismatch_warning),
+            confirmLabel = stringResource(R.string.enable_anyway),
+            onConfirm = {
+                SourceRegistry.configs.value
+                    .firstOrNull { it.kind == SourceKind.JIOSAAVN }
+                    ?.let { SourceRegistry.setEnabled(it.id, true) }
+                onDismissJioSaavn()
+            },
+            onDismiss = onDismissJioSaavn,
+        )
+    }
+
+    confirmBitPerfect?.let { mode ->
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.bit_perfect_confirm_title),
+            description = stringResource(R.string.bit_perfect_confirm_message),
+            confirmLabel = stringResource(R.string.enable),
+            onConfirm = {
+                AppSettings.setBitPerfectMode(mode)
+                onDismissBitPerfect()
+            },
+            onDismiss = onDismissBitPerfect,
+        )
+    }
+
+    DriveBackupAlertsHost(
+        alerts = driveAlerts,
+        hazeState = hazeState,
+        onRestoreStarted = onRestoreStarted,
+    )
+
+    if (confirmFixedVolume) {
+        ConfirmationAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.usb_allow_fixed_volume_confirm_title),
+            description = stringResource(R.string.usb_allow_fixed_volume_confirm_message),
+            confirmLabel = stringResource(R.string.enable),
+            onConfirm = {
+                AppSettings.setUsbAllowFixedVolume(true)
+                onDismissFixedVolume()
+            },
+            onDismiss = onDismissFixedVolume,
+        )
+    }
+
+    DacVolumeHud(hazeState)
+
+    blockedAddonSong?.let { song ->
+        AddonBlockedAlert(
+            hazeState = hazeState,
+            song = song,
+            onDismiss = onDismissBlockedAddon,
+        )
+    }
+
+    addonLeftOutOfDownload?.let { (addon, why) ->
+        InfoAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.download_addon_left_out_title, addon),
+            description = when (why) {
+                SourceRegistry.DownloadExclusion.DOWNLOADS_NOT_ALLOWED ->
+                    stringResource(R.string.download_addon_not_allowed, addon)
+                SourceRegistry.DownloadExclusion.NEEDS_LOSSLESS_OUTPUT ->
+                    stringResource(R.string.download_addon_needs_lossless_output, addon)
+            },
+            onDismiss = onDismissAddonLeftOutOfDownload,
+            inOwnWindow = addonAlertInOwnWindow,
+        )
+    }
+
+    if (inPip && pipVideoId != null) {
+        var pipRendered by remember(pipVideoId) { mutableStateOf(false) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            if (!pipRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+            AndroidMusicVideo(
+                videoId = pipVideoId,
+                fit = true,
+                onRenderedChanged = { pipRendered = it },
+                modifier = Modifier.fillMaxSize(),
+                priority = 10,
+            )
         }
     }
 }
