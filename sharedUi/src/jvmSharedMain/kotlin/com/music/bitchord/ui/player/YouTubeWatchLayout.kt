@@ -113,6 +113,7 @@ internal fun YouTubeWatchLayout(
     onOpenQuality: () -> Unit,
     onEnterPip: () -> Unit,
     onOpenMenu: () -> Unit,
+    onSave: () -> Unit = onOpenMenu,
     onMinimize: () -> Unit,
     onShare: () -> Unit,
     onOpenChannel: (String?, String) -> Unit,
@@ -514,7 +515,7 @@ internal fun YouTubeWatchLayout(
                         icon = Icons.Rounded.BookmarkAdd,
                         label = "Save",
                         highlighted = false,
-                        onClick = onOpenMenu,
+                        onClick = onSave,
                     )
                 }
                 item {

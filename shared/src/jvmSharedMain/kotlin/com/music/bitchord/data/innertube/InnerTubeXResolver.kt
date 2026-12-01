@@ -255,20 +255,36 @@ object InnerTubeXResolver {
                 }
             }
         }
-        val stream = extractor.extract(
-            videoId = videoId,
-            hints = ContentHints(isUploaded = true.takeIf { uploaded })
-                .withPremium(premiumOpus)
-                .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-            excludedClients = excludedFor(videoId) + skipClients,
-            audioQuality = when {
-                requireM4a -> AudioQuality.MP4
-                maxKbps <= LOW_KBPS -> AudioQuality.LOW
-                premiumOpus -> AudioQuality.HIGH
-                else -> AudioQuality.AUTO
-            },
-            clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+        val stream: com.metrolist.innertubex.extraction.ResolvedStream? = try {
+            extractor.extract(
+                videoId = videoId,
+                hints = ContentHints(isUploaded = true.takeIf { uploaded })
+                    .withPremium(premiumOpus)
+                    .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+                excludedClients = excludedFor(videoId) + skipClients,
+                audioQuality = when {
+                    requireM4a -> AudioQuality.MP4
+                    maxKbps <= LOW_KBPS -> AudioQuality.LOW
+                    premiumOpus -> AudioQuality.HIGH
+                    else -> AudioQuality.AUTO
+                },
+                clientPlaybackNonce = generateClientPlaybackNonce(),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "ITX extract audio exception for $videoId, trying Morphe clients: ${e.message}", about = videoId)
+            null
+        }
+        if (stream == null) {
+            return morpheFallbackAudio(
+                videoId = videoId,
+                maxKbps = maxKbps,
+                requireM4a = requireM4a,
+                skipProfiles = excludedFor(videoId) + skipClients,
+            )
+        }
+        _lastBotBlocked.value = false
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
         val mime = stream.mimeType.orEmpty()
         val extracted = Extracted(
@@ -331,17 +347,35 @@ object InnerTubeXResolver {
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
-        val stream = extractor.extract(
-            videoId = videoId,
-            hints = ContentHints(
-                isAgeRestricted = true.takeIf { ageRestricted },
-                wantVideo = true,
-                maxVideoHeight = maxHeight,
-            ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-            excludedClients = excludedFor(videoId) + skipClients,
-            audioQuality = AudioQuality.AUTO,
-            clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+        var extractError: Exception? = null
+        val stream = try {
+            extractor.extract(
+                videoId = videoId,
+                hints = ContentHints(
+                    isAgeRestricted = true.takeIf { ageRestricted },
+                    wantVideo = true,
+                    maxVideoHeight = maxHeight,
+                ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+                excludedClients = excludedFor(videoId) + skipClients,
+                audioQuality = AudioQuality.AUTO,
+                clientPlaybackNonce = generateClientPlaybackNonce(),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            extractError = e
+            null
+        }
+        if (stream == null) {
+            morpheFallbackVideo(
+                videoId = videoId,
+                maxHeight = maxHeight,
+                skipProfiles = excludedFor(videoId) + skipClients,
+            )?.let { return it }
+            if (extractError != null) throw extractError
+            return null
+        }
+        _lastBotBlocked.value = false
         // A live broadcast's video-only URL is a window that ends in seconds,
         // like its audio one; no picture beats a frozen one.
         val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
@@ -397,6 +431,102 @@ object InnerTubeXResolver {
         scope.launch { runCatching { cipherService.refreshAfterStreamRejection() } }
     }
 
+    private val _lastBotBlocked = MutableStateFlow(false)
+    val lastBotBlocked: StateFlow<Boolean> = _lastBotBlocked.asStateFlow()
+
+    private suspend fun morpheFallbackAudio(
+        videoId: String,
+        maxKbps: Int,
+        requireM4a: Boolean,
+        skipProfiles: Set<String>,
+    ): Extracted? {
+        val result = Innertube.fetchMorphePlayerFormats(videoId, skipProfiles)
+        if (result.formats.isEmpty()) {
+            if (result.botCheckBlocked) _lastBotBlocked.value = true
+            return null
+        }
+        _lastBotBlocked.value = false
+        val audioFormats = result.formats
+            .filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) }
+            .filter { if (requireM4a) it.mimeType.contains("mp4", ignoreCase = true) else true }
+        val maxBps = if (maxKbps == Int.MAX_VALUE) Int.MAX_VALUE else maxKbps * 1000
+        val picked = audioFormats
+            .filter { it.bitrate <= maxBps }
+            .maxByOrNull { it.bitrate }
+            ?: audioFormats.minByOrNull { it.bitrate }
+            ?: return null
+        val extracted = Extracted(
+            videoId = videoId,
+            url = picked.url,
+            kbps = picked.bitrate / 1000,
+            mimeType = picked.mimeType,
+            loudnessDb = picked.loudnessDb,
+            clientName = result.clientName,
+            profileId = result.profileId,
+            headers = mapOf("User-Agent" to result.userAgent),
+        )
+        if (minted.size >= MAX_REMEMBERED) minted.clear()
+        minted[extracted.url] = extracted
+        TrackLog.d(TAG, "resolved $videoId audio via ${result.profileId} @ ${extracted.kbps}kbps", about = videoId)
+        return extracted
+    }
+
+    private suspend fun morpheFallbackVideo(
+        videoId: String,
+        maxHeight: Int,
+        skipProfiles: Set<String>,
+    ): VideoStream? {
+        val result = Innertube.fetchMorphePlayerFormats(videoId, skipProfiles)
+        if (result.formats.isEmpty()) {
+            if (result.botCheckBlocked) _lastBotBlocked.value = true
+            return null
+        }
+        _lastBotBlocked.value = false
+        val videoFormats = result.formats
+            .filter { it.isVideo && it.height > 0 && !StreamResolver.isLiveUrl(it.url) }
+        if (videoFormats.isEmpty()) return null
+        val pickedVideo = videoFormats
+            .filter { it.height <= maxHeight }
+            .maxWithOrNull(compareBy<Innertube.MorpheFormat> { it.height }.thenBy { it.bitrate })
+            ?: videoFormats.minByOrNull { it.height }
+            ?: return null
+        val pickedAudio = result.formats
+            .filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) }
+            .maxByOrNull { it.bitrate }
+        val headers = mapOf("User-Agent" to result.userAgent)
+        if (pickedAudio != null) {
+            val extractedAudio = Extracted(
+                videoId = videoId,
+                url = pickedAudio.url,
+                kbps = pickedAudio.bitrate / 1000,
+                mimeType = pickedAudio.mimeType,
+                loudnessDb = pickedAudio.loudnessDb,
+                clientName = result.clientName,
+                profileId = result.profileId,
+                headers = headers,
+            )
+            pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+            if (minted.size >= MAX_REMEMBERED) minted.clear()
+            minted[pickedAudio.url] = extractedAudio
+        }
+        TrackLog.d(
+            TAG,
+            "video: ${pickedVideo.width}x${pickedVideo.height} ${pickedVideo.mimeType} via ${result.profileId}",
+            about = videoId,
+        )
+        return VideoStream(
+            videoId = videoId,
+            url = pickedVideo.url,
+            width = pickedVideo.width,
+            height = pickedVideo.height,
+            mimeType = pickedVideo.mimeType,
+            headers = headers,
+            heights = videoFormats.map { it.height }.filter { it > 0 }.distinct().sortedDescending(),
+            profileId = result.profileId,
+            audioUrl = pickedAudio?.url,
+        )
+    }
+
     private val _sessionGeneration = MutableStateFlow(0)
 
     /**
@@ -430,6 +560,7 @@ object InnerTubeXResolver {
     fun onSessionChanged() {
         excluded.clear()
         minted.clear()
+        _lastBotBlocked.value = false
         // A new cookie or visitor means a new player config and PoToken binding.
         if (prefs != null) warm(0)
         _sessionGeneration.update { it + 1 }

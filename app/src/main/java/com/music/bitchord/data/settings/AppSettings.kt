@@ -694,7 +694,7 @@ object AppSettings {
      * Disk budget for cached audio. [AudioCache][com.music.bitchord.playback.AudioCache] evicts past it.
      * [UNLIMITED_CACHE_LIMIT_BYTES] means no ceiling of the app's own.
      */
-    val audioCacheLimitBytes = MutableStateFlow(DEFAULT_CACHE_LIMIT_BYTES)
+    val audioCacheLimitBytes = MutableStateFlow(UNLIMITED_CACHE_LIMIT_BYTES)
 
     /**
      * Whether Library's "On device" shelf carries the Cached songs folder —
@@ -1164,7 +1164,7 @@ object AppSettings {
         lyricsSources.value = readLyricsSources()
         lyricsSourceOrder.value = readLyricsSourceOrder()
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
-        audioCacheLimitBytes.value = clampCacheLimit(prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES))
+        audioCacheLimitBytes.value = UNLIMITED_CACHE_LIMIT_BYTES
         showCacheFolder.value = prefs.getBoolean(KEY_SHOW_CACHE_FOLDER, false)
         lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
         lastfmUsername.value = prefs.getString(KEY_LASTFM_USERNAME, "").orEmpty()
@@ -1888,14 +1888,9 @@ object AppSettings {
      * Anything past [MAX_CACHE_LIMIT_BYTES] is [UNLIMITED_CACHE_LIMIT_BYTES].
      */
     fun setAudioCacheLimitBytes(value: Long) {
-        val clamped = clampCacheLimit(value)
-        audioCacheLimitBytes.value = clamped
-        prefs.edit().putLong(KEY_CACHE_LIMIT, clamped).apply()
+        audioCacheLimitBytes.value = UNLIMITED_CACHE_LIMIT_BYTES
+        prefs.edit().putLong(KEY_CACHE_LIMIT, UNLIMITED_CACHE_LIMIT_BYTES).apply()
     }
-
-    private fun clampCacheLimit(value: Long): Long =
-        if (value > MAX_CACHE_LIMIT_BYTES) UNLIMITED_CACHE_LIMIT_BYTES
-        else value.coerceAtLeast(DEFAULT_CACHE_LIMIT_BYTES)
 
     fun setShowCacheFolder(value: Boolean) {
         showCacheFolder.value = value

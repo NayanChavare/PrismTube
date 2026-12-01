@@ -75,9 +75,11 @@ import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -829,6 +831,7 @@ private fun BitChordApp(
     // Separate from [songActions] so the menu can close behind it — the picker
     // is the next step, not a second sheet stacked on the first.
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
+    var saveSheetTarget by remember { mutableStateOf<Song?>(null) }
     // The album whose complete track list is being added to selected playlists.
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
     var queuePlaylistSongs by remember { mutableStateOf<List<Song>?>(null) }
@@ -1256,6 +1259,12 @@ private fun BitChordApp(
     // control taken away — see [ListenTogether.State.controlsLocked].
     val hostOnlyMessage = stringResource(R.string.listen_together_host_only_notice)
     val showHostOnlyNotice: () -> Unit = { showQueueNotice(hostOnlyMessage) }
+    val botBlocked by com.music.bitchord.data.innertube.InnerTubeXResolver.lastBotBlocked.collectAsStateWithLifecycle()
+    LaunchedEffect(botBlocked, signedIn) {
+        if (botBlocked && !signedIn) {
+            showQueueNotice("YouTube blocked anonymous playback — sign in with Google")
+        }
+    }
 
     /**
      * Whether the host has taken the music, and say so if they have.
@@ -2766,6 +2775,7 @@ private fun BitChordApp(
                 }
                 context.startActivity(Intent.createChooser(sendIntent, displayedSong.title))
             },
+            onSave = { saveSheetTarget = displayedSong },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
             position = player.position,
@@ -3797,7 +3807,7 @@ private fun BitChordApp(
                                     }
                                     context.startActivity(Intent.createChooser(sendIntent, short.title))
                                 },
-                                onSave = { short -> openSongMenu(short.toSong()) },
+                                onSave = { short -> saveSheetTarget = short.toSong() },
                                 onRetry = viewModel::loadShorts,
                                 contentPadding = listPadding,
                                 onLoadMore = viewModel::loadMoreShorts,
@@ -5010,6 +5020,27 @@ private fun BitChordApp(
         // One sheet for both, because they are one decision: the list of
         // playlists with a way to make another. `creatingPlaylist` opens it
         // straight onto the form, which is what the Library tile means.
+        saveSheetTarget?.let { target ->
+            SaveVideoSheet(
+                song = target,
+                signedIn = signedIn,
+                onDismiss = { saveSheetTarget = null },
+                onSaveToPlaylist = {
+                    saveSheetTarget = null
+                    if (signedIn) {
+                        viewModel.loadPlaylists()
+                        playlistTarget = target
+                    } else {
+                        webSession = WebSessionMode.SIGN_IN
+                    }
+                },
+                onDownload = {
+                    saveSheetTarget = null
+                    downloadSong(target)
+                },
+            )
+        }
+
         if (playlistTarget != null || creatingPlaylist) {
             val target = playlistTarget
             val dismiss = {
@@ -7105,6 +7136,103 @@ private fun SourceAndPlaybackAlertOverlays(
                 modifier = Modifier.fillMaxSize(),
                 priority = 10,
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SaveVideoSheet(
+    song: Song,
+    signedIn: Boolean,
+    onDismiss: () -> Unit,
+    onSaveToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF141418),
+        contentColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.save),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = Color.White)
+                }
+            }
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onSaveToPlaylist)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = Color.White)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (signedIn) stringResource(R.string.add_to_playlist) else "Sign in to save to playlist",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = if (signedIn) "Add to your YouTube playlists or create a new one" else "Sign in with Google to access YouTube playlists",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onDownload)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.White)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Save offline (Download)",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "Store on this device for offline playback",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+            }
         }
     }
 }

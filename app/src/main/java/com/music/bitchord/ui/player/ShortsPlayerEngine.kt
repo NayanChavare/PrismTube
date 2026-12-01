@@ -97,6 +97,12 @@ object ShortsPlayerEngine {
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
+    private val _errorVideoId = MutableStateFlow<String?>(null)
+    val errorVideoId: StateFlow<String?> = _errorVideoId.asStateFlow()
+
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
     private var positionJob: Job? = null
 
     private fun startPositionTicker() {
@@ -132,7 +138,11 @@ object ShortsPlayerEngine {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            loadedId?.let { streamCache.remove(it) }
+            loadedId?.let { id ->
+                streamCache.remove(id)
+                _errorVideoId.value = id
+                _errorMessage.value = "Couldn't play Short (${error.errorCodeName}). Tap Retry."
+            }
             _isPlaying.value = false
         }
     }
@@ -182,9 +192,15 @@ object ShortsPlayerEngine {
             scope.async(Dispatchers.IO) {
                 try {
                     val cap = currentCap()
-                    val stream = runCatching { InnerTubeXResolver.extractVideo(videoId, cap) }.getOrNull()
-                        ?: runCatching { InnerTubeXResolver.extractVideo(videoId, cap, ageRestricted = true) }.getOrNull()
-                        ?: return@async null
+                    val stream = try {
+                        InnerTubeXResolver.extractVideo(videoId, cap)
+                    } catch (e: StreamResolveException) {
+                        if (e.reason == StreamResolveException.Reason.AGE_RESTRICTED) {
+                            runCatching { InnerTubeXResolver.extractVideo(videoId, cap, ageRestricted = true) }.getOrNull()
+                        } else {
+                            null
+                        }
+                    } ?: return@async null
                     val audioUrl = stream.audioUrl
                         ?: runCatching { InnerTubeXResolver.extract(videoId, maxKbps = 160)?.url }.getOrNull()
                     CachedShortStream(
@@ -207,20 +223,28 @@ object ShortsPlayerEngine {
     }
 
     fun preload(videoIds: List<String>) {
-        videoIds.distinct().take(3).forEach { id ->
+        videoIds.distinct().take(1).forEach { id ->
             if (cachedFor(id) == null && !preloadJobs.containsKey(id)) {
                 scope.launch(Dispatchers.IO) { resolveShort(id) }
             }
         }
     }
 
+    fun retry(context: Context, videoId: String) {
+        streamCache.remove(videoId)
+        if (loadedId == videoId) loadedId = null
+        play(context, videoId)
+    }
+
     fun play(context: Context, videoId: String) {
-        if (loadedId == videoId && player != null) {
+        if (loadedId == videoId && player != null && _errorVideoId.value != videoId) {
             player?.playWhenReady = true
             return
         }
         loadJob?.cancel()
         loadedId = videoId
+        _errorVideoId.value = null
+        _errorMessage.value = null
         _renderedVideoId.value = null
         _videoAspect.value = cachedFor(videoId)?.video?.aspect?.takeIf { it > 0f } ?: DEFAULT_SHORTS_ASPECT
         val exo = ensurePlayer(context)
@@ -230,7 +254,16 @@ object ShortsPlayerEngine {
 
         loadJob = scope.launch {
             val resolved = resolveShort(videoId)
-            if (loadedId != videoId || resolved == null) return@launch
+            if (loadedId != videoId) return@launch
+            if (resolved == null) {
+                _errorVideoId.value = videoId
+                _errorMessage.value = if (InnerTubeXResolver.lastBotBlocked.value) {
+                    "YouTube blocked anonymous playback on this network. Sign in with Google or retry."
+                } else {
+                    "Couldn't load this Short right now."
+                }
+                return@launch
+            }
             val stream = resolved.video
             if (stream.aspect > 0f) {
                 _videoAspect.value = stream.aspect.coerceIn(0.25f, 3f)
@@ -297,6 +330,8 @@ object ShortsPlayerEngine {
         preloadJobs.values.forEach { it.cancel() }
         preloadJobs.clear()
         loadedId = null
+        _errorVideoId.value = null
+        _errorMessage.value = null
         _renderedVideoId.value = null
         _isPlaying.value = false
         _videoAspect.value = DEFAULT_SHORTS_ASPECT

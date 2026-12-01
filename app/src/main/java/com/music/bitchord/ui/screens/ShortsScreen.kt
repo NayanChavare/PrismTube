@@ -66,7 +66,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -102,6 +104,9 @@ fun ShortsScreen(
     val isPlaying by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
     val renderedVideoId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
     val positionMs by ShortsPlayerEngine.positionMs.collectAsStateWithLifecycle()
+    val errorVideoId by ShortsPlayerEngine.errorVideoId.collectAsStateWithLifecycle()
+    val errorMessage by ShortsPlayerEngine.errorMessage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var commentsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var captionsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var preferredCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
@@ -216,6 +221,8 @@ fun ShortsScreen(
                     isActive = isActive,
                     isPlaying = isPlaying,
                     videoRendered = renderedVideoId == short.videoId,
+                    playbackError = if (isActive && errorVideoId == short.videoId) errorMessage else null,
+                    onRetryPlayback = { ShortsPlayerEngine.retry(context, short.videoId) },
                     bottomInset = contentPadding.calculateBottomPadding(),
                     activeCaptionText = activeCaptionText,
                     captionsActive = selectedCaption != null,
@@ -432,6 +439,8 @@ private fun ShortVideoPage(
     isActive: Boolean,
     isPlaying: Boolean,
     videoRendered: Boolean,
+    playbackError: String?,
+    onRetryPlayback: () -> Unit,
     bottomInset: androidx.compose.ui.unit.Dp,
     activeCaptionText: String?,
     captionsActive: Boolean,
@@ -486,19 +495,49 @@ private fun ShortVideoPage(
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (!videoRendered) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(24.dp),
-                        )
+                    if (playbackError != null) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 24.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = playbackError,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "Retry",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.Black,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White)
+                                    .clickable(onClick = onRetryPlayback)
+                                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
             }

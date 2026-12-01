@@ -491,6 +491,7 @@ object MusicVideoEngine {
                 null
             }
             if (plain != null) return plain
+            if (InnerTubeXResolver.lastBotBlocked.value) return null
             TrackLog.d(TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
         }
         return withContext(Dispatchers.IO) {

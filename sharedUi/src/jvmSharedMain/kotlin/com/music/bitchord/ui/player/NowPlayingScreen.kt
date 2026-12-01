@@ -930,6 +930,7 @@ fun NowPlayingScreen(
     onQueueRemoveEntries: suspend (List<QueueEntryIdentity>) -> Unit = {},
     onQueueAddAllToPlaylist: (List<Song>) -> Unit = {},
     onOpenMenu: () -> Unit,
+    onSave: () -> Unit = onOpenMenu,
     onOpenAlbum: (String) -> Unit,
     /**
      * Opens an artist's page. [browseId] is null for anyone but the lead credit:
@@ -2422,6 +2423,7 @@ fun NowPlayingScreen(
                 onOpenQuality = { showVideoQuality = true },
                 onEnterPip = PlayerPlatform.host::requestPip,
                 onOpenMenu = onOpenMenu,
+                onSave = onSave,
                 onMinimize = onMinimize,
                 onShare = onShare,
                 onOpenChannel = onOpenArtist,

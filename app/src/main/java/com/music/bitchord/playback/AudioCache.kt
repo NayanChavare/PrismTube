@@ -83,7 +83,7 @@ object AudioCache {
      * unlimited — from Settings. Least-recently-used entries are dropped past it, so it's a
      * ceiling rather than something the listener has to manage day to day.
      */
-    private val evictor = DynamicLruCacheEvictor(AppSettings.DEFAULT_CACHE_LIMIT_BYTES)
+    private val evictor = DynamicLruCacheEvictor(AppSettings.UNLIMITED_CACHE_LIMIT_BYTES)
 
     /**
      * How much of the next track to fetch. About 50 seconds at 160kbps — long

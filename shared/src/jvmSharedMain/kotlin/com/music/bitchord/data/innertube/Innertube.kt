@@ -787,6 +787,207 @@ object Innertube {
         return emptyList()
     }
 
+    internal data class MorpheFormat(
+        val itag: Int,
+        val url: String,
+        val mimeType: String,
+        val bitrate: Int,
+        val width: Int,
+        val height: Int,
+        val loudnessDb: Double?,
+    ) {
+        val isAudio: Boolean get() = mimeType.startsWith("audio/", ignoreCase = true)
+        val isVideo: Boolean get() = mimeType.startsWith("video/", ignoreCase = true)
+    }
+
+    internal data class MorphePlayerResult(
+        val clientName: String,
+        val profileId: String,
+        val userAgent: String,
+        val formats: List<MorpheFormat>,
+        val botCheckBlocked: Boolean,
+    )
+
+    /**
+     * Fetches direct non-SABR player formats using client profiles verified by Morphe
+     * (`ANDROID_VR_DASH`, `ANDROID_XR_DASH`, `VISIONOS_1_02`, `VISIONOS_1_03`), rotating
+     * anonymous visitorData cleanly if YouTube places an anonymous visitor id in A/B attestation.
+     */
+    internal suspend fun fetchMorphePlayerFormats(
+        videoId: String,
+        skipProfiles: Set<String> = emptySet(),
+    ): MorphePlayerResult {
+        data class MorpheClient(
+            val profileId: String,
+            val clientName: String,
+            val clientId: String,
+            val version: String,
+            val deviceMake: String,
+            val deviceModel: String,
+            val osName: String,
+            val osVersion: String,
+            val androidSdk: Int?,
+            val userAgent: String,
+            val supportsLogin: Boolean,
+        )
+        val clients = listOf(
+            MorpheClient(
+                profileId = "MORPHE:ANDROID_VR_DASH",
+                clientName = "ANDROID_VR",
+                clientId = "28",
+                version = "1.64.34",
+                deviceMake = "Pico",
+                deviceModel = "A8110",
+                osName = "Android",
+                osVersion = "10",
+                androidSdk = 29,
+                userAgent = "com.google.android.apps.youtube.vr.pico/1.64.34 (Linux; U; Android 10; en_US; A8110 Build/5.13.7) gzip",
+                supportsLogin = true,
+            ),
+            MorpheClient(
+                profileId = "MORPHE:ANDROID_XR_DASH",
+                clientName = "ANDROID_VR",
+                clientId = "28",
+                version = "1.69.27",
+                deviceMake = "Samsung",
+                deviceModel = "SM-I610",
+                osName = "Android",
+                osVersion = "14",
+                androidSdk = 34,
+                userAgent = "com.google.android.apps.youtube.xr/1.69.27 (Linux; U; Android 14; en_US; SM-I610 Build/UML1.250710.002.A1) gzip",
+                supportsLogin = true,
+            ),
+            MorpheClient(
+                profileId = "MORPHE:VISIONOS_1_02",
+                clientName = "VISIONOS",
+                clientId = "101",
+                version = "1.02",
+                deviceMake = "Apple",
+                deviceModel = "RealityDevice14,1",
+                osName = "visionOS",
+                osVersion = "26.6.1",
+                androidSdk = null,
+                userAgent = "com.google.visionosyoutube/1.02 (RealityDevice14,1; U; CPU visionOS 26_6_1 like Mac OS X; en_US) gzip",
+                supportsLogin = false,
+            ),
+            MorpheClient(
+                profileId = "MORPHE:VISIONOS_1_03",
+                clientName = "VISIONOS",
+                clientId = "101",
+                version = "1.03",
+                deviceMake = "Apple",
+                deviceModel = "RealityDevice17,1",
+                osName = "visionOS",
+                osVersion = "26.6.1",
+                androidSdk = null,
+                userAgent = "com.google.visionosyoutube/1.03 (RealityDevice17,1; U; CPU visionOS 26_6_1 like Mac OS X; en_US) gzip",
+                supportsLogin = false,
+            ),
+        )
+        var sawBotBlock = false
+        for (c in clients) {
+            if (c.profileId in skipProfiles) continue
+            val maxVisitorTries = if (c.supportsLogin) 1 else 2
+            var activeVisitor = ensureVisitorData(refresh = false)
+            repeat(maxVisitorTries) { attempt ->
+                if (attempt > 0) {
+                    activeVisitor = ensureVisitorData(refresh = true)
+                }
+                val activeCookie = cookie?.takeIf { c.supportsLogin }
+                val auth = activeCookie?.let(::sapisidFrom)?.let { sapisidHash(it, YOUTUBE_ORIGIN) }
+                val response = runCatching {
+                    client.post("https://youtubei.googleapis.com/youtubei/v1/player") {
+                        contentType(ContentType.Application.Json)
+                        parameter("prettyPrint", "false")
+                        header("User-Agent", c.userAgent)
+                        header("X-YouTube-Client-Name", c.clientId)
+                        header("X-YouTube-Client-Version", c.version)
+                        header("Origin", YOUTUBE_ORIGIN)
+                        header("Referer", "$YOUTUBE_ORIGIN/")
+                        activeVisitor?.let { header("X-Goog-Visitor-Id", it) }
+                        if (activeCookie != null && auth != null) {
+                            header("Cookie", activeCookie)
+                            header("Authorization", auth)
+                            header("X-Origin", YOUTUBE_ORIGIN)
+                        }
+                        setBody(
+                            buildJsonObject {
+                                putJsonObject("context") {
+                                    putJsonObject("client") {
+                                        put("clientName", c.clientName)
+                                        put("clientVersion", c.version)
+                                        put("deviceMake", c.deviceMake)
+                                        put("deviceModel", c.deviceModel)
+                                        put("osName", c.osName)
+                                        put("osVersion", c.osVersion)
+                                        c.androidSdk?.let { put("androidSdkVersion", it) }
+                                        activeVisitor?.let { put("visitorData", it) }
+                                        put("hl", currentLanguage)
+                                        put("gl", currentRegion)
+                                    }
+                                }
+                                put("contentCheckOk", true)
+                                put("racyCheckOk", true)
+                                put("videoId", videoId)
+                            },
+                        )
+                    }.body<JsonObject>()
+                }.getOrNull() ?: return@repeat
+
+                val playability = response["playabilityStatus"] as? JsonObject
+                val status = (playability?.get("status") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val reason = (playability?.get("reason") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                if (status.equals("LOGIN_REQUIRED", ignoreCase = true) &&
+                    reason.contains("bot", ignoreCase = true)
+                ) {
+                    sawBotBlock = true
+                }
+                if (!status.equals("OK", ignoreCase = true)) return@repeat
+
+                val streamingData = response["streamingData"] as? JsonObject ?: return@repeat
+                val rawFormats = buildList {
+                    (streamingData["adaptiveFormats"] as? JsonArray)?.let { addAll(it) }
+                    (streamingData["formats"] as? JsonArray)?.let { addAll(it) }
+                }
+                val loudness = ((response["playerConfig"] as? JsonObject)
+                    ?.get("audioConfig") as? JsonObject)
+                    ?.get("loudnessDb")?.let { (it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() }
+                val parsed = rawFormats.mapNotNull { entry ->
+                    val obj = entry as? JsonObject ?: return@mapNotNull null
+                    val url = (obj["url"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    val mime = (obj["mimeType"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    if (mime.isBlank()) return@mapNotNull null
+                    MorpheFormat(
+                        itag = (obj["itag"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+                        url = url,
+                        mimeType = mime,
+                        bitrate = (obj["bitrate"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+                        width = (obj["width"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+                        height = (obj["height"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+                        loudnessDb = (obj["loudnessDb"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: loudness,
+                    )
+                }
+                if (parsed.isNotEmpty()) {
+                    return MorphePlayerResult(
+                        clientName = c.clientName,
+                        profileId = c.profileId,
+                        userAgent = c.userAgent,
+                        formats = parsed,
+                        botCheckBlocked = false,
+                    )
+                }
+            }
+        }
+        return MorphePlayerResult(
+            clientName = "",
+            profileId = "",
+            userAgent = "",
+            formats = emptyList(),
+            botCheckBlocked = sawBotBlock,
+        )
+    }
+
     /** Downloads and parses YouTube `timedtext` XML (`srv3` `<p t d>` or `<text start dur>`) cues. */
     suspend fun fetchCaptionCues(baseUrl: String): List<VideoCaptionCue> {
         val url = if ("fmt=" in baseUrl) baseUrl else "$baseUrl&fmt=srv3"
