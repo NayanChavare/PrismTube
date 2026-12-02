@@ -309,7 +309,13 @@ object MusicVideoEngine {
 
         override fun onPlayerError(error: PlaybackException) {
             val id = loadedId ?: return
-            TrackLog.w(TAG, "video: playback failed at ${loadedCap}p (${error.errorCodeName})", about = id)
+            val httpStatus = generateSequence<Throwable>(error) { it.cause }
+                .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                .firstOrNull()?.responseCode
+            val summary = "video: playback failed at ${loadedCap}p (${error.errorCodeName}) " +
+                "profile=$loadedProfile http=$httpStatus cause=${error.cause?.javaClass?.simpleName}"
+            TrackLog.w(TAG, summary, about = id)
+            android.util.Log.w(TAG, summary)
             streams.remove(id)
             // googlevideo turned this client's URL away: the next client in
             // InnerTubeX's catalog gets a turn, as the audio's probe does.
@@ -768,8 +774,8 @@ object MusicVideoEngine {
     /** The same as the audio's: googlevideo's ways of refusing a URL. */
     private val REFUSAL_CODES = setOf(403, 404, 410)
 
-    /** How many refused clients a picture is worth before it's given up — the audio's three. */
-    private const val MAX_REFUSED_CLIENTS = 3
+    /** Allow stepping through all Morphe + InnerTubeX clients before giving up picture playback. */
+    private const val MAX_REFUSED_CLIENTS = 8
 
     /**
      * What the plain ask fails with when the age gate is why: InnerTubeX names

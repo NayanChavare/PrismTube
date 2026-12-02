@@ -404,32 +404,88 @@ object InnerTubeXResolver {
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = ORIGINAL_AUDIO_HL)
-        val excludedSet = excludedFor(videoId) + skipClients
+        val excludedSet = (excludedFor(videoId) + skipClients).toMutableSet()
         // Mirror Morphe YouTube: try direct no-JS ANDROID_VR / ANDROID_XR / VISIONOS clients first
         // for fast video + Shorts startup, falling back to InnerTubeX only if declined/unavailable.
         if (!ageRestricted) {
             morpheFallbackVideo(videoId, maxHeight, excludedSet)?.let { return it }
         }
         var extractError: Exception? = null
-        val stream = try {
-            extractor.extract(
-                videoId = videoId,
-                hints = ContentHints(
-                    isAgeRestricted = true.takeIf { ageRestricted },
-                    wantVideo = true,
-                    maxVideoHeight = maxHeight,
-                ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-                excludedClients = excludedSet,
-                audioQuality = AudioQuality.AUTO,
-                clientPlaybackNonce = generateClientPlaybackNonce(),
+        for (attempt in 0 until VIDEO_PROBE_ATTEMPTS) {
+            extractError = null
+            val stream = try {
+                extractor.extract(
+                    videoId = videoId,
+                    hints = ContentHints(
+                        isAgeRestricted = true.takeIf { ageRestricted },
+                        wantVideo = true,
+                        maxVideoHeight = maxHeight,
+                    ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+                    excludedClients = excludedSet,
+                    audioQuality = AudioQuality.AUTO,
+                    clientPlaybackNonce = generateClientPlaybackNonce(),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                extractError = e
+                null
+            } ?: break
+            // A live broadcast's video-only URL is a window that ends in seconds,
+            // like its audio one; no picture beats a frozen one.
+            val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: run {
+                excludedSet += stream.profileId
+                continue
+            }
+            if (!StreamResolver.probeVideoStream(url, stream.headers)) {
+                TrackLog.w(TAG, "video: ${stream.profileId} failed >1MiB range probe; skipping", about = videoId)
+                excludedSet += stream.profileId
+                continue
+            }
+            _lastBotBlocked.value = false
+            val pairedAudio = stream.audioUrl.takeUnless { it.isBlank() || StreamResolver.isLiveUrl(it) }
+            if (pairedAudio != null && StreamResolver.probeAudioStream(pairedAudio, stream.headers)) {
+                val extractedAudio = Extracted(
+                    videoId = videoId,
+                    url = pairedAudio,
+                    kbps = (stream.bitrate ?: 0) / 1000,
+                    mimeType = stream.mimeType.orEmpty().let { m ->
+                        if (stream.codecs.isNullOrBlank()) m else "$m; codecs=\"${stream.codecs}\""
+                    },
+                    loudnessDb = stream.loudnessDb,
+                    clientName = stream.clientName,
+                    profileId = stream.profileId,
+                    headers = stream.headers,
+                )
+                pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+                if (minted.size >= MAX_REMEMBERED) minted.clear()
+                minted[pairedAudio] = extractedAudio
+            }
+            val width = stream.videoWidth ?: 0
+            val height = stream.videoHeight ?: 0
+            val mime = stream.videoMimeType.orEmpty()
+            TrackLog.d(
+                TAG,
+                "video: ${width}x$height $mime ${stream.videoCodecs.orEmpty()} via ${stream.profileId}" +
+                    if (ageRestricted) " (age-restricted)" else "",
+                about = videoId,
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            extractError = e
-            null
+            return VideoStream(
+                videoId = videoId,
+                url = url,
+                width = width,
+                height = height,
+                mimeType = mime,
+                headers = stream.headers,
+                heights = (stream.availableVideoHeights.orEmpty() + height)
+                    .filter { it > 0 }
+                    .distinct()
+                    .sortedDescending(),
+                profileId = stream.profileId,
+                audioUrl = pairedAudio,
+            )
         }
-        if (stream == null) {
+        if (ageRestricted) {
             morpheFallbackVideo(
                 videoId = videoId,
                 maxHeight = maxHeight,
@@ -438,54 +494,9 @@ object InnerTubeXResolver {
                 preferMorpheUntilMs = MonotonicClock.nowMs() + MORPHE_FAST_PATH_MS
                 return it
             }
-            if (extractError != null) throw extractError
-            return null
         }
-        _lastBotBlocked.value = false
-        // A live broadcast's video-only URL is a window that ends in seconds,
-        // like its audio one; no picture beats a frozen one.
-        val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
-        val pairedAudio = stream.audioUrl.takeUnless { it.isBlank() || StreamResolver.isLiveUrl(it) }
-        if (pairedAudio != null) {
-            val extractedAudio = Extracted(
-                videoId = videoId,
-                url = pairedAudio,
-                kbps = (stream.bitrate ?: 0) / 1000,
-                mimeType = stream.mimeType.orEmpty().let { m ->
-                    if (stream.codecs.isNullOrBlank()) m else "$m; codecs=\"${stream.codecs}\""
-                },
-                loudnessDb = stream.loudnessDb,
-                clientName = stream.clientName,
-                profileId = stream.profileId,
-                headers = stream.headers,
-            )
-            pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
-            if (minted.size >= MAX_REMEMBERED) minted.clear()
-            minted[pairedAudio] = extractedAudio
-        }
-        val width = stream.videoWidth ?: 0
-        val height = stream.videoHeight ?: 0
-        val mime = stream.videoMimeType.orEmpty()
-        TrackLog.d(
-            TAG,
-            "video: ${width}x$height $mime ${stream.videoCodecs.orEmpty()} via ${stream.profileId}" +
-                if (ageRestricted) " (age-restricted)" else "",
-            about = videoId,
-        )
-        return VideoStream(
-            videoId = videoId,
-            url = url,
-            width = width,
-            height = height,
-            mimeType = mime,
-            headers = stream.headers,
-            heights = (stream.availableVideoHeights.orEmpty() + height)
-                .filter { it > 0 }
-                .distinct()
-                .sortedDescending(),
-            profileId = stream.profileId,
-            audioUrl = pairedAudio,
-        )
+        if (extractError != null) throw extractError
+        return null
     }
 
     /**
@@ -579,63 +590,79 @@ object InnerTubeXResolver {
     private suspend fun morpheFallbackVideo(
         videoId: String,
         maxHeight: Int,
-        skipProfiles: Set<String>,
+        skipProfiles: MutableSet<String>,
     ): VideoStream? {
         val preferredTrackId = preferredAudioTracks[videoId]
-        val result = Innertube.fetchMorphePlayerFormats(
-            videoId = videoId,
-            skipProfiles = skipProfiles,
-            requireMultiTrack = !preferredTrackId.isNullOrBlank(),
-        )
-        if (result.formats.isEmpty()) {
-            if (result.botCheckBlocked) _lastBotBlocked.value = true
-            return null
-        }
-        _lastBotBlocked.value = false
-        val videoFormats = result.formats
-            .filter { it.isVideo && it.height > 0 && !StreamResolver.isLiveUrl(it.url) }
-        if (videoFormats.isEmpty()) return null
-        val pickedVideo = videoFormats
-            .filter { it.height <= maxHeight }
-            .maxWithOrNull(compareBy<Innertube.MorpheFormat> { it.height }.thenBy { it.bitrate })
-            ?: videoFormats.minByOrNull { it.height }
-            ?: return null
-        val pickedAudio = selectPreferredAudio(
-            result.formats.filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) },
-            preferredTrackId = preferredTrackId,
-        ).maxByOrNull { it.bitrate }
-        val headers = mapOf("User-Agent" to result.userAgent)
-        if (pickedAudio != null) {
-            val extractedAudio = Extracted(
+        repeat(MORPHE_VIDEO_PROBE_ATTEMPTS) {
+            val result = Innertube.fetchMorphePlayerFormats(
                 videoId = videoId,
-                url = pickedAudio.url,
-                kbps = pickedAudio.bitrate / 1000,
-                mimeType = pickedAudio.mimeType,
-                loudnessDb = pickedAudio.loudnessDb,
-                clientName = result.clientName,
-                profileId = result.profileId,
-                headers = headers,
+                skipProfiles = skipProfiles,
+                requireMultiTrack = !preferredTrackId.isNullOrBlank(),
             )
-            pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
-            if (minted.size >= MAX_REMEMBERED) minted.clear()
-            minted[pickedAudio.url] = extractedAudio
+            if (result.formats.isEmpty()) {
+                if (result.botCheckBlocked) _lastBotBlocked.value = true
+                return null
+            }
+            _lastBotBlocked.value = false
+            val videoFormats = result.formats
+                .filter { it.isVideo && it.height > 0 && !StreamResolver.isLiveUrl(it.url) }
+            if (videoFormats.isEmpty()) {
+                skipProfiles += result.profileId
+                return@repeat
+            }
+            val pickedVideo = videoFormats
+                .filter { it.height <= maxHeight }
+                .maxWithOrNull(compareBy<Innertube.MorpheFormat> { it.height }.thenBy { it.bitrate })
+                ?: videoFormats.minByOrNull { it.height }
+                ?: run {
+                    skipProfiles += result.profileId
+                    return@repeat
+                }
+            val headers = mapOf("User-Agent" to result.userAgent)
+            // Reject clients that 403 past the opening megabyte before handing them to ExoPlayer,
+            // otherwise video starts normally and dies as soon as the user seeks forward or backward.
+            if (!StreamResolver.probeVideoStream(pickedVideo.url, headers)) {
+                TrackLog.w(TAG, "video: ${result.profileId} failed >1MiB range probe; skipping", about = videoId)
+                skipProfiles += result.profileId
+                return@repeat
+            }
+            val pickedAudio = selectPreferredAudio(
+                result.formats.filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) },
+                preferredTrackId = preferredTrackId,
+            ).maxByOrNull { it.bitrate }
+            if (pickedAudio != null && StreamResolver.probeAudioStream(pickedAudio.url, headers)) {
+                val extractedAudio = Extracted(
+                    videoId = videoId,
+                    url = pickedAudio.url,
+                    kbps = pickedAudio.bitrate / 1000,
+                    mimeType = pickedAudio.mimeType,
+                    loudnessDb = pickedAudio.loudnessDb,
+                    clientName = result.clientName,
+                    profileId = result.profileId,
+                    headers = headers,
+                )
+                pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+                if (minted.size >= MAX_REMEMBERED) minted.clear()
+                minted[pickedAudio.url] = extractedAudio
+            }
+            TrackLog.d(
+                TAG,
+                "video: ${pickedVideo.width}x${pickedVideo.height} ${pickedVideo.mimeType} via ${result.profileId}",
+                about = videoId,
+            )
+            return VideoStream(
+                videoId = videoId,
+                url = pickedVideo.url,
+                width = pickedVideo.width,
+                height = pickedVideo.height,
+                mimeType = pickedVideo.mimeType,
+                headers = headers,
+                heights = videoFormats.map { it.height }.filter { it > 0 }.distinct().sortedDescending(),
+                profileId = result.profileId,
+                audioUrl = pickedAudio?.url,
+            )
         }
-        TrackLog.d(
-            TAG,
-            "video: ${pickedVideo.width}x${pickedVideo.height} ${pickedVideo.mimeType} via ${result.profileId}",
-            about = videoId,
-        )
-        return VideoStream(
-            videoId = videoId,
-            url = pickedVideo.url,
-            width = pickedVideo.width,
-            height = pickedVideo.height,
-            mimeType = pickedVideo.mimeType,
-            headers = headers,
-            heights = videoFormats.map { it.height }.filter { it > 0 }.distinct().sortedDescending(),
-            profileId = result.profileId,
-            audioUrl = pickedAudio?.url,
-        )
+        return null
     }
 
     private val _sessionGeneration = MutableStateFlow(0)
@@ -690,6 +717,8 @@ object InnerTubeXResolver {
         "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
     private const val LOW_KBPS = 64
     private const val MORPHE_FAST_PATH_MS = 5 * 60 * 1000L
+    private const val MORPHE_VIDEO_PROBE_ATTEMPTS = 5
+    private const val VIDEO_PROBE_ATTEMPTS = 4
     private const val ORIGINAL_AUDIO_HL = "nb"
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256

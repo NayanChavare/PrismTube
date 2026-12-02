@@ -864,7 +864,22 @@ object StreamResolver {
      * [PlayerClient.forStreamUrl] — so this tests the request that matters
      * rather than a more favourable version of it.
      */
-    private fun probe(url: String): Probe {
+    /**
+     * Probes [url] past [AUTH_BOUNDARY_BYTES] so seekable streams that refuse
+     * ranges after the opening megabyte are rejected up front.
+     */
+    internal fun probeVideoStream(url: String, headers: Map<String, String>): Boolean =
+        probe(url, sentHeaders = headers, expectedContentPrefix = "video/") == Probe.OK
+
+    /** Probes [url] for playable audio bytes past [AUTH_BOUNDARY_BYTES]. */
+    internal fun probeAudioStream(url: String, headers: Map<String, String>): Boolean =
+        probe(url, sentHeaders = headers, expectedContentPrefix = "audio/") == Probe.OK
+
+    private fun probe(
+        url: String,
+        sentHeaders: Map<String, String> = mediaHeadersFor(url),
+        expectedContentPrefix: String = "audio/",
+    ): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         // A host with no range cap of its own reports Long.MAX_VALUE, which
@@ -879,7 +894,6 @@ object StreamResolver {
         }
         val builder = okhttp3.Request.Builder().url(url)
             .header("Range", range)
-        val sentHeaders = mediaHeadersFor(url)
         sentHeaders.forEach { (name, value) -> builder.header(name, value) }
         return try {
             prober.newCall(builder.build()).execute().use { response ->
@@ -888,8 +902,8 @@ object StreamResolver {
                     response.code in REFUSAL_CODES -> Probe.REFUSED
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
                     // A refusal dressed as a success: an error page, or the
-                    // consent/captcha interstitial, rather than audio.
-                    contentType?.startsWith("audio/") != true -> Probe.REFUSED
+                    // consent/captcha interstitial, rather than media bytes.
+                    contentType?.startsWith(expectedContentPrefix) != true -> Probe.REFUSED
                     // Headers can arrive long before a body that never does —
                     // exactly the shaping this whole path exists to sidestep.
                     // Insisting on the bytes is the point: a trickle that
