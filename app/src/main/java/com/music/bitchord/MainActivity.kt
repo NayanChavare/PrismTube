@@ -6438,6 +6438,21 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
         else -> ((0.28f - openFractionNow) / 0.28f).coerceIn(0f, 1f)
     }
 
+    var descriptionShort by remember { mutableStateOf<ShortVideo?>(null) }
+    LaunchedEffect(inShortsPlayer) {
+        if (!inShortsPlayer) descriptionShort = null
+    }
+    descriptionShort?.let { target ->
+        ShortDescriptionSheet(
+            short = target,
+            onDismiss = { descriptionShort = null },
+            onOpenChannel = { chId, chName, avatar ->
+                descriptionShort = null
+                onOpenShortChannel(chId, chName, avatar)
+            },
+        )
+    }
+
     Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -6459,16 +6474,10 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                 progress = shortsProgress,
                 tabs = tabs,
                 selectedIndex = selectedTab,
-                channelName = activeShort?.channelName ?: "Shorts",
-                descriptionPreview = activeShort?.description?.takeIf { it.isNotBlank() }
-                    ?: activeShort?.title.orEmpty(),
-                channelAvatarUrl = activeShort?.channelAvatarUrl,
-                onChannelClick = {
-                    val chId = activeShort?.channelId
-                    val chName = activeShort?.channelName ?: "Channel"
-                    if (chId != null) {
-                        onOpenShortChannel(chId, chName, activeShort?.channelAvatarUrl)
-                    }
+                shortTitle = activeShort?.title?.takeIf { it.isNotBlank() } ?: "Shorts",
+                avatarUrl = activeShort?.channelAvatarUrl ?: activeShort?.thumbnailUrl,
+                onInfoClick = {
+                    activeShort?.let { descriptionShort = it }
                 },
                 onHomeClick = onGoHome,
                 modifier = Modifier.fillMaxWidth(),
@@ -7233,6 +7242,185 @@ private fun SaveVideoSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.65f),
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Sliding dark bottom sheet showing the active Short's channel info, full title,
+ * and description (matching the Shorts Captions sheet presentation).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShortDescriptionSheet(
+    short: ShortVideo,
+    onDismiss: () -> Unit,
+    onOpenChannel: (String, String, String?) -> Unit,
+) {
+    var resolvedShort by remember(short.videoId) { mutableStateOf(short) }
+    var loadingDetails by remember(short.videoId) {
+        mutableStateOf(short.description.isNullOrBlank())
+    }
+    LaunchedEffect(short.videoId) {
+        if (!short.description.isNullOrBlank()) {
+            loadingDetails = false
+            return@LaunchedEffect
+        }
+        loadingDetails = true
+        val fetched = YtMusicRepository.youtubeShortDetails(short).getOrNull()
+        if (fetched != null) {
+            resolvedShort = fetched
+        }
+        loadingDetails = false
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF141418),
+        contentColor = Color.White,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Description",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = Color.White)
+                }
+            }
+
+            val displayChannel = resolvedShort.channelName.ifBlank { short.channelName.ifBlank { "YouTube" } }
+            val channelId = resolvedShort.channelId ?: short.channelId
+            val avatarUrl = resolvedShort.channelAvatarUrl ?: short.channelAvatarUrl
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .then(
+                        if (channelId != null) {
+                            Modifier.clickable { onOpenChannel(channelId, displayChannel, avatarUrl) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!avatarUrl.isNullOrBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = displayChannel,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = displayChannel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = displayChannel,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (channelId != null) {
+                        Text(
+                            text = "View channel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.65f),
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = resolvedShort.title.ifBlank { short.title.ifBlank { "YouTube Short" } },
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .padding(14.dp),
+            ) {
+                val desc = resolvedShort.description?.trim().orEmpty()
+                when {
+                    loadingDetails && desc.isEmpty() -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Loading description...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.7f),
+                            )
+                        }
+                    }
+                    desc.isEmpty() -> {
+                        Text(
+                            text = "No description available for this Short",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.65f),
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                        )
+                    }
                 }
             }
         }

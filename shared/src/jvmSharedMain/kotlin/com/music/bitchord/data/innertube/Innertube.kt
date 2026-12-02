@@ -320,7 +320,8 @@ object Innertube {
         clientVersion: String?,
         loggedIn: Boolean,
     ) {
-        val version = clientVersion ?: scope?.clientVersion
+        val remixVersion = clientVersion?.takeIf { it.startsWith("1.") }
+        val version = remixVersion ?: scope?.clientVersion?.takeIf { it.startsWith("1.") }
         if (!loggedIn) {
             Log.w(TAG, "captured page was signed out; not scoping requests to it")
             scope = version?.let { SessionScope(null, null, "0", it) }
@@ -368,7 +369,7 @@ object Innertube {
      * to be treated as something other than a music client.
      */
     private val webRemixVersion: String
-        get() = scope?.clientVersion ?: WEB_REMIX_VERSION
+        get() = scope?.clientVersion?.takeIf { it.startsWith("1.") } ?: WEB_REMIX_VERSION
 
     /**
      * Reads the session scope, once per cookie, before anything that depends on
@@ -595,6 +596,9 @@ object Innertube {
 
     /** Signed-in profile: display name, email/handle and avatar. */
     suspend fun accountMenu(): JsonObject = postMusic("account/account_menu") {}
+
+    /** Fallback signed-in profile lookup via main YouTube WEB client. */
+    suspend fun webAccountMenu(): JsonObject = postWeb("account/account_menu") {}
 
     /**
      * Every channel this session can act as, as Innertube's account switcher

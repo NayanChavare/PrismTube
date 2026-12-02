@@ -301,10 +301,9 @@ fun ShortsContractingNavBar(
     progress: Float,
     tabs: List<BottomTab>,
     selectedIndex: Int,
-    channelName: String,
-    descriptionPreview: String,
-    channelAvatarUrl: String?,
-    onChannelClick: () -> Unit,
+    shortTitle: String,
+    avatarUrl: String?,
+    onInfoClick: () -> Unit,
     onHomeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -449,14 +448,14 @@ fun ShortsContractingNavBar(
                         }
                         .clip(RoundedCornerShape(50))
                         .liquidGlass(shape = RoundedCornerShape(50))
-                        .clickable(onClick = onChannelClick)
+                        .clickable(onClick = onInfoClick)
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!channelAvatarUrl.isNullOrBlank()) {
+                    if (!avatarUrl.isNullOrBlank()) {
                         coil3.compose.AsyncImage(
-                            model = channelAvatarUrl,
-                            contentDescription = channelName,
+                            model = avatarUrl,
+                            contentDescription = shortTitle,
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier
                                 .size(34.dp)
@@ -471,34 +470,25 @@ fun ShortsContractingNavBar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = channelName.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
+                                text = shortTitle.firstOrNull()?.uppercaseChar()?.toString() ?: "S",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = contentColor,
                             )
                         }
                     }
                     Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = channelName,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (descriptionPreview.isNotBlank()) {
-                            Text(
-                                text = descriptionPreview,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = contentColor.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    Text(
+                        text = shortTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 13.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = contentColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

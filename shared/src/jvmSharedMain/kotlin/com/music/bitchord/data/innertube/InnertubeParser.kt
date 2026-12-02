@@ -735,8 +735,10 @@ object InnertubeParser {
             } ?: continuationToken(response)
         val desc = response.a("engagementPanels").orEmpty()
             .firstNotNullOfOrNull { panel ->
-                collectRenderers(panel, "expandableVideoDescriptionBodyRenderer").firstOrNull()
-                    ?.o("attributedDescriptionBodyText")?.s("content")
+                val body = collectRenderers(panel, "expandableVideoDescriptionBodyRenderer").firstOrNull()
+                body?.o("attributedDescriptionBodyText")?.s("content")?.takeIf { it.isNotBlank() }
+                    ?: body?.o("descriptionBodyText")?.webText()?.takeIf { it.isNotBlank() }
+                    ?: body?.o("attributedDescription")?.s("content")?.takeIf { it.isNotBlank() }
             } ?: header.o("timestampText").webText().takeIf { it.isNotBlank() }
         return ShortVideo(
             videoId = entry.videoId,
@@ -1998,6 +2000,7 @@ object InnertubeParser {
         val header = collectRenderers(response, "activeAccountHeaderRenderer").firstOrNull()
             ?: return null
         val name = header.o("accountName").runs()
+            .ifBlank { header.o("accountName").s("simpleText").orEmpty() }
         if (name.isBlank()) return null
         val email = header.o("email").runs()
             .ifBlank { header.o("email").s("simpleText").orEmpty() }

@@ -218,6 +218,19 @@ object YtMusicRepository {
         }
     }
 
+    /** Fetches full metadata & description for a single Short when its initial overlay missed it. */
+    suspend fun youtubeShortDetails(short: ShortVideo): Result<ShortVideo> = call("youtube:shortDetails") {
+        val overlayJson = Innertube.webReelItemWatch(short.videoId, short.playerParams)
+        InnertubeParser.parseReelItemWatch(
+            InnertubeParser.ReelSequenceEntry(
+                videoId = short.videoId,
+                playerParams = short.playerParams,
+                posterUrl = short.thumbnailUrl,
+            ),
+            overlayJson,
+        )
+    }
+
     /** Recently played is rendered independently, at the top of the Play page. */
     suspend fun homeRecentlyPlayed(): Result<HomeShelf?> = call("home:recent") { recentlyPlayed() }
 
@@ -667,7 +680,11 @@ object YtMusicRepository {
 
     /** Signed-in profile for the settings header. Null when signed out. */
     suspend fun account(): Result<Account> = call("account") {
-        InnertubeParser.parseAccount(Innertube.accountMenu())
+        val viaMusic = runCatching {
+            InnertubeParser.parseAccount(Innertube.accountMenu())
+        }.getOrNull()
+        viaMusic
+            ?: InnertubeParser.parseAccount(Innertube.webAccountMenu())
             ?: error("No account details")
     }
 
