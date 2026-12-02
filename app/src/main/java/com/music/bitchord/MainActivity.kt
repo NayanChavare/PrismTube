@@ -71,6 +71,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -7418,7 +7420,7 @@ private fun ShortDescriptionSheet(
                             color = Color.White.copy(alpha = 0.9f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                                .verticalScroll(rememberScrollState()),
                         )
                     }
                 }
