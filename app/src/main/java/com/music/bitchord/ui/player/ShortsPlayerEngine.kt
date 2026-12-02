@@ -425,84 +425,6 @@ object ShortsPlayerEngine {
         }
         player = null
     }
-}
-
-/**
- * TextureView surface wired cleanly into [ShortsPlayerEngine] without touching PlaybackService,
- * preserving the Short's native aspect ratio centered within bounds (never stretching/distorting).
- */
-@Composable
-fun ShortsVideoSurface(
-    videoId: String,
-    modifier: Modifier = Modifier,
-) {
-    var textureView by remember(videoId) { mutableStateOf<TextureView?>(null) }
-    val videoAspect by ShortsPlayerEngine.videoAspect.collectAsStateWithLifecycle()
-    val renderedId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
-    val rendered = renderedId == videoId
-    val alpha by animateFloatAsState(
-        targetValue = if (rendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
-        label = "shortsVideoAlpha",
-    )
-    val aspect = videoAspect.coerceIn(0.25f, 3f)
-
-    DisposableEffect(textureView, videoId) {
-        val view = textureView ?: return@DisposableEffect onDispose {}
-        val detach = ShortsPlayerEngine.attachSurface(view, videoId)
-        onDispose { detach() }
-    }
-
-    Box(
-        modifier = modifier.clipToBounds(),
-        contentAlignment = Alignment.Center,
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    isOpaque = false
-                    this.alpha = 0f
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = Unit
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                            ShortsPlayerEngine.markFrameDrawn(videoId)
-                        }
-                    }
-                    textureView = this
-                }
-            },
-            update = { view ->
-                textureView = view
-                view.alpha = alpha
-            },
-            modifier = Modifier.layout { measurable, constraints ->
-                val width = constraints.maxWidth.coerceAtLeast(1)
-                val height = if (constraints.hasBoundedHeight) {
-                    constraints.maxHeight.coerceAtLeast(1)
-                } else {
-                    (width / aspect).roundToInt().coerceAtLeast(1)
-                }
-                val boundsAspect = width.toFloat() / height
-                val wider = boundsAspect > aspect
-                // fit = true: preserve native proportions cleanly inside bounds without stretching or cropping
-                val (w, h) = if (wider) {
-                    (height * aspect).roundToInt().coerceAtLeast(1) to height
-                } else {
-                    width to (width / aspect).roundToInt().coerceAtLeast(1)
-                }
-                val placeable = measurable.measure(Constraints.fixed(w, h))
-                layout(width, height) {
-                    placeable.place((width - w) / 2, (height - h) / 2)
-                }
-            },
-        )
-    }
 
     /** Serves pre-buffered leading bytes straight from RAM before lazily opening the network upstream. */
     private class PrefixDataSource(
@@ -580,5 +502,83 @@ fun ShortsVideoSurface(
                 upstream.close()
             }
         }
+    }
+}
+
+/**
+ * TextureView surface wired cleanly into [ShortsPlayerEngine] without touching PlaybackService,
+ * preserving the Short's native aspect ratio centered within bounds (never stretching/distorting).
+ */
+@Composable
+fun ShortsVideoSurface(
+    videoId: String,
+    modifier: Modifier = Modifier,
+) {
+    var textureView by remember(videoId) { mutableStateOf<TextureView?>(null) }
+    val videoAspect by ShortsPlayerEngine.videoAspect.collectAsStateWithLifecycle()
+    val renderedId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
+    val rendered = renderedId == videoId
+    val alpha by animateFloatAsState(
+        targetValue = if (rendered) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "shortsVideoAlpha",
+    )
+    val aspect = videoAspect.coerceIn(0.25f, 3f)
+
+    DisposableEffect(textureView, videoId) {
+        val view = textureView ?: return@DisposableEffect onDispose {}
+        val detach = ShortsPlayerEngine.attachSurface(view, videoId)
+        onDispose { detach() }
+    }
+
+    Box(
+        modifier = modifier.clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    isOpaque = false
+                    this.alpha = 0f
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = Unit
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                            ShortsPlayerEngine.markFrameDrawn(videoId)
+                        }
+                    }
+                    textureView = this
+                }
+            },
+            update = { view ->
+                textureView = view
+                view.alpha = alpha
+            },
+            modifier = Modifier.layout { measurable, constraints ->
+                val width = constraints.maxWidth.coerceAtLeast(1)
+                val height = if (constraints.hasBoundedHeight) {
+                    constraints.maxHeight.coerceAtLeast(1)
+                } else {
+                    (width / aspect).roundToInt().coerceAtLeast(1)
+                }
+                val boundsAspect = width.toFloat() / height
+                val wider = boundsAspect > aspect
+                // fit = true: preserve native proportions cleanly inside bounds without stretching or cropping
+                val (w, h) = if (wider) {
+                    (height * aspect).roundToInt().coerceAtLeast(1) to height
+                } else {
+                    width to (width / aspect).roundToInt().coerceAtLeast(1)
+                }
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(width, height) {
+                    placeable.place((width - w) / 2, (height - h) / 2)
+                }
+            },
+        )
     }
 }
