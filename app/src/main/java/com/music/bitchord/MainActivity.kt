@@ -3170,7 +3170,8 @@ private fun BitChordApp(
         val inShortsTab = selectedTab == TAB_SHORTS && visibleEntry == null && detail == null
         val watchOpaqueCover = watchFullscreen ||
             (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
-        val captureAppBackdrop = glassSamplesBackdrop && !watchOpaqueCover
+        // Keep appBackdrop/hazeState active in portrait Watch so the persistent Liquid Glass bottom bar blurs Watch content.
+        val captureAppBackdrop = glassSamplesBackdrop && !watchFullscreen
         val captureFeedLayers = !watchOpaqueCover && !inShortsTab
 
         Row(
@@ -3185,7 +3186,7 @@ private fun BitChordApp(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(if (watchOpaqueCover) Modifier else Modifier.hazeSource(hazeState))
+                        .then(if (watchFullscreen) Modifier else Modifier.hazeSource(hazeState))
                         .then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
                 ) {
                 AnimatedContent(
