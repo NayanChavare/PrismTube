@@ -34,6 +34,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
@@ -83,12 +84,16 @@ object MusicVideoEngine {
 
     /** Past this the picture jumps to the audio; under it, its rate is nudged. */
     private const val SEEK_DRIFT_MS = 450L
+    private const val HARD_RESEEK_DRIFT_MS = 2_000L
     private const val IGNORE_DRIFT_MS = 25L
     private const val SYNC_EVERY_MS = 250L
     private const val IDLE_SYNC_MS = 450L
 
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
+    private const val MAX_SEEK_LEAD_MS = 450L
+    private const val BUFFER_STALL_RELOAD_MS = 6_000L
+    private const val MAX_TRANSIENT_RETRIES = 2
 
     /** How long the picture outlives its last surface: a rotation, a sheet reopened. */
     private const val RELEASE_GRACE_MS = 4_000L
@@ -118,11 +123,12 @@ object MusicVideoEngine {
     private var releaseJob: Job? = null
     private var lastSeekAt = 0L
     private var seekStartedAt = 0L
+    private var bufferingSinceMs = 0L
     @Volatile
     private var awaitingFirstFrameForId: String? = null
 
     /** How far ahead of the audio a seek is aimed: what the last one took to land. */
-    private var seekLeadMs = 250L
+    private var seekLeadMs = 150L
 
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
     private val streams = LinkedHashMap<String, Triple<InnerTubeXResolver.VideoStream, Int, Long>>()
@@ -139,6 +145,9 @@ object MusicVideoEngine {
     /** Clients whose picture googlevideo refused mid-playback, by video. */
     private val refused = HashMap<String, MutableSet<String>>()
 
+    /** Transient seek/network/decoder retry count per video before giving up. */
+    private val transientRetries = HashMap<String, Int>()
+
     /** The client that minted the loaded picture, for [refused]. */
     private var loadedProfile: String? = null
 
@@ -150,6 +159,7 @@ object MusicVideoEngine {
                 noPicture.clear()
                 streams.clear()
                 refused.clear()
+                transientRetries.clear()
                 refresh()
             }
         }
@@ -221,6 +231,11 @@ object MusicVideoEngine {
                 (audio.isPlaying || audio.playWhenReady)
             ) {
                 audio.pause()
+                return
+            }
+            if (playbackState == Player.STATE_READY) {
+                sync()
+                if (audio.isPlaying || audio.playWhenReady) startSync()
             }
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -232,13 +247,23 @@ object MusicVideoEngine {
             reason: Int,
         ) {
             val activeId = controller?.currentMediaItem?.mediaId
+            val isSeek = reason == Player.DISCONTINUITY_REASON_SEEK
             if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
+                if (isSeek) {
+                    val exo = player
+                    if (exo != null && exo.playbackState != Player.STATE_IDLE && loadedId == activeId) {
+                        seek(exo, newPosition.positionMs)
+                    }
+                }
                 controller?.pause()
                 return
             }
-            // A seek on the audio: follow it at once rather than on the next tick.
+            // A seek on the audio: follow it at once rather than waiting for the next polling tick.
             lastSeekAt = 0L
-            if (controller?.isPlaying == true) startSync() else sync()
+            bufferingSinceMs = 0L
+            val targetMs = newPosition.positionMs.takeIf { isSeek }
+            sync(forceSeek = isSeek, targetOverrideMs = targetMs)
+            if (controller?.isPlaying == true || controller?.playWhenReady == true) startSync()
         }
     }
 
@@ -247,8 +272,11 @@ object MusicVideoEngine {
             _frameOn.value = top()
             _shownVideoId.value = loadedId
             val id = loadedId
-            if (id != null && awaitingFirstFrameForId == id) {
-                releaseAudioHold(id)
+            if (id != null) {
+                transientRetries.remove(id)
+                if (awaitingFirstFrameForId == id) {
+                    releaseAudioHold(id)
+                }
             }
         }
 
@@ -261,10 +289,21 @@ object MusicVideoEngine {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY && seekStartedAt > 0L) {
-                val took = System.currentTimeMillis() - seekStartedAt
-                seekLeadMs = ((seekLeadMs + took) / 2).coerceIn(0L, 1_500L)
-                seekStartedAt = 0L
+            if (playbackState == Player.STATE_BUFFERING) {
+                if (bufferingSinceMs == 0L) bufferingSinceMs = System.currentTimeMillis()
+                return
+            }
+            bufferingSinceMs = 0L
+            if (playbackState == Player.STATE_READY) {
+                if (seekStartedAt > 0L) {
+                    val took = System.currentTimeMillis() - seekStartedAt
+                    seekLeadMs = ((seekLeadMs + took) / 2).coerceIn(0L, MAX_SEEK_LEAD_MS)
+                    seekStartedAt = 0L
+                }
+                if (loadedId != null && (controller?.isPlaying == true || controller?.playWhenReady == true)) {
+                    sync()
+                    startSync()
+                }
             }
         }
 
@@ -287,6 +326,17 @@ object MusicVideoEngine {
             // Above 1080p YouTube serves VP9 and AV1, which not every phone
             // decodes: one more try on the H.264 ladder before giving up.
             if (loadedCap > AUTO_HEIGHT && stepDown.add(id)) {
+                load(id)
+                return
+            }
+            val retries = transientRetries[id] ?: 0
+            if (retries < MAX_TRANSIENT_RETRIES) {
+                transientRetries[id] = retries + 1
+                TrackLog.w(
+                    TAG,
+                    "video: transient error (${error.errorCodeName}); reloading (${retries + 1}/$MAX_TRANSIENT_RETRIES)",
+                    about = id,
+                )
                 load(id)
                 return
             }
@@ -364,6 +414,8 @@ object MusicVideoEngine {
         .build()
         .apply {
             volume = 0f
+            // Snap to nearest keyframe on seek so scrubber jumps render right away instead of decoding an entire GOP.
+            setSeekParameters(SeekParameters.CLOSEST_SYNC)
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
@@ -558,11 +610,13 @@ object MusicVideoEngine {
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
-            val start = if (awaitingFirstFrameForId == videoId) {
+            val audioPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val start = if (awaitingFirstFrameForId == videoId && audioPos < 1_000L) {
                 0L
             } else {
-                (controller?.currentPosition?.coerceAtLeast(0L) ?: 0L) + seekLeadMs
+                audioPos + seekLeadMs
             }
+            bufferingSinceMs = 0L
             exo.setMediaSource(source, start)
             exo.playWhenReady = (awaitingFirstFrameForId == videoId) || (controller?.isPlaying == true)
             exo.prepare()
@@ -610,6 +664,7 @@ object MusicVideoEngine {
         }
         syncJob?.cancel()
         syncJob = null
+        bufferingSinceMs = 0L
         loadedId = null
         loadedProfile = null
         _shownVideoId.value = null
@@ -633,28 +688,53 @@ object MusicVideoEngine {
     }
 
     /** Holds the picture to the audio: same play state, same rate, the same moment. */
-    private fun sync(): Long {
+    private fun sync(forceSeek: Boolean = false, targetOverrideMs: Long? = null): Long {
         val audio = controller ?: return IDLE_SYNC_MS
         val exo = player ?: return IDLE_SYNC_MS
-        if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return IDLE_SYNC_MS
-        if (awaitingFirstFrameForId == loadedId) return SYNC_EVERY_MS
+        val id = loadedId ?: return IDLE_SYNC_MS
+        if (exo.playbackState == Player.STATE_IDLE) return IDLE_SYNC_MS
+        if (awaitingFirstFrameForId == id) return SYNC_EVERY_MS
         val speed = audio.playbackParameters.speed
-        val audioPos = audio.currentPosition
+        val audioPos = (targetOverrideMs ?: audio.currentPosition).coerceAtLeast(0L)
         val now = System.currentTimeMillis()
         if (!audio.isPlaying) {
             exo.playWhenReady = false
             setSpeed(exo, speed)
-            // Paused: align the exact frame once, then stop the polling loop to save battery.
-            if (abs(exo.currentPosition - audioPos) > 40L && now - lastSeekAt > 120L) seek(exo, audioPos)
-            syncJob?.cancel()
-            syncJob = null
-            return IDLE_SYNC_MS
+            val pausedDrift = abs(exo.currentPosition - audioPos)
+            if (forceSeek || (pausedDrift > 40L && now - lastSeekAt > 120L)) {
+                seek(exo, audioPos)
+            }
+            if (!audio.playWhenReady) {
+                // Truly paused: align the exact frame once, then stop the polling loop to save battery.
+                syncJob?.cancel()
+                syncJob = null
+                return IDLE_SYNC_MS
+            }
+            return SYNC_EVERY_MS
         }
         exo.playWhenReady = true
-        if (exo.playbackState == Player.STATE_BUFFERING) return SYNC_EVERY_MS
+        if (exo.playbackState == Player.STATE_ENDED) {
+            // A seek backward after reaching the end must wake ExoPlayer out of STATE_ENDED.
+            if (forceSeek || abs(exo.currentPosition - audioPos) > SEEK_DRIFT_MS) {
+                seek(exo, audioPos + seekLeadMs)
+                return SYNC_EVERY_MS
+            }
+            return IDLE_SYNC_MS
+        }
+        if (exo.playbackState == Player.STATE_BUFFERING) {
+            val bufferingDrift = abs(exo.currentPosition - audioPos)
+            if ((forceSeek || bufferingDrift > HARD_RESEEK_DRIFT_MS) && (forceSeek || now - lastSeekAt > 400L)) {
+                seek(exo, audioPos + seekLeadMs)
+            } else if (bufferingSinceMs > 0L && now - bufferingSinceMs > BUFFER_STALL_RELOAD_MS) {
+                TrackLog.w(TAG, "video: buffer stalled after seek; reloading stream", about = id)
+                streams.remove(id)
+                load(id)
+            }
+            return SYNC_EVERY_MS
+        }
         val drift = exo.currentPosition - audioPos
-        if (abs(drift) > SEEK_DRIFT_MS) {
-            if (now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos + seekLeadMs)
+        if (forceSeek || abs(drift) > SEEK_DRIFT_MS) {
+            if (forceSeek || now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos + seekLeadMs)
             return SYNC_EVERY_MS
         }
         // Catch up (or wait) over about a second, rather than jumping.
@@ -664,8 +744,10 @@ object MusicVideoEngine {
     }
 
     private fun seek(exo: ExoPlayer, positionMs: Long) {
-        lastSeekAt = System.currentTimeMillis()
-        seekStartedAt = lastSeekAt
+        val now = System.currentTimeMillis()
+        lastSeekAt = now
+        seekStartedAt = now
+        bufferingSinceMs = if (exo.playbackState == Player.STATE_BUFFERING) now else 0L
         exo.seekTo(positionMs.coerceAtLeast(0L))
     }
 

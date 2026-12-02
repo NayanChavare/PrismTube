@@ -4411,14 +4411,15 @@ private fun BitChordApp(
                         aspectRatio = videoAspect,
                     )
                 }
-                navBarScroll.inlineBehavior = if (player.song != null && !showNowPlaying) {
+                val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing
+                navBarScroll.inlineBehavior = if (player.song != null && !playerTargetOpen) {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.OnScrollDown
                 } else {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.Never
                 }
                 var navBarInlineBeforePlayer by remember { mutableStateOf<Boolean?>(null) }
-                LaunchedEffect(showNowPlaying) {
-                    if (showNowPlaying) {
+                LaunchedEffect(playerTargetOpen) {
+                    if (playerTargetOpen) {
                         if (navBarInlineBeforePlayer == null) {
                             navBarInlineBeforePlayer = navBarScroll.isInline
                         }
