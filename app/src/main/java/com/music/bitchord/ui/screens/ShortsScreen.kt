@@ -103,13 +103,18 @@ fun ShortsScreen(
 ) {
     val isPlaying by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
     val renderedVideoId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
-    val positionMs by ShortsPlayerEngine.positionMs.collectAsStateWithLifecycle()
     val errorVideoId by ShortsPlayerEngine.errorVideoId.collectAsStateWithLifecycle()
     val errorMessage by ShortsPlayerEngine.errorMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var commentsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var captionsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var preferredCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(preferredCaptionLang) {
+        ShortsPlayerEngine.setCaptionsTickerActive(preferredCaptionLang != null)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { ShortsPlayerEngine.setCaptionsTickerActive(false) }
+    }
 
     when (state) {
         is UiState.Loading -> {
@@ -213,9 +218,6 @@ fun ShortsScreen(
                         YtMusicRepository.youtubeCaptionCues(track.baseUrl).getOrNull().orEmpty()
                     }
                 }
-                val activeCaptionText = if (isActive && selectedCaption != null && captionCues.isNotEmpty()) {
-                    captionCues.lastOrNull { positionMs >= it.startMs && positionMs <= it.endMs }?.text
-                } else null
                 ShortVideoPage(
                     short = short,
                     isActive = isActive,
@@ -224,7 +226,7 @@ fun ShortsScreen(
                     playbackError = if (isActive && errorVideoId == short.videoId) errorMessage else null,
                     onRetryPlayback = { ShortsPlayerEngine.retry(context, short.videoId) },
                     bottomInset = contentPadding.calculateBottomPadding(),
-                    activeCaptionText = activeCaptionText,
+                    captionCues = captionCues,
                     captionsActive = selectedCaption != null,
                     onOpenCaptions = { captionsShort = short },
                     onTogglePlayPause = ShortsPlayerEngine::togglePlayPause,
@@ -442,7 +444,7 @@ private fun ShortVideoPage(
     playbackError: String?,
     onRetryPlayback: () -> Unit,
     bottomInset: androidx.compose.ui.unit.Dp,
-    activeCaptionText: String?,
+    captionCues: List<VideoCaptionCue>,
     captionsActive: Boolean,
     onOpenCaptions: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -578,13 +580,19 @@ private fun ShortVideoPage(
             }
         }
 
-        VideoCaptionOverlay(
-            text = activeCaptionText,
-            fullscreen = false,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 16.dp, end = 76.dp, bottom = bottomInset + 22.dp),
-        )
+        if (isActive && captionsActive && captionCues.isNotEmpty()) {
+            val positionMs by ShortsPlayerEngine.positionMs.collectAsStateWithLifecycle()
+            val activeCaptionText = captionCues.lastOrNull {
+                positionMs >= it.startMs && positionMs <= it.endMs
+            }?.text
+            VideoCaptionOverlay(
+                text = activeCaptionText,
+                fullscreen = false,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 76.dp, bottom = bottomInset + 22.dp),
+            )
+        }
 
         // Right-hand Liquid Glass action stack (Like, Comments, Captions, Share, Save — no Remix).
         Column(

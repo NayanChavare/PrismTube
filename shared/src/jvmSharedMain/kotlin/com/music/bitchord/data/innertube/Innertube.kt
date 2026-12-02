@@ -889,53 +889,57 @@ object Innertube {
             ),
         )
         var sawBotBlock = false
+        var refreshedVisitor = false
         for (c in clients) {
             if (c.profileId in skipProfiles) continue
-            val maxVisitorTries = if (c.supportsLogin) 1 else 2
+            val maxVisitorTries = if (c.supportsLogin || refreshedVisitor) 1 else 2
             var activeVisitor = ensureVisitorData(refresh = false)
             repeat(maxVisitorTries) { attempt ->
                 if (attempt > 0) {
+                    refreshedVisitor = true
                     activeVisitor = ensureVisitorData(refresh = true)
                 }
                 val activeCookie = cookie?.takeIf { c.supportsLogin }
                 val auth = activeCookie?.let(::sapisidFrom)?.let { sapisidHash(it, YOUTUBE_ORIGIN) }
                 val response = runCatching {
-                    client.post("https://youtubei.googleapis.com/youtubei/v1/player") {
-                        contentType(ContentType.Application.Json)
-                        parameter("prettyPrint", "false")
-                        header("User-Agent", c.userAgent)
-                        header("X-YouTube-Client-Name", c.clientId)
-                        header("X-YouTube-Client-Version", c.version)
-                        header("Origin", YOUTUBE_ORIGIN)
-                        header("Referer", "$YOUTUBE_ORIGIN/")
-                        activeVisitor?.let { header("X-Goog-Visitor-Id", it) }
-                        if (activeCookie != null && auth != null) {
-                            header("Cookie", activeCookie)
-                            header("Authorization", auth)
-                            header("X-Origin", YOUTUBE_ORIGIN)
-                        }
-                        setBody(
-                            buildJsonObject {
-                                putJsonObject("context") {
-                                    putJsonObject("client") {
-                                        put("clientName", c.clientName)
-                                        put("clientVersion", c.version)
-                                        put("deviceMake", c.deviceMake)
-                                        put("deviceModel", c.deviceModel)
-                                        put("osName", c.osName)
-                                        put("osVersion", c.osVersion)
-                                        c.androidSdk?.let { put("androidSdkVersion", it) }
-                                        activeVisitor?.let { put("visitorData", it) }
-                                        put("hl", currentLanguage)
-                                        put("gl", currentRegion)
+                    kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                        client.post("https://youtubei.googleapis.com/youtubei/v1/player") {
+                            contentType(ContentType.Application.Json)
+                            parameter("prettyPrint", "false")
+                            header("User-Agent", c.userAgent)
+                            header("X-YouTube-Client-Name", c.clientId)
+                            header("X-YouTube-Client-Version", c.version)
+                            header("Origin", YOUTUBE_ORIGIN)
+                            header("Referer", "$YOUTUBE_ORIGIN/")
+                            activeVisitor?.let { header("X-Goog-Visitor-Id", it) }
+                            if (activeCookie != null && auth != null) {
+                                header("Cookie", activeCookie)
+                                header("Authorization", auth)
+                                header("X-Origin", YOUTUBE_ORIGIN)
+                            }
+                            setBody(
+                                buildJsonObject {
+                                    putJsonObject("context") {
+                                        putJsonObject("client") {
+                                            put("clientName", c.clientName)
+                                            put("clientVersion", c.version)
+                                            put("deviceMake", c.deviceMake)
+                                            put("deviceModel", c.deviceModel)
+                                            put("osName", c.osName)
+                                            put("osVersion", c.osVersion)
+                                            c.androidSdk?.let { put("androidSdkVersion", it) }
+                                            activeVisitor?.let { put("visitorData", it) }
+                                            put("hl", currentLanguage)
+                                            put("gl", currentRegion)
+                                        }
                                     }
-                                }
-                                put("contentCheckOk", true)
-                                put("racyCheckOk", true)
-                                put("videoId", videoId)
-                            },
-                        )
-                    }.body<JsonObject>()
+                                    put("contentCheckOk", true)
+                                    put("racyCheckOk", true)
+                                    put("videoId", videoId)
+                                },
+                            )
+                        }.body<JsonObject>()
+                    }
                 }.getOrNull() ?: return@repeat
 
                 val playability = response["playabilityStatus"] as? JsonObject
@@ -1221,6 +1225,8 @@ object Innertube {
         val atrUrl: String?,
         /** How far in [atrUrl] is due, per the response's own schedule. */
         val atrAfterSeconds: Long,
+        /** True when [postWeb] issued the tracking block (regular YouTube videos / Shorts). */
+        val useWebOrigin: Boolean = false,
     )
 
     /**
@@ -1250,23 +1256,53 @@ object Innertube {
     suspend fun playbackTracking(videoId: String, signatureTimestamp: Int?): PlaybackTracking? {
         if (cookie == null) return null
         ensureSessionScope()
-        val response = postMusic("player") {
-            put("videoId", videoId)
-            put("contentCheckOk", true)
-            put("racyCheckOk", true)
-            // Real clients always describe where playback is happening; the
-            // response's tracking block is scoped to it.
-            putJsonObject("playbackContext") {
-                putJsonObject("contentPlaybackContext") {
-                    put("html5Preference", "HTML5_PREF_WANTS")
-                    put("referer", "$MUSIC_ORIGIN/watch?v=$videoId")
-                    signatureTimestamp?.let { put("signatureTimestamp", it) }
+        val musicResponse = runCatching {
+            postMusic("player") {
+                put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("referer", "$MUSIC_ORIGIN/watch?v=$videoId")
+                        signatureTimestamp?.let { put("signatureTimestamp", it) }
+                    }
                 }
             }
+        }.getOrNull()
+        val musicTracking = musicResponse?.get("playbackTracking") as? JsonObject
+        val musicPlaybackUrl = musicTracking?.trackingUrl("videostatsPlaybackUrl")
+        if (musicTracking != null && musicPlaybackUrl != null) {
+            return PlaybackTracking(
+                playbackUrl = musicPlaybackUrl,
+                watchtimeUrl = musicTracking.trackingUrl("videostatsWatchtimeUrl"),
+                atrUrl = musicTracking.trackingUrl("atrUrl"),
+                atrAfterSeconds = musicTracking["atrUrl"]?.jsonObject
+                    ?.get("elapsedMediaTimeSeconds")?.jsonPrimitive?.contentOrNull
+                    ?.toLongOrNull() ?: DEFAULT_ATR_SECONDS,
+                useWebOrigin = false,
+            )
         }
-        val tracking = response["playbackTracking"]?.jsonObject
-        if (tracking == null) {
-            val playability = response["playabilityStatus"]?.jsonObject
+
+        // Regular YouTube videos and Shorts often omit tracking on WEB_REMIX; ask WEB player directly.
+        val webResponse = runCatching {
+            postWeb("player") {
+                put("videoId", videoId)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") {
+                        put("html5Preference", "HTML5_PREF_WANTS")
+                        put("referer", "$YOUTUBE_ORIGIN/watch?v=$videoId")
+                        signatureTimestamp?.let { put("signatureTimestamp", it) }
+                    }
+                }
+            }
+        }.getOrNull()
+        val webTracking = webResponse?.get("playbackTracking") as? JsonObject
+        val webPlaybackUrl = webTracking?.trackingUrl("videostatsPlaybackUrl")
+        if (webTracking == null || webPlaybackUrl == null) {
+            val playability = (webResponse ?: musicResponse)?.get("playabilityStatus")?.jsonObject
             Log.w(
                 TAG,
                 "player response has no playbackTracking for $videoId " +
@@ -1276,14 +1312,14 @@ object Innertube {
             )
             return null
         }
-        val playbackUrl = tracking.trackingUrl("videostatsPlaybackUrl") ?: return null
         return PlaybackTracking(
-            playbackUrl = playbackUrl,
-            watchtimeUrl = tracking.trackingUrl("videostatsWatchtimeUrl"),
-            atrUrl = tracking.trackingUrl("atrUrl"),
-            atrAfterSeconds = tracking["atrUrl"]?.jsonObject
+            playbackUrl = webPlaybackUrl,
+            watchtimeUrl = webTracking.trackingUrl("videostatsWatchtimeUrl"),
+            atrUrl = webTracking.trackingUrl("atrUrl"),
+            atrAfterSeconds = webTracking["atrUrl"]?.jsonObject
                 ?.get("elapsedMediaTimeSeconds")?.jsonPrimitive?.contentOrNull
                 ?.toLongOrNull() ?: DEFAULT_ATR_SECONDS,
+            useWebOrigin = true,
         )
     }
 
@@ -1304,19 +1340,17 @@ object Innertube {
      * the same thing, it is an ambiguous request whose resolution is Google's
      * to decide.
      */
-    suspend fun pingPlayback(baseUrl: String, cpn: String) = pingStats(baseUrl, cpn) {}
+    suspend fun pingPlayback(baseUrl: String, cpn: String, useWebOrigin: Boolean = false) =
+        pingStats(baseUrl, cpn, useWebOrigin) {}
 
-    /**
-     * The follow-up ping reporting how much of the track was actually heard.
-     * A history entry with no watchtime behind it reads as a skip, so it
-     * carries little weight in recommendations — [seconds] is what makes the
-     * play count. `st`/`et` are the watched segment's bounds, in seconds.
-     *
-     * @param final whether this is the last report for the play, which is what
-     *   lets Google close the play out rather than leave it looking abandoned.
-     */
-    suspend fun pingWatchtime(baseUrl: String, cpn: String, seconds: Long, final: Boolean = false) =
-        pingStats(baseUrl, cpn) {
+    suspend fun pingWatchtime(
+        baseUrl: String,
+        cpn: String,
+        seconds: Long,
+        final: Boolean = false,
+        useWebOrigin: Boolean = false,
+    ) =
+        pingStats(baseUrl, cpn, useWebOrigin) {
             parameter("st", "0")
             parameter("et", seconds.toString())
             // Where the playhead is, as distinct from how much was watched.
@@ -1327,22 +1361,14 @@ object Innertube {
             if (final) parameter("final", "1")
         }
 
-    /**
-     * The `atr` ping, fired a few seconds into a play.
-     *
-     * Not analytics garnish. It is the third leg of the sequence a real client
-     * performs — playback, atr, watchtime — and the one that distinguishes a
-     * play that started from a play that happened. Its base URL already carries
-     * `ver`, `c` and `cver`, so unlike the others it is sent as-is.
-     */
-    suspend fun pingAtr(baseUrl: String, cpn: String): Int {
+    suspend fun pingAtr(baseUrl: String, cpn: String, useWebOrigin: Boolean = false): Int {
         // Playback can outlive the Activity that restored the session. Ensure
         // the selected profile's headers exist before this first history ping.
         if (cookie != null) ensureSessionScope()
         val session = scope
         return client.get(baseUrl) {
             parameter("cpn", cpn)
-            statsHeaders(session)
+            statsHeaders(session, useWebOrigin)
         }.status.value
     }
 
@@ -1350,14 +1376,15 @@ object Innertube {
     private suspend fun pingStats(
         baseUrl: String,
         cpn: String,
+        useWebOrigin: Boolean = false,
         extras: HttpRequestBuilder.() -> Unit,
     ): Int {
         if (cookie != null) ensureSessionScope()
         val session = scope
         return client.get(baseUrl) {
             parameter("ver", "2")
-            parameter("c", "WEB_REMIX")
-            parameter("cver", webRemixVersion)
+            parameter("c", if (useWebOrigin) "WEB" else "WEB_REMIX")
+            parameter("cver", if (useWebOrigin) WEB_CLIENT_VERSION else webRemixVersion)
             parameter("cpn", cpn)
             // What the web client says about itself. Cheap, and the pings are
             // weighted by how much they look like a real session.
@@ -1369,7 +1396,7 @@ object Innertube {
             parameter("hl", currentLanguage.replace('-', '_'))
             parameter("cr", currentRegion)
             extras()
-            statsHeaders(session)
+            statsHeaders(session, useWebOrigin)
         }.status.value
     }
 
@@ -1379,17 +1406,18 @@ object Innertube {
      * player response; sending fewer is what makes a ping land somewhere other
      * than the listener's own history.
      */
-    private fun HttpRequestBuilder.statsHeaders(session: SessionScope?) {
-        header("X-Origin", MUSIC_ORIGIN)
-        header("Origin", MUSIC_ORIGIN)
-        header("Referer", "$MUSIC_ORIGIN/")
+    private fun HttpRequestBuilder.statsHeaders(session: SessionScope?, useWebOrigin: Boolean = false) {
+        val origin = if (useWebOrigin) YOUTUBE_ORIGIN else MUSIC_ORIGIN
+        header("X-Origin", origin)
+        header("Origin", origin)
+        header("Referer", "$origin/")
         header("User-Agent", WEB_USER_AGENT)
         visitorData?.let { header("X-Goog-Visitor-Id", it) }
         cookie?.let { c ->
             header("Cookie", c)
             header("X-Goog-AuthUser", authUserFor(session))
             pageIdFor(session)?.let { header("X-Goog-PageId", it) }
-            sapisidFrom(c)?.let { header("Authorization", sapisidHash(it)) }
+            sapisidFrom(c)?.let { header("Authorization", sapisidHash(it, origin)) }
         }
     }
 

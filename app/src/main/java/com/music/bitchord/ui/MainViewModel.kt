@@ -1600,6 +1600,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        val watchPrefs = getApplication<android.app.Application>()
+            .getSharedPreferences("local_watch_history", android.content.Context.MODE_PRIVATE)
+        com.music.bitchord.data.LocalWatchHistory.bindStorage(
+            load = { watchPrefs.getString("entries", null) },
+            save = { raw -> watchPrefs.edit().putString("entries", raw).apply() },
+        )
         startSearchPipeline()
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
@@ -1617,6 +1623,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // drop(1): the current value is just the count so far, not a play.
             PlaybackTracker.registeredPlays.drop(1).collect { homeStale = true }
+        }
+        viewModelScope.launch {
+            com.music.bitchord.data.LocalWatchHistory.revision.drop(1).collect {
+                homeStale = true
+                if (_history.value is UiState.Success || _signedIn.value.not()) {
+                    loadHistory()
+                }
+            }
         }
         viewModelScope.launch {
             BoundedContextRequests.snapshot.collect { snapshot ->
@@ -2214,11 +2228,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun loadHistory() {
         if (!_signedIn.value) {
-            _history.value = UiState.Error(text(R.string.history_sign_in_required))
+            val local = com.music.bitchord.data.LocalWatchHistory.entries()
+            _history.value = if (local.isEmpty()) {
+                UiState.Error(text(R.string.history_sign_in_required))
+            } else {
+                UiState.Success(local)
+            }
             return
         }
         val identity = listenerKey()
-        _history.value = UiState.Loading
+        if (_history.value !is UiState.Success) {
+            _history.value = UiState.Loading
+        }
         viewModelScope.launch {
             val next = YtMusicRepository.history().fold(
                 onSuccess = { songs ->
@@ -2235,12 +2256,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun removeFromHistory(token: String, onSuccess: () -> Unit = {}, onFailure: (Throwable) -> Unit = {}) {
         viewModelScope.launch {
             YtMusicRepository.removeFromHistory(token).onSuccess {
-                // Optimistically remove only the first entry whose feedbackToken matches, so the list updates immediately without a loading flash
+                // Optimistically remove matching entries immediately (covers both remote & local tokens)
                 val current = _history.value
                 if (current is UiState.Success) {
-                    _history.value = current.copy(data = current.data.filterNot { it.feedbackToken == token })
+                    val target = current.data.firstOrNull { it.feedbackToken == token }
+                    target?.videoId?.let(com.music.bitchord.data.LocalWatchHistory::removeByVideoId)
+                    _history.value = current.copy(data = current.data.filterNot {
+                        it.feedbackToken == token || (target != null && it.videoId == target.videoId)
+                    })
                 }
-                // Invalidate the in-memory history cache so the next load fetches fresh data from YouTube
                 YtMusicRepository.invalidateHistoryCache()
                 onSuccess()
             }.onFailure {

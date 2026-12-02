@@ -474,8 +474,8 @@ class MainActivity : AppCompatActivity() {
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
-            LaunchedEffect(composeView) {
-                applyPerformanceMode(false, performanceRefreshRate, composeView)
+            LaunchedEffect(composeView, highPerformance, performanceRefreshRate) {
+                applyPerformanceMode(highPerformance, performanceRefreshRate, composeView)
             }
             val darkTheme = when (theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -1717,10 +1717,12 @@ private fun BitChordApp(
                 // Any list too long to fit the window goes this way too, whatever
                 // page it came from: a whole library in the player is a whole
                 // library re-sent to every media controller on each queue edit.
-                val boundedSong = songs.getOrNull(index)
+        val boundedSong = songs.getOrNull(index)
         optimisticWatchSong = if (boundedSong?.isVideo == true) boundedSong else null
         if (boundedSong?.isVideo == true) {
             MusicVideoEngine.prewarmForVideo(context, boundedSong.videoId)
+            com.music.bitchord.data.LocalWatchHistory.record(boundedSong)
+            YtMusicRepository.invalidateHistoryCache()
         }
         val bounded = boundedContext || songs.size > BoundedQueuePlanner.MAX_PHYSICAL_CONTEXT
                 if (bounded && !CastController.state.value.casting) {
@@ -1803,6 +1805,8 @@ private fun BitChordApp(
             optimisticWatchSong = if (song.isVideo) song else null
             if (song.isVideo) {
                 MusicVideoEngine.prewarmForVideo(context, song.videoId)
+                com.music.bitchord.data.LocalWatchHistory.record(song)
+                YtMusicRepository.invalidateHistoryCache()
             }
             c.playSongs(oneOffQueue, 0)
             if (song.isVideo && !showNowPlaying) {
@@ -1814,6 +1818,8 @@ private fun BitChordApp(
     /** Plays a Short in the isolated [ShortsPlayerEngine] without creating or touching any Mini Player. */
     val playShortInPlace: (ShortVideo) -> Unit = { short ->
         activeShort = short
+        com.music.bitchord.data.LocalWatchHistory.record(short.toSong())
+        YtMusicRepository.invalidateHistoryCache()
         if (controller?.isPlaying == true) {
             controller?.pause()
         }
@@ -3161,17 +3167,26 @@ private fun BitChordApp(
             MaterialTheme.colorScheme.background
         }
 
+        val inShortsTab = selectedTab == TAB_SHORTS && visibleEntry == null && detail == null
+        val watchOpaqueCover = watchFullscreen ||
+            (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
+        val captureAppBackdrop = glassSamplesBackdrop && !watchOpaqueCover
+        val captureFeedLayers = !watchOpaqueCover && !inShortsTab
+
         Row(
             Modifier
                 .fillMaxSize()
-                .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
+                .then(
+                    if (watchOpaqueCover || inShortsTab) Modifier
+                    else Modifier.snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
+                ),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .hazeSource(hazeState)
-                        .then(if (glassSamplesBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
+                        .then(if (watchOpaqueCover) Modifier else Modifier.hazeSource(hazeState))
+                        .then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
                 ) {
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
@@ -3213,7 +3228,8 @@ private fun BitChordApp(
                         }
                     },
                     modifier = Modifier
-                        .hazeSource(feedHazeState)
+                        .drawWithContent { if (!watchOpaqueCover) drawContent() }
+                        .then(if (captureFeedLayers) Modifier.hazeSource(feedHazeState) else Modifier)
                         .then(
                             if (glassActive) {
                                 Modifier
@@ -3222,7 +3238,7 @@ private fun BitChordApp(
                                     // whole page into one for no reader is the
                                     // cost that setting exists to remove.
                                     .then(
-                                        if (glassSamplesBackdrop) {
+                                        if (glassSamplesBackdrop && captureFeedLayers) {
                                             Modifier.layerBackdrop(feedBackdrop)
                                         } else {
                                             Modifier
@@ -3950,27 +3966,30 @@ private fun BitChordApp(
                             (header * fadeRamp)).coerceIn(0f, 1f)
                     }
                 }
-                if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
-                    BottomFadeScrim(
-                        pageColor = chromePageColor,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .rotate(180f)
-                            .graphicsLayer { alpha = topFadeAlpha },
-                    )
-                } else {
-                    TopFadeBlur(
-                        hazeState = feedHazeState,
-                        pageColor = chromePageColor,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .graphicsLayer { alpha = topFadeAlpha },
-                    )
+                if (!watchOpaqueCover && !inShortsTab) {
+                    if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
+                        BottomFadeScrim(
+                            pageColor = chromePageColor,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .rotate(180f)
+                                .graphicsLayer { alpha = topFadeAlpha },
+                        )
+                    } else {
+                        TopFadeBlur(
+                            hazeState = feedHazeState,
+                            pageColor = chromePageColor,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .graphicsLayer { alpha = topFadeAlpha },
+                        )
+                    }
                 }
 
-                CompositionLocalProvider(LocalAppBackdrop provides feedBackdrop) {
-                    FrostedTopBar(
-                    title = when (route) {
+                if (!watchOpaqueCover) {
+                    CompositionLocalProvider(LocalAppBackdrop provides feedBackdrop) {
+                        FrostedTopBar(
+                            title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
@@ -4000,7 +4019,7 @@ private fun BitChordApp(
                     },
                     transparentBackdrop = true,
                     artworkPageChrome = true,
-                    backButtonHazeState = feedHazeState,
+                    backButtonHazeState = if (captureFeedLayers) feedHazeState else null,
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
                     scrolled = {
                         when {
@@ -4304,6 +4323,7 @@ private fun BitChordApp(
                         }
                     },
                 )
+                    }
                 }
 
                 if (watchInActivity && activeWatchSong != null) {

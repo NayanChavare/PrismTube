@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.innertube.InnerTubeXResolver
+import com.music.bitchord.data.innertube.PlaybackTracker
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
 import java.util.Collections
@@ -104,14 +105,26 @@ object ShortsPlayerEngine {
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     private var positionJob: Job? = null
+    @Volatile
+    private var captionsTickerActive = false
+
+    fun setCaptionsTickerActive(active: Boolean) {
+        captionsTickerActive = active
+        if (!active) {
+            positionJob?.cancel()
+            positionJob = null
+        } else if (_isPlaying.value) {
+            startPositionTicker()
+        }
+    }
 
     private fun startPositionTicker() {
-        if (positionJob?.isActive == true) return
+        if (!captionsTickerActive || positionJob?.isActive == true) return
         positionJob = scope.launch {
-            while (isActive) {
+            while (isActive && captionsTickerActive) {
                 val exo = player ?: break
                 _positionMs.value = exo.currentPosition.coerceAtLeast(0L)
-                delay(120L)
+                delay(180L)
             }
         }
     }
@@ -128,6 +141,7 @@ object ShortsPlayerEngine {
 
         override fun onRenderedFirstFrame() {
             _renderedVideoId.value = loadedId
+            loadedId?.let(PlaybackTracker::onPlaying)
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -150,7 +164,7 @@ object ShortsPlayerEngine {
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(8_000, 20_000, 300, 750)
+                .setBufferDurationsMs(6_000, 15_000, 250, 600)
                 .build(),
         )
         .setAudioAttributes(

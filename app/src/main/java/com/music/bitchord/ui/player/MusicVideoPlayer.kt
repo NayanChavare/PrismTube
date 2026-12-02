@@ -85,6 +85,7 @@ object MusicVideoEngine {
     private const val SEEK_DRIFT_MS = 450L
     private const val IGNORE_DRIFT_MS = 25L
     private const val SYNC_EVERY_MS = 250L
+    private const val IDLE_SYNC_MS = 450L
 
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
@@ -406,7 +407,7 @@ object MusicVideoEngine {
         }
         holdTimeoutJob?.cancel()
         holdTimeoutJob = scope.launch {
-            delay(10_000L)
+            delay(5_000L)
             if (awaitingFirstFrameForId == videoId) {
                 releaseAudioHold(videoId)
             }
@@ -617,40 +618,41 @@ object MusicVideoEngine {
         if (syncJob?.isActive == true) return
         syncJob = scope.launch {
             while (isActive) {
-                sync()
-                delay(SYNC_EVERY_MS)
+                val intervalMs = sync()
+                delay(intervalMs)
             }
         }
     }
 
     /** Holds the picture to the audio: same play state, same rate, the same moment. */
-    private fun sync() {
-        val audio = controller ?: return
-        val exo = player ?: return
-        if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return
-        if (awaitingFirstFrameForId == loadedId) return
+    private fun sync(): Long {
+        val audio = controller ?: return IDLE_SYNC_MS
+        val exo = player ?: return IDLE_SYNC_MS
+        if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return IDLE_SYNC_MS
+        if (awaitingFirstFrameForId == loadedId) return SYNC_EVERY_MS
         val speed = audio.playbackParameters.speed
         val audioPos = audio.currentPosition
         val now = System.currentTimeMillis()
         if (!audio.isPlaying) {
             exo.playWhenReady = false
             setSpeed(exo, speed)
-            // Paused: align the exact frame once, then stop the 100ms polling loop to save battery.
+            // Paused: align the exact frame once, then stop the polling loop to save battery.
             if (abs(exo.currentPosition - audioPos) > 40L && now - lastSeekAt > 120L) seek(exo, audioPos)
             syncJob?.cancel()
             syncJob = null
-            return
+            return IDLE_SYNC_MS
         }
         exo.playWhenReady = true
-        if (exo.playbackState == Player.STATE_BUFFERING) return
+        if (exo.playbackState == Player.STATE_BUFFERING) return SYNC_EVERY_MS
         val drift = exo.currentPosition - audioPos
         if (abs(drift) > SEEK_DRIFT_MS) {
             if (now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos + seekLeadMs)
-            return
+            return SYNC_EVERY_MS
         }
         // Catch up (or wait) over about a second, rather than jumping.
         val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 1000f).coerceIn(-0.1f, 0.1f) else 0f
         setSpeed(exo, speed * (1f + nudge))
+        return if (abs(drift) > IGNORE_DRIFT_MS) SYNC_EVERY_MS else IDLE_SYNC_MS
     }
 
     private fun seek(exo: ExoPlayer, positionMs: Long) {

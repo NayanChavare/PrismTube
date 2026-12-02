@@ -1,6 +1,7 @@
 package com.music.bitchord.data.innertube
 
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -172,7 +173,7 @@ object PlaybackTracker {
             val atrUrl = current.tracking.atrUrl
             if (atrUrl != null) {
                 scope.launch(TrackLog.about(videoId)) {
-                    runCatching { Innertube.pingAtr(atrUrl, current.cpn) }
+                    runCatching { Innertube.pingAtr(atrUrl, current.cpn, current.tracking.useWebOrigin) }
                         .onFailure { TrackLog.w(TAG, "atr ping failed for $videoId: ${it.message}") }
                 }
             }
@@ -249,22 +250,21 @@ object PlaybackTracker {
         // through [StreamResolver] so it is shared with — and usually already
         // warmed by — the resolve that is starting this very track.
         val signatureTimestamp = StreamResolver.signatureTimestamp(videoId)
-        if (signatureTimestamp == null) {
-            TrackLog.w(TAG, "no signature timestamp yet; retrying history for $videoId")
-            return@withLock false
-        }
         val tracking = Innertube.playbackTracking(videoId, signatureTimestamp)
         if (tracking == null) {
+            if (signatureTimestamp == null) {
+                TrackLog.w(TAG, "no signature timestamp or tracking yet; retrying history for $videoId")
+                return@withLock false
+            }
             TrackLog.d(TAG, "no playback tracking for $videoId (guest, or the player declined)")
-            // A verdict, not a failure — asking again with the same timestamp
-            // gets the same answer.
             return@withLock true
         }
         val fresh = Session(videoId, Innertube.newCpn(), tracking)
-        val status = Innertube.pingPlayback(tracking.playbackUrl, fresh.cpn)
+        val status = Innertube.pingPlayback(tracking.playbackUrl, fresh.cpn, tracking.useWebOrigin)
         session = fresh
+        YtMusicRepository.invalidateHistoryCache()
         _registeredPlays.value++
-        TrackLog.d(TAG, "history entry created for $videoId (HTTP $status)")
+        TrackLog.d(TAG, "history entry created for $videoId (HTTP $status, web=${tracking.useWebOrigin})")
         true
     }
 
@@ -275,7 +275,7 @@ object PlaybackTracker {
         if (!final && positionSeconds <= target.reportedSeconds) return
         target.flushingTo = maxOf(target.flushingTo, positionSeconds)
         lock.withLock {
-            val status = Innertube.pingWatchtime(url, target.cpn, positionSeconds, final)
+            val status = Innertube.pingWatchtime(url, target.cpn, positionSeconds, final, target.tracking.useWebOrigin)
             target.reportedSeconds = maxOf(target.reportedSeconds, positionSeconds)
             TrackLog.d(
                 TAG,

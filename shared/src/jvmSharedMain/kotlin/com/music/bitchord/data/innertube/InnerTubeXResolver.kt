@@ -27,9 +27,12 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -212,6 +215,15 @@ object InnerTubeXResolver {
     /** Paired audio returned during a recent [extractVideo] call so audio+video resolves share one lookup. */
     private val pairedAudioCache = ConcurrentHashMap<String, Pair<Extracted, Long>>()
 
+    /** In-flight video resolves so prewarm, Shorts preload, and active play share one request. */
+    private val inFlightVideo = ConcurrentHashMap<String, Deferred<VideoStream?>>()
+
+    /** When InnerTubeX catalog stalls/fails on this network, skip directly to Morphe for 5 minutes. */
+    @Volatile
+    private var preferMorpheUntilMs: Long = 0L
+
+    private fun shouldTryMorpheFirst(): Boolean = MonotonicClock.nowMs() < preferMorpheUntilMs
+
     /**
      * InnerTubeX picks one format per ask and has no bitrate ceiling of its own:
      * [maxKbps] only chooses between its smallest and best rungs, and
@@ -247,13 +259,28 @@ object InnerTubeXResolver {
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
         // Premium's rung is ~256kbps; a ceiling under that couldn't keep it.
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
-        if (!requireM4a && !premiumOpus && maxKbps > LOW_KBPS && !uploaded && skipClients.isEmpty()) {
+        val canShareVideoResolve = !requireM4a && !premiumOpus && maxKbps > LOW_KBPS && !uploaded && skipClients.isEmpty()
+        if (canShareVideoResolve) {
             pairedAudioCache.remove(videoId)?.let { (cached, at) ->
                 if (MonotonicClock.nowMs() - at <= 30_000L && cached.profileId !in excludedFor(videoId)) {
                     minted[cached.url] = cached
                     return cached
                 }
             }
+            // If extractVideo is already running for this videoId (e.g. Watch prewarm), await it once to reuse its paired audio.
+            inFlightVideo.entries.firstOrNull { it.key.startsWith("$videoId:") }?.value?.let { pendingVideo ->
+                runCatching { pendingVideo.await() }
+                pairedAudioCache.remove(videoId)?.let { (cached, at) ->
+                    if (MonotonicClock.nowMs() - at <= 30_000L && cached.profileId !in excludedFor(videoId)) {
+                        minted[cached.url] = cached
+                        return cached
+                    }
+                }
+            }
+        }
+        val excludedSet = excludedFor(videoId) + skipClients
+        if (!uploaded && !premiumOpus && shouldTryMorpheFirst()) {
+            morpheFallbackAudio(videoId, maxKbps, requireM4a, excludedSet)?.let { return it }
         }
         val stream = try {
             extractor.extract(
@@ -261,7 +288,7 @@ object InnerTubeXResolver {
                 hints = ContentHints(isUploaded = true.takeIf { uploaded })
                     .withPremium(premiumOpus)
                     .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-                excludedClients = excludedFor(videoId) + skipClients,
+                excludedClients = excludedSet,
                 audioQuality = when {
                     requireM4a -> AudioQuality.MP4
                     maxKbps <= LOW_KBPS -> AudioQuality.LOW
@@ -281,8 +308,10 @@ object InnerTubeXResolver {
                 videoId = videoId,
                 maxKbps = maxKbps,
                 requireM4a = requireM4a,
-                skipProfiles = excludedFor(videoId) + skipClients,
-            )
+                skipProfiles = excludedSet,
+            )?.also {
+                preferMorpheUntilMs = MonotonicClock.nowMs() + MORPHE_FAST_PATH_MS
+            }
         }
         _lastBotBlocked.value = false
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
@@ -344,9 +373,37 @@ object InnerTubeXResolver {
         skipClients: Set<String> = emptySet(),
         ageRestricted: Boolean = false,
     ): VideoStream? {
+        if (skipClients.isNotEmpty() || ageRestricted) {
+            return extractVideoUncached(videoId, maxHeight, skipClients, ageRestricted)
+        }
+        val key = "$videoId:$maxHeight"
+        inFlightVideo[key]?.let { return it.await() }
+        val job = scope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
+            extractVideoUncached(videoId, maxHeight, emptySet(), false)
+        }
+        val existing = inFlightVideo.putIfAbsent(key, job)
+        if (existing != null) {
+            job.cancel()
+            return existing.await()
+        }
+        job.invokeOnCompletion { inFlightVideo.remove(key, job) }
+        job.start()
+        return job.await()
+    }
+
+    private suspend fun extractVideoUncached(
+        videoId: String,
+        maxHeight: Int,
+        skipClients: Set<String>,
+        ageRestricted: Boolean,
+    ): VideoStream? {
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+        val excludedSet = excludedFor(videoId) + skipClients
+        if (!ageRestricted && shouldTryMorpheFirst()) {
+            morpheFallbackVideo(videoId, maxHeight, excludedSet)?.let { return it }
+        }
         var extractError: Exception? = null
         val stream = try {
             extractor.extract(
@@ -356,7 +413,7 @@ object InnerTubeXResolver {
                     wantVideo = true,
                     maxVideoHeight = maxHeight,
                 ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-                excludedClients = excludedFor(videoId) + skipClients,
+                excludedClients = excludedSet,
                 audioQuality = AudioQuality.AUTO,
                 clientPlaybackNonce = generateClientPlaybackNonce(),
             )
@@ -370,8 +427,11 @@ object InnerTubeXResolver {
             morpheFallbackVideo(
                 videoId = videoId,
                 maxHeight = maxHeight,
-                skipProfiles = excludedFor(videoId) + skipClients,
-            )?.let { return it }
+                skipProfiles = excludedSet,
+            )?.let {
+                preferMorpheUntilMs = MonotonicClock.nowMs() + MORPHE_FAST_PATH_MS
+                return it
+            }
             if (extractError != null) throw extractError
             return null
         }
@@ -560,6 +620,8 @@ object InnerTubeXResolver {
     fun onSessionChanged() {
         excluded.clear()
         minted.clear()
+        pairedAudioCache.clear()
+        preferMorpheUntilMs = 0L
         _lastBotBlocked.value = false
         // A new cookie or visitor means a new player config and PoToken binding.
         if (prefs != null) warm(0)
@@ -576,6 +638,7 @@ object InnerTubeXResolver {
     private const val PLAYER_CONFIG_URL =
         "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
     private const val LOW_KBPS = 64
+    private const val MORPHE_FAST_PATH_MS = 5 * 60 * 1000L
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256
     private const val EXCLUDE_MS = 10 * 60 * 1000L

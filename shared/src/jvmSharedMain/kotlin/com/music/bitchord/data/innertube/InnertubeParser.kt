@@ -644,6 +644,87 @@ object InnertubeParser {
         )
     }
 
+    /** Parses YouTube Watch History (`FEhistory` via `WEB`) into playable [Song] entries (newest first). */
+    fun parseWebHistory(response: JsonObject): List<Song> {
+        val seen = HashSet<String>()
+        val out = mutableListOf<Song>()
+
+        fun extractFeedbackToken(renderer: JsonObject): String? {
+            renderer.o("menu").o("menuRenderer").a("items").orEmpty().forEach { item ->
+                val obj = item as? JsonObject ?: return@forEach
+                val ep = obj.o("menuServiceItemRenderer").o("serviceEndpoint")
+                val token = ep.o("feedbackEndpoint").s("feedbackToken")
+                if (!token.isNullOrBlank()) return token
+            }
+            return null
+        }
+
+        fun walk(element: JsonElement?) {
+            when (element) {
+                is JsonObject -> {
+                    element["videoRenderer"]?.let { it as? JsonObject }?.let { r ->
+                        parseWebVideoRenderer(r)?.let { song ->
+                            if (seen.add(song.videoId)) {
+                                out += song.copy(feedbackToken = extractFeedbackToken(r))
+                            }
+                        }
+                        return
+                    }
+                    element["lockupViewModel"]?.let { it as? JsonObject }?.let { r ->
+                        parseLockupVideo(r)?.let { song ->
+                            if (seen.add(song.videoId)) out += song
+                        }
+                        return
+                    }
+                    element["shortsLockupViewModel"]?.let { it as? JsonObject }?.let { r ->
+                        val endpoint = r.o("onTap").o("innertubeCommand").o("reelWatchEndpoint")
+                        val videoId = endpoint.s("videoId")
+                        if (videoId != null && seen.add(videoId)) {
+                            val meta = r.o("overlayMetadata")
+                            val title = meta.o("primaryText").s("content")?.takeIf { it.isNotBlank() } ?: "Short"
+                            val secondary = meta.o("secondaryText").s("content").orEmpty()
+                            val thumb = r.o("thumbnailViewModel").o("thumbnailViewModel").o("image").a("sources").best()
+                                ?: endpoint.o("thumbnail").a("thumbnails").best()
+                                ?: "https://i.ytimg.com/vi/$videoId/frame0.jpg"
+                            out += Song(
+                                videoId = videoId,
+                                title = title,
+                                artist = secondary.ifBlank { "Shorts" },
+                                thumbnailUrl = thumb,
+                                isVideo = true,
+                            )
+                        }
+                        return
+                    }
+                    element["reelItemRenderer"]?.let { it as? JsonObject }?.let { r ->
+                        val videoId = r.s("videoId")
+                            ?: r.o("navigationEndpoint").o("reelWatchEndpoint").s("videoId")
+                        if (videoId != null && seen.add(videoId)) {
+                            val title = r.o("headline").webText().ifBlank { "Short" }
+                            val views = r.o("viewCountText").webText()
+                            val thumb = r.o("thumbnail").a("thumbnails").best()
+                                ?: "https://i.ytimg.com/vi/$videoId/frame0.jpg"
+                            out += Song(
+                                videoId = videoId,
+                                title = title,
+                                artist = views.ifBlank { "Shorts" },
+                                thumbnailUrl = thumb,
+                                isVideo = true,
+                            )
+                        }
+                        return
+                    }
+                    for (value in element.values) walk(value)
+                }
+                is JsonArray -> for (item in element) walk(item)
+                else -> Unit
+            }
+        }
+
+        walk(response)
+        return out
+    }
+
     /** Parses related/up-next videos from `youtube.com/youtubei/v1/next` (`WEB`). */
     fun parseWebNextRelated(response: JsonObject): List<Song> {
         val seen = HashSet<String>()

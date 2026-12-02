@@ -306,13 +306,33 @@ object YtMusicRepository {
      */
     private suspend fun fetchHistory(): List<Song> = historyLock.withLock {
         val cookie = Innertube.cookie
+        if (cookie == null) return@withLock LocalWatchHistory.entries()
         // Recents and Top Picks both want the history the moment Home opens;
         // whichever asks second waits for the first and shares its answer
         // instead of sending the same request again.
-        historyMemo?.takeIf { it.cookie == cookie && System.currentTimeMillis() - it.at < HISTORY_SHARE_MS }
-            ?.let { return@withLock it.songs }
-        InnertubeParser.collectSongsDeep(Innertube.browse(HISTORY)).distinctBy { it.videoId }
-            .also { historyMemo = HistoryMemo(cookie, System.currentTimeMillis(), it) }
+        val remote = historyMemo?.takeIf { it.cookie == cookie && System.currentTimeMillis() - it.at < HISTORY_SHARE_MS }
+            ?.songs
+            ?: coroutineScope {
+                val webHistoryDeferred = async {
+                    runCatching { InnertubeParser.parseWebHistory(Innertube.webBrowse(WEB_HISTORY)) }
+                        .getOrDefault(emptyList())
+                }
+                val musicHistoryDeferred = async {
+                    runCatching { InnertubeParser.collectSongsDeep(Innertube.browse(HISTORY)) }
+                        .getOrDefault(emptyList())
+                }
+                val webVideos = webHistoryDeferred.await()
+                val musicSongs = musicHistoryDeferred.await()
+                val merged = LinkedHashMap<String, Song>(webVideos.size + musicSongs.size)
+                webVideos.forEach { merged[it.videoId] = it }
+                musicSongs.forEach { song ->
+                    merged.putIfAbsent(song.videoId, song)
+                }
+                merged.values.toList().also {
+                    historyMemo = HistoryMemo(cookie, System.currentTimeMillis(), it)
+                }
+            }
+        LocalWatchHistory.mergeWithRemote(remote)
     }
 
     private val historyLock = Mutex()
@@ -340,6 +360,10 @@ object YtMusicRepository {
 
     /** Removes a track from the account's listening history via its feedback token. */
     suspend fun removeFromHistory(token: String): Result<Unit> = call("removeFromHistory") {
+        if (token.startsWith("local:")) {
+            LocalWatchHistory.removeByVideoId(token.removePrefix("local:"))
+            return@call
+        }
         Innertube.sendFeedback(token)
     }
 
@@ -437,6 +461,7 @@ object YtMusicRepository {
     }
 
     private const val HISTORY = "FEmusic_history"
+    private const val WEB_HISTORY = "FEhistory"
     const val RECENT_TITLE = "Recents"
 
     /** Enough to scroll through, short of turning the shelf into the history page. */
