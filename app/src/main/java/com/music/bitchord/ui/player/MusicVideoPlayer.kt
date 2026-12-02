@@ -223,7 +223,9 @@ object MusicVideoEngine {
                 audio.pause()
             }
         }
-        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            sync()
+        }
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
