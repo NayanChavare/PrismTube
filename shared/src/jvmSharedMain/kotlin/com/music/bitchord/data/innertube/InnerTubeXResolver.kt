@@ -111,7 +111,7 @@ object InnerTubeXResolver {
             runCatching {
                 innerTube.cookie = Innertube.cookie
                 innerTube.visitorData = Innertube.ensureVisitorData()
-                innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+                innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = ORIGINAL_AUDIO_HL)
                 extractor.prewarm()
             }.onFailure { if (it is CancellationException) throw it }
                 .onFailure { TrackLog.w(TAG, "InnerTubeX warm-up failed: ${it.message}") }
@@ -259,7 +259,7 @@ object InnerTubeXResolver {
     ): Extracted? {
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
-        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = ORIGINAL_AUDIO_HL)
         // Premium's rung is ~256kbps; a ceiling under that couldn't keep it.
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
         val canShareVideoResolve = !requireM4a && !premiumOpus && maxKbps > LOW_KBPS && !uploaded && skipClients.isEmpty()
@@ -402,7 +402,7 @@ object InnerTubeXResolver {
     ): VideoStream? {
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
-        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
+        innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = ORIGINAL_AUDIO_HL)
         val excludedSet = excludedFor(videoId) + skipClients
         // Mirror Morphe YouTube: try direct no-JS ANDROID_VR / ANDROID_XR / VISIONOS clients first
         // for fast video + Shorts startup, falling back to InnerTubeX only if declined/unavailable.
@@ -499,6 +499,14 @@ object InnerTubeXResolver {
     private val _lastBotBlocked = MutableStateFlow(false)
     val lastBotBlocked: StateFlow<Boolean> = _lastBotBlocked.asStateFlow()
 
+    private fun selectPreferredAudio(audioFormats: List<Innertube.MorpheFormat>): List<Innertube.MorpheFormat> {
+        if (audioFormats.size <= 1) return audioFormats
+        return audioFormats.filter { it.isOriginalAudio }.takeIf { it.isNotEmpty() }
+            ?: audioFormats.filterNot { it.isDubbedAudio }.takeIf { it.isNotEmpty() }
+            ?: audioFormats.filter { it.audioIsDefault }.takeIf { it.isNotEmpty() }
+            ?: audioFormats
+    }
+
     private suspend fun morpheFallbackAudio(
         videoId: String,
         maxKbps: Int,
@@ -511,9 +519,11 @@ object InnerTubeXResolver {
             return null
         }
         _lastBotBlocked.value = false
-        val audioFormats = result.formats
-            .filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) }
-            .filter { if (requireM4a) it.mimeType.contains("mp4", ignoreCase = true) else true }
+        val audioFormats = selectPreferredAudio(
+            result.formats
+                .filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) }
+                .filter { if (requireM4a) it.mimeType.contains("mp4", ignoreCase = true) else true },
+        )
         val maxBps = if (maxKbps == Int.MAX_VALUE) Int.MAX_VALUE else maxKbps * 1000
         val picked = audioFormats
             .filter { it.bitrate <= maxBps }
@@ -555,9 +565,9 @@ object InnerTubeXResolver {
             .maxWithOrNull(compareBy<Innertube.MorpheFormat> { it.height }.thenBy { it.bitrate })
             ?: videoFormats.minByOrNull { it.height }
             ?: return null
-        val pickedAudio = result.formats
-            .filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) }
-            .maxByOrNull { it.bitrate }
+        val pickedAudio = selectPreferredAudio(
+            result.formats.filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) },
+        ).maxByOrNull { it.bitrate }
         val headers = mapOf("User-Agent" to result.userAgent)
         if (pickedAudio != null) {
             val extractedAudio = Extracted(
@@ -644,6 +654,7 @@ object InnerTubeXResolver {
         "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
     private const val LOW_KBPS = 64
     private const val MORPHE_FAST_PATH_MS = 5 * 60 * 1000L
+    private const val ORIGINAL_AUDIO_HL = "nb"
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256
     private const val EXCLUDE_MS = 10 * 60 * 1000L

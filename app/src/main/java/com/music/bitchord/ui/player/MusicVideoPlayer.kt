@@ -402,6 +402,11 @@ object MusicVideoEngine {
         }
     }
 
+    /** Clears any pending audio-hold and picture playback when another player (e.g. Shorts) takes over. */
+    fun pauseForExternalMedia() {
+        unload(clearHold = true)
+    }
+
     private fun armAudioHold(videoId: String) {
         awaitingFirstFrameForId = videoId
         val audio = controller

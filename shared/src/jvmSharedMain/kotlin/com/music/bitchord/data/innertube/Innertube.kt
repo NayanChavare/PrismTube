@@ -791,6 +791,8 @@ object Innertube {
         return emptyList()
     }
 
+    private const val MORPHE_ORIGINAL_AUDIO_HL = "nb"
+
     internal data class MorpheFormat(
         val itag: Int,
         val url: String,
@@ -799,9 +801,20 @@ object Innertube {
         val width: Int,
         val height: Int,
         val loudnessDb: Double?,
+        val audioTrackId: String? = null,
+        val audioTrackName: String? = null,
+        val audioIsDefault: Boolean = false,
+        val xtags: String? = null,
     ) {
         val isAudio: Boolean get() = mimeType.startsWith("audio/", ignoreCase = true)
         val isVideo: Boolean get() = mimeType.startsWith("video/", ignoreCase = true)
+        val isOriginalAudio: Boolean
+            get() = audioTrackId?.endsWith(".4") == true ||
+                audioTrackName?.contains("original", ignoreCase = true) == true ||
+                xtags?.contains("acont=original", ignoreCase = true) == true
+        val isDubbedAudio: Boolean
+            get() = xtags?.contains("acont=dubbed", ignoreCase = true) == true ||
+                audioTrackName?.contains("dubbed", ignoreCase = true) == true
     }
 
     internal data class MorphePlayerResult(
@@ -901,18 +914,27 @@ object Innertube {
                 supportsLogin = false,
             ),
         )
+        data class MorpheAttempt(
+            val result: MorphePlayerResult? = null,
+            val loginRequired: Boolean = false,
+            val botBlocked: Boolean = false,
+        )
+
         var sawBotBlock = false
         var refreshedVisitor = false
-        for (c in clients) {
-            if (c.profileId in skipProfiles) continue
-            val maxVisitorTries = if (c.supportsLogin || refreshedVisitor) 1 else 2
+        var sawAnonymousLoginRequired = false
+
+        suspend fun tryRequest(c: MorpheClient, useAuth: Boolean): MorpheAttempt {
+            val maxVisitorTries = if (useAuth || refreshedVisitor) 1 else 2
             var activeVisitor = ensureVisitorData(refresh = false)
+            var lastLoginRequired = false
+            var lastBotBlocked = false
             repeat(maxVisitorTries) { attempt ->
                 if (attempt > 0) {
                     refreshedVisitor = true
                     activeVisitor = ensureVisitorData(refresh = true)
                 }
-                val activeCookie = cookie?.takeIf { c.supportsLogin }
+                val activeCookie = cookie?.takeIf { useAuth && c.supportsLogin }
                 val auth = activeCookie?.let(::sapisidFrom)?.let { sapisidHash(it, YOUTUBE_ORIGIN) }
                 val response = runCatching {
                     kotlinx.coroutines.withTimeoutOrNull(4_500L) {
@@ -942,7 +964,9 @@ object Innertube {
                                             put("osVersion", c.osVersion)
                                             c.androidSdk?.let { put("androidSdkVersion", it) }
                                             activeVisitor?.let { put("visitorData", it) }
-                                            put("hl", currentLanguage)
+                                            // Per Morphe ForceOriginalAudioPatch: requesting un-dubbed hl="nb"
+                                            // avoids YouTube's auto-dubbing on single-track player clients.
+                                            put("hl", MORPHE_ORIGINAL_AUDIO_HL)
                                             put("gl", currentRegion)
                                         }
                                     }
@@ -958,10 +982,14 @@ object Innertube {
                 val playability = response["playabilityStatus"] as? JsonObject
                 val status = (playability?.get("status") as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val reason = (playability?.get("reason") as? JsonPrimitive)?.contentOrNull.orEmpty()
-                if (status.equals("LOGIN_REQUIRED", ignoreCase = true) &&
-                    reason.contains("bot", ignoreCase = true)
-                ) {
-                    sawBotBlock = true
+                if (status.equals("LOGIN_REQUIRED", ignoreCase = true)) {
+                    lastLoginRequired = true
+                    if (reason.contains("bot", ignoreCase = true)) {
+                        lastBotBlocked = true
+                        sawBotBlock = true
+                    }
+                    // Signed-in accounts waiting on bot/age gate shouldn't burn an extra anonymous visitor retry.
+                    if (cookie != null) return MorpheAttempt(loginRequired = true, botBlocked = lastBotBlocked)
                 }
                 if (!status.equals("OK", ignoreCase = true)) return@repeat
 
@@ -979,6 +1007,7 @@ object Innertube {
                         ?: return@mapNotNull null
                     val mime = (obj["mimeType"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                     if (mime.isBlank()) return@mapNotNull null
+                    val audioTrackObj = obj["audioTrack"] as? JsonObject
                     MorpheFormat(
                         itag = (obj["itag"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
                         url = url,
@@ -987,17 +1016,44 @@ object Innertube {
                         width = (obj["width"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
                         height = (obj["height"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
                         loudnessDb = (obj["loudnessDb"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: loudness,
+                        audioTrackId = (audioTrackObj?.get("id") as? JsonPrimitive)?.contentOrNull,
+                        audioTrackName = (audioTrackObj?.get("displayName") as? JsonPrimitive)?.contentOrNull,
+                        audioIsDefault = (audioTrackObj?.get("audioIsDefault") as? JsonPrimitive)?.contentOrNull
+                            ?.toBooleanStrictOrNull() ?: false,
+                        xtags = (obj["xtags"] as? JsonPrimitive)?.contentOrNull,
                     )
                 }
                 if (parsed.isNotEmpty()) {
-                    return MorphePlayerResult(
-                        clientName = c.clientName,
-                        profileId = c.profileId,
-                        userAgent = c.userAgent,
-                        formats = parsed,
-                        botCheckBlocked = false,
+                    return MorpheAttempt(
+                        result = MorphePlayerResult(
+                            clientName = c.clientName,
+                            profileId = c.profileId,
+                            userAgent = c.userAgent,
+                            formats = parsed,
+                            botCheckBlocked = false,
+                        ),
                     )
                 }
+            }
+            return MorpheAttempt(loginRequired = lastLoginRequired, botBlocked = lastBotBlocked)
+        }
+
+        val activeClients = clients.filterNot { it.profileId in skipProfiles }
+        // Pass 1: unauthenticated + hl="nb" so YouTube does not apply account-language auto-dubs.
+        var multiTrackCheckedAfterLoginGate = false
+        for (c in activeClients) {
+            if (sawAnonymousLoginRequired && cookie != null) {
+                if (c.clientName != "VISIONOS" || multiTrackCheckedAfterLoginGate) continue
+                multiTrackCheckedAfterLoginGate = true
+            }
+            val attempt = tryRequest(c, useAuth = false)
+            attempt.result?.let { return it }
+            if (attempt.loginRequired) sawAnonymousLoginRequired = true
+        }
+        // Pass 2: if anonymous clients were gated and user is signed in, retry auth clients with hl="nb".
+        if (cookie != null) {
+            for (c in activeClients.filter { it.supportsLogin }) {
+                tryRequest(c, useAuth = true).result?.let { return it }
             }
         }
         return MorphePlayerResult(

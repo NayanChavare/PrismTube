@@ -124,6 +124,9 @@ object ShortsPlayerEngine {
     @Volatile
     private var captionsTickerActive = false
 
+    /** Invoked on the main thread when Shorts starts or resumes playback so Watch playback pauses cleanly. */
+    var onPlaybackRequested: (() -> Unit)? = null
+
     fun setCaptionsTickerActive(active: Boolean) {
         captionsTickerActive = active
         if (!active) {
@@ -148,7 +151,10 @@ object ShortsPlayerEngine {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
-            if (isPlaying) startPositionTicker() else {
+            if (isPlaying) {
+                onPlaybackRequested?.invoke()
+                startPositionTicker()
+            } else {
                 positionJob?.cancel()
                 positionJob = null
                 player?.let { _positionMs.value = it.currentPosition.coerceAtLeast(0L) }
@@ -314,6 +320,7 @@ object ShortsPlayerEngine {
     }
 
     fun play(context: Context, videoId: String) {
+        onPlaybackRequested?.invoke()
         if (loadedId == videoId && player != null && _errorVideoId.value != videoId) {
             player?.playWhenReady = true
             return
@@ -392,7 +399,9 @@ object ShortsPlayerEngine {
 
     fun togglePlayPause() {
         val exo = player ?: return
-        exo.playWhenReady = !exo.playWhenReady
+        val nextPlay = !exo.playWhenReady
+        if (nextPlay) onPlaybackRequested?.invoke()
+        exo.playWhenReady = nextPlay
     }
 
     fun pause() {

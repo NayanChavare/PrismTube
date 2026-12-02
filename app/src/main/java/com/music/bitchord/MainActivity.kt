@@ -1203,7 +1203,14 @@ private fun BitChordApp(
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
         MusicVideoEngine.attach(controller)
-        onDispose { MusicVideoEngine.attach(null) }
+        com.music.bitchord.ui.player.ShortsPlayerEngine.onPlaybackRequested = {
+            MusicVideoEngine.pauseForExternalMedia()
+            controller?.pause()
+        }
+        onDispose {
+            MusicVideoEngine.attach(null)
+            com.music.bitchord.ui.player.ShortsPlayerEngine.onPlaybackRequested = null
+        }
     }
     val inPip by PipController.isInPip.collectAsStateWithLifecycle()
     val videoAspect by MusicVideoEngine.aspect.collectAsStateWithLifecycle()
@@ -1820,9 +1827,8 @@ private fun BitChordApp(
         activeShort = short
         com.music.bitchord.data.LocalWatchHistory.record(short.toSong())
         YtMusicRepository.invalidateHistoryCache()
-        if (controller?.isPlaying == true) {
-            controller?.pause()
-        }
+        MusicVideoEngine.pauseForExternalMedia()
+        controller?.pause()
         com.music.bitchord.ui.player.ShortsPlayerEngine.play(context, short.videoId)
     }
 
@@ -4412,8 +4418,12 @@ private fun BitChordApp(
                 LaunchedEffect(inShortsPlayer, appForeground) {
                     if (!inShortsPlayer) {
                         com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
-                    } else if (!appForeground) {
-                        com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
+                    } else {
+                        MusicVideoEngine.pauseForExternalMedia()
+                        controller?.pause()
+                        if (!appForeground) {
+                            com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
+                        }
                     }
                 }
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
