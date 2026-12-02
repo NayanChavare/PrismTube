@@ -1788,7 +1788,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchShorts(refresh: Boolean) {
-        YtMusicRepository.youtubeShorts()
+        YtMusicRepository.youtubeShorts(
+            onEntriesReady = { ids -> com.music.bitchord.ui.player.ShortsPlayerEngine.preload(ids) },
+        )
             .onSuccess { feed ->
                 val unique = feed.items.distinctBy { it.videoId }
                 shortsContinuation = feed.continuation

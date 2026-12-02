@@ -93,8 +93,8 @@ object MusicVideoEngine {
     /** How long the picture outlives its last surface: a rotation, a sheet reopened. */
     private const val RELEASE_GRACE_MS = 4_000L
 
-    /** Bounded ranges, for the same reason as the audio — see [ChunkedDataSource]. */
-    private const val CHUNK_BYTES = 1L * 1024 * 1024
+    /** Bounded ranges inside YouTube's 10MB fast-burst window so video starts cleanly without extra reopens. */
+    private const val CHUNK_BYTES = 8L * 1024 * 1024
 
     /** A googlevideo URL lives about six hours; a resolved stream is reused well inside that. */
     private const val STREAM_TTL_MS = 60 * 60 * 1000L
@@ -357,7 +357,8 @@ object MusicVideoEngine {
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(12_000, 30_000, 450, 1_000)
+                .setBufferDurationsMs(8_000, 20_000, 200, 500)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
         .build()

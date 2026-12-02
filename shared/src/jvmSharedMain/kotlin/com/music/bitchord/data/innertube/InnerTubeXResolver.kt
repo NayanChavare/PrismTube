@@ -224,6 +224,9 @@ object InnerTubeXResolver {
 
     private fun shouldTryMorpheFirst(): Boolean = MonotonicClock.nowMs() < preferMorpheUntilMs
 
+    /** Profiles backed directly by Morphe no-JS /player responses; safe to start without pre-play tail probes. */
+    fun isFastDirectProfile(profileId: String): Boolean = profileId.startsWith("MORPHE:")
+
     /**
      * InnerTubeX picks one format per ask and has no bitrate ceiling of its own:
      * [maxKbps] only chooses between its smallest and best rungs, and
@@ -401,7 +404,9 @@ object InnerTubeXResolver {
         innerTube.visitorData = Innertube.ensureVisitorData()
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
         val excludedSet = excludedFor(videoId) + skipClients
-        if (!ageRestricted && shouldTryMorpheFirst()) {
+        // Mirror Morphe YouTube: try direct no-JS ANDROID_VR / ANDROID_XR / VISIONOS clients first
+        // for fast video + Shorts startup, falling back to InnerTubeX only if declined/unavailable.
+        if (!ageRestricted) {
             morpheFallbackVideo(videoId, maxHeight, excludedSet)?.let { return it }
         }
         var extractError: Exception? = null

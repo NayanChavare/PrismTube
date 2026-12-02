@@ -189,14 +189,20 @@ object YtMusicRepository {
      * Fetches ad-free YouTube Shorts from `reel/reel_watch_sequence`, enriched concurrently
      * with title/channel/like metadata from `reel/reel_item_watch`.
      */
-    suspend fun youtubeShorts(continuation: String? = null): Result<ShortsFeed> = call("youtube:shorts") {
+    suspend fun youtubeShorts(
+        continuation: String? = null,
+        onEntriesReady: ((List<String>) -> Unit)? = null,
+    ): Result<ShortsFeed> = call("youtube:shorts") {
         coroutineScope {
             val sequenceJson = Innertube.webReelSequence(continuation = continuation)
             val (entries, nextToken) = InnertubeParser.parseReelSequence(sequenceJson)
-            val items = entries.take(10).map { entry ->
+            if (continuation == null && entries.isNotEmpty()) {
+                onEntriesReady?.invoke(entries.take(2).map { it.videoId })
+            }
+            val items = entries.take(6).map { entry ->
                 async {
                     val overlayJson = runCatching {
-                        kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                        kotlinx.coroutines.withTimeoutOrNull(1_000L) {
                             Innertube.webReelItemWatch(entry.videoId, entry.playerParams)
                         }
                     }.getOrNull()

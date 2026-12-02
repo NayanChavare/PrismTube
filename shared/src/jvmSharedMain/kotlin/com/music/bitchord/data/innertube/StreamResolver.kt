@@ -526,6 +526,10 @@ object StreamResolver {
                 TrackLog.w(TAG, "InnerTubeX failed for $videoId: ${e.javaClass.simpleName}: ${e.message}")
                 return null
             } ?: return null
+            if (InnerTubeXResolver.isFastDirectProfile(found.profileId) && !uploaded) {
+                TrackLog.d(TAG, "resolved $videoId via direct ${found.profileId} @ ${found.kbps}kbps (no probe)")
+                return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+            }
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url) }
             if (verdict == Probe.OK) {
                 TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.player
 
 import android.graphics.SurfaceTexture
 import android.content.Context
+import android.net.Uri
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -28,6 +29,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -71,6 +75,9 @@ object ShortsPlayerEngine {
 
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
     private const val MAX_CACHED_STREAMS = 12
+    private const val MAX_HEAD_ENTRIES = 6
+    private const val VIDEO_HEAD_BYTES = 262_144
+    private const val AUDIO_HEAD_BYTES = 98_304
     private const val DEFAULT_SHORTS_ASPECT = 9f / 16f
 
     private var player: ExoPlayer? = null
@@ -78,6 +85,15 @@ object ShortsPlayerEngine {
     private var loadedId: String? = null
     private var loadJob: Job? = null
     private val preloadJobs = ConcurrentHashMap<String, Deferred<CachedShortStream?>>()
+    private class CachedHead(val bytes: ByteArray, val totalBytes: Long)
+
+    private val headJobs = ConcurrentHashMap<String, Job>()
+    private val headCache: MutableMap<String, CachedHead> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedHead>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedHead>?): Boolean =
+                size > MAX_HEAD_ENTRIES
+        },
+    )
     private val streamCache: MutableMap<String, CachedShortStream> = Collections.synchronizedMap(
         object : LinkedHashMap<String, CachedShortStream>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedShortStream>?): Boolean =
@@ -164,7 +180,8 @@ object ShortsPlayerEngine {
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(6_000, 15_000, 250, 600)
+                .setBufferDurationsMs(4_000, 12_000, 120, 350)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
         .setAudioAttributes(
@@ -237,9 +254,55 @@ object ShortsPlayerEngine {
     }
 
     fun preload(videoIds: List<String>) {
-        videoIds.distinct().take(1).forEach { id ->
-            if (cachedFor(id) == null && !preloadJobs.containsKey(id)) {
-                scope.launch(Dispatchers.IO) { resolveShort(id) }
+        val unique = videoIds.distinct().take(2)
+        val firstId = unique.firstOrNull()
+        unique.forEach { id ->
+            val job = if (cachedFor(id) == null && !preloadJobs.containsKey(id)) {
+                scope.launch(Dispatchers.IO) {
+                    val resolved = resolveShort(id)
+                    if (id == firstId && resolved != null) {
+                        warmHeads(resolved)
+                    }
+                }
+            } else null
+            if (id == firstId && job == null) {
+                cachedFor(id)?.let { resolved ->
+                    scope.launch(Dispatchers.IO) { warmHeads(resolved) }
+                }
+            }
+        }
+    }
+
+    private fun warmHeads(resolved: CachedShortStream) {
+        prefetchHead(resolved.video.url, resolved.video.headers, VIDEO_HEAD_BYTES)
+        resolved.audioUrl?.let { prefetchHead(it, resolved.video.headers, AUDIO_HEAD_BYTES) }
+    }
+
+    private fun prefetchHead(url: String, headers: Map<String, String>, bytes: Int) {
+        if (headCache.containsKey(url)) return
+        headJobs.computeIfAbsent(url) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val reqBuilder = okhttp3.Request.Builder()
+                        .url(url)
+                        .header("Range", "bytes=0-${bytes - 1}")
+                    headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+                    Http.client.newCall(reqBuilder.build()).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val totalBytes = resp.header("Content-Range")
+                                ?.substringAfterLast('/')
+                                ?.toLongOrNull()
+                                ?: -1L
+                            val data = resp.body?.bytes()
+                            if (data != null && data.isNotEmpty()) {
+                                headCache[url] = CachedHead(data, totalBytes)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    headJobs.remove(url)
+                }
             }
         }
     }
@@ -284,9 +347,10 @@ object ShortsPlayerEngine {
             }
             val audioUrl = resolved.audioUrl
 
-            val upstream = OkHttpDataSource.Factory(Http.client)
+            val okFactory = OkHttpDataSource.Factory(Http.client)
                 .setDefaultRequestProperties(stream.headers)
-            val factory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, 1L * 1024 * 1024))
+            val prefixFactory = DataSource.Factory { PrefixDataSource(okFactory.createDataSource()) }
+            val factory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(prefixFactory, 8L * 1024 * 1024))
             val videoSource = factory.createMediaSource(MediaItem.fromUri(stream.url))
             val finalSource = if (!audioUrl.isNullOrBlank()) {
                 val audioSource = factory.createMediaSource(MediaItem.fromUri(audioUrl))
@@ -343,6 +407,9 @@ object ShortsPlayerEngine {
         _positionMs.value = 0L
         preloadJobs.values.forEach { it.cancel() }
         preloadJobs.clear()
+        headJobs.values.forEach { it.cancel() }
+        headJobs.clear()
+        headCache.clear()
         loadedId = null
         _errorVideoId.value = null
         _errorMessage.value = null
@@ -435,5 +502,83 @@ fun ShortsVideoSurface(
                 }
             },
         )
+    }
+
+    /** Serves pre-buffered leading bytes straight from RAM before lazily opening the network upstream. */
+    private class PrefixDataSource(
+        private val upstream: DataSource,
+    ) : DataSource {
+        private var pos = 0L
+        private var remaining = 0L
+        private var prefix: CachedHead? = null
+        private var spec: DataSpec? = null
+        private var upstreamOpened = false
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            upstream.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            spec = dataSpec
+            pos = dataSpec.position
+            upstreamOpened = false
+            val cached = headCache[dataSpec.uri.toString()]
+            if (cached != null && pos < cached.bytes.size) {
+                prefix = cached
+                remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+                    dataSpec.length
+                } else if (cached.totalBytes > 0L) {
+                    (cached.totalBytes - pos).coerceAtLeast(0L)
+                } else {
+                    C.LENGTH_UNSET.toLong()
+                }
+                return remaining
+            }
+            prefix = null
+            upstreamOpened = true
+            return upstream.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, readLength: Int): Int {
+            if (readLength == 0) return 0
+            if (!upstreamOpened) {
+                val p = prefix
+                if (p != null && pos < p.bytes.size) {
+                    val avail = (p.bytes.size - pos).toInt()
+                    val cap = if (remaining == C.LENGTH_UNSET.toLong()) {
+                        readLength
+                    } else {
+                        minOf(readLength.toLong(), remaining).toInt()
+                    }
+                    if (cap <= 0) return C.RESULT_END_OF_INPUT
+                    val count = minOf(cap, avail)
+                    System.arraycopy(p.bytes, pos.toInt(), buffer, offset, count)
+                    pos += count
+                    if (remaining != C.LENGTH_UNSET.toLong()) remaining -= count
+                    return count
+                }
+                if (remaining == 0L || (p != null && p.totalBytes > 0L && pos >= p.totalBytes)) {
+                    return C.RESULT_END_OF_INPUT
+                }
+                val nextSpec = requireNotNull(spec).buildUpon()
+                    .setPosition(pos)
+                    .setLength(remaining)
+                    .build()
+                upstream.open(nextSpec)
+                upstreamOpened = true
+            }
+            return upstream.read(buffer, offset, readLength)
+        }
+
+        override fun getUri(): Uri? = if (upstreamOpened) upstream.uri else spec?.uri
+
+        override fun close() {
+            spec = null
+            prefix = null
+            if (upstreamOpened) {
+                upstreamOpened = false
+                upstream.close()
+            }
+        }
     }
 }
