@@ -575,6 +575,14 @@ data class VideoWatchInfo(
     val relatedVideos: List<Song> = emptyList(),
 )
 
+/** Selectable audio track (original or dubbed language) for a multi-audio YouTube video. */
+data class AudioTrackOption(
+    val trackId: String,
+    val displayName: String,
+    val isOriginal: Boolean = false,
+    val isDefault: Boolean = false,
+)
+
 /**
  * A "Mixed for you" card and its English title, which is what says what kind
  * of mix it is whatever language [item] is shown in — see

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -121,6 +123,8 @@ internal fun YouTubeWatchLayout(
     fallbackQueue: List<Song>,
     scrubber: @Composable () -> Unit,
     windowWidth: Dp = 400.dp,
+    windowHeight: Dp = 800.dp,
+    videoAspect: Float = 16f / 9f,
     bottomInset: Dp = 0.dp,
     expandFraction: Float = 1f,
     onDragDown: (Float) -> Unit = {},
@@ -129,13 +133,18 @@ internal fun YouTubeWatchLayout(
     captionsAvailable: Boolean = false,
     captionsActive: Boolean = false,
     onOpenCaptions: () -> Unit = {},
+    audioTracksAvailable: Boolean = false,
+    currentAudioLabel: String? = null,
+    audioOverrideActive: Boolean = false,
+    onOpenAudioTrack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var watchInfo by remember(song.videoId) { mutableStateOf<VideoWatchInfo?>(null) }
     var descriptionExpanded by remember(song.videoId) { mutableStateOf(false) }
     var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
-    val tabletLayout = windowWidth >= 600.dp
+    val twoColumnLayout = windowWidth >= 840.dp || (windowWidth >= 600.dp && windowWidth > windowHeight)
+    val playerContainerAspect = videoAspect.takeIf { it > 0f }?.coerceIn(0.85f, 16f / 9f) ?: (16f / 9f)
     val dock = LocalPlayerDock.current
     val collapseT = (1f - expandFraction).coerceIn(0f, 1f)
     val bgAlpha = ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
@@ -180,11 +189,11 @@ internal fun YouTubeWatchLayout(
         var videoRootOrigin by remember { mutableStateOf(Offset.Zero) }
         var heroBounds by remember { mutableStateOf(Rect.Zero) }
         var lastRootY by remember { mutableFloatStateOf(0f) }
-        val heroCornerDp = lerpDp(if (tabletLayout) 16.dp else 0.dp, 8.dp, collapseT)
+        val heroCornerDp = lerpDp(if (twoColumnLayout) 12.dp else 0.dp, 8.dp, collapseT)
         Box(
             modifier = videoModifier
                 .zIndex(10f)
-                .aspectRatio(16f / 9f)
+                .aspectRatio(playerContainerAspect)
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
                         val origin = coords.positionInRoot()
@@ -307,9 +316,9 @@ internal fun YouTubeWatchLayout(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.45f),
-                                0.5f to Color.Black.copy(alpha = 0.25f),
-                                1f to Color.Black.copy(alpha = 0.72f),
+                                0f to Color.Black.copy(alpha = 0.62f),
+                                0.45f to Color.Black.copy(alpha = 0.36f),
+                                1f to Color.Black.copy(alpha = 0.86f),
                             ),
                         ),
                 ) {
@@ -339,6 +348,15 @@ internal fun YouTubeWatchLayout(
                                 tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
                             )
                         }
+                        if (audioTracksAvailable) {
+                            IconButton(onClick = onOpenAudioTrack) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Language,
+                                    contentDescription = "Audio language",
+                                    tint = if (audioOverrideActive) Color.White else Color.White.copy(alpha = 0.88f),
+                                )
+                            }
+                        }
                         IconButton(onClick = onOpenQuality) {
                             Icon(Icons.Rounded.Settings, contentDescription = "Quality", tint = Color.White)
                         }
@@ -350,9 +368,10 @@ internal fun YouTubeWatchLayout(
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(56.dp)
+                            .size(60.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
                             .clickable(onClick = onPlayPause),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -360,7 +379,7 @@ internal fun YouTubeWatchLayout(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(36.dp),
                         )
                     }
 
@@ -518,6 +537,16 @@ internal fun YouTubeWatchLayout(
                         onClick = onSave,
                     )
                 }
+                if (audioTracksAvailable) {
+                    item {
+                        WatchActionChip(
+                            icon = Icons.Rounded.Language,
+                            label = currentAudioLabel ?: "Audio",
+                            highlighted = audioOverrideActive,
+                            onClick = onOpenAudioTrack,
+                        )
+                    }
+                }
                 item {
                     WatchActionChip(
                         icon = Icons.Rounded.Fullscreen,
@@ -530,46 +559,31 @@ internal fun YouTubeWatchLayout(
         }
     }
 
-    if (tabletLayout) {
+    if (twoColumnLayout) {
         Row(
             modifier = modifier
                 .fillMaxSize()
                 .background(Color(0xFF0B0B0D).copy(alpha = bgAlpha))
                 .nestedScroll(watchPullNestedScroll)
                 .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(
                 modifier = Modifier
-                    .weight(0.58f)
+                    .weight(0.66f)
                     .fillMaxHeight()
                     .zIndex(10f),
             ) {
                 videoPlayerSurface(Modifier.fillMaxWidth())
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = detailsAlpha },
-                    contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
-                ) {
-                    renderMetaItems()
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight()
-                    .graphicsLayer { alpha = detailsAlpha },
-            ) {
                 if (commentsOpen) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF141418))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .graphicsLayer { alpha = detailsAlpha },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -587,20 +601,25 @@ internal fun YouTubeWatchLayout(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(bottom = bottomInset),
+                            .padding(bottom = bottomInset)
+                            .graphicsLayer { alpha = detailsAlpha },
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = detailsAlpha },
                         contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
                     ) {
+                        renderMetaItems()
                         item(key = "watch-tablet-comments-teaser") {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = Color.White.copy(alpha = 0.08f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 10.dp)
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .clickable { commentsOpen = true },
                             ) {
@@ -627,21 +646,37 @@ internal fun YouTubeWatchLayout(
                                 }
                             }
                         }
-                        if (upNext.isNotEmpty()) {
-                            item(key = "watch-upnext-tablet") {
-                                Text(
-                                    text = "Up next",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White,
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                )
-                            }
-                            items(
-                                items = upNext,
-                                key = { "upnext:${it.videoId}" },
-                            ) { video ->
-                                UpNextVideoCard(video = video, onClick = { onPlayRelated(video) })
-                            }
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(0.34f)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = detailsAlpha },
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+                ) {
+                    if (upNext.isNotEmpty()) {
+                        item(key = "watch-upnext-tablet") {
+                            Text(
+                                text = "Up next",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            )
+                        }
+                        items(
+                            items = upNext,
+                            key = { "upnext:${it.videoId}" },
+                        ) { video ->
+                            UpNextVideoCard(
+                                video = video,
+                                horizontalPadding = 8.dp,
+                                onClick = { onPlayRelated(video) },
+                            )
                         }
                     }
                 }
@@ -789,20 +824,20 @@ private fun WatchActionChip(
 @Composable
 private fun UpNextVideoCard(
     video: Song,
+    horizontalPadding: Dp = 16.dp,
     onClick: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
     ) {
         Box(
             modifier = Modifier
-                .width(152.dp)
+                .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color.White.copy(alpha = 0.08f)),
         ) {
             AsyncImage(
@@ -815,38 +850,36 @@ private fun UpNextVideoCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.78f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.82f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = duration,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                         color = Color.White,
                     )
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = video.title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (video.artist.isNotBlank()) {
+            Spacer(Modifier.height(3.dp))
             Text(
-                text = video.title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = Color.White,
-                maxLines = 2,
+                text = video.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.68f),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (video.artist.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = video.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.65f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 }

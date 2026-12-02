@@ -281,8 +281,9 @@ object InnerTubeXResolver {
                 }
             }
         }
+        val preferredTrackId = preferredAudioTracks[videoId]
         val excludedSet = excludedFor(videoId) + skipClients
-        if (!uploaded && !premiumOpus && shouldTryMorpheFirst()) {
+        if (!uploaded && !premiumOpus && (shouldTryMorpheFirst() || preferredTrackId != null)) {
             morpheFallbackAudio(videoId, maxKbps, requireM4a, excludedSet)?.let { return it }
         }
         val stream = try {
@@ -499,8 +500,31 @@ object InnerTubeXResolver {
     private val _lastBotBlocked = MutableStateFlow(false)
     val lastBotBlocked: StateFlow<Boolean> = _lastBotBlocked.asStateFlow()
 
-    private fun selectPreferredAudio(audioFormats: List<Innertube.MorpheFormat>): List<Innertube.MorpheFormat> {
+    private val preferredAudioTracks = ConcurrentHashMap<String, String>()
+
+    fun preferredAudioTrack(videoId: String): String? = preferredAudioTracks[videoId]
+
+    fun setPreferredAudioTrack(videoId: String, trackId: String?) {
+        if (trackId.isNullOrBlank()) {
+            preferredAudioTracks.remove(videoId)
+        } else {
+            preferredAudioTracks[videoId] = trackId
+        }
+        pairedAudioCache.remove(videoId)
+        minted.entries.removeAll { it.value.videoId == videoId }
+    }
+
+    suspend fun fetchAudioTrackOptions(videoId: String): List<com.music.bitchord.data.model.AudioTrackOption> =
+        Innertube.fetchMorpheAudioTrackOptions(videoId)
+
+    private fun selectPreferredAudio(
+        audioFormats: List<Innertube.MorpheFormat>,
+        preferredTrackId: String? = null,
+    ): List<Innertube.MorpheFormat> {
         if (audioFormats.size <= 1) return audioFormats
+        if (!preferredTrackId.isNullOrBlank()) {
+            audioFormats.filter { it.audioTrackId == preferredTrackId }.takeIf { it.isNotEmpty() }?.let { return it }
+        }
         return audioFormats.filter { it.isOriginalAudio }.takeIf { it.isNotEmpty() }
             ?: audioFormats.filterNot { it.isDubbedAudio }.takeIf { it.isNotEmpty() }
             ?: audioFormats.filter { it.audioIsDefault }.takeIf { it.isNotEmpty() }
@@ -513,7 +537,12 @@ object InnerTubeXResolver {
         requireM4a: Boolean,
         skipProfiles: Set<String>,
     ): Extracted? {
-        val result = Innertube.fetchMorphePlayerFormats(videoId, skipProfiles)
+        val preferredTrackId = preferredAudioTracks[videoId]
+        val result = Innertube.fetchMorphePlayerFormats(
+            videoId = videoId,
+            skipProfiles = skipProfiles,
+            requireMultiTrack = !preferredTrackId.isNullOrBlank(),
+        )
         if (result.formats.isEmpty()) {
             if (result.botCheckBlocked) _lastBotBlocked.value = true
             return null
@@ -523,6 +552,7 @@ object InnerTubeXResolver {
             result.formats
                 .filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) }
                 .filter { if (requireM4a) it.mimeType.contains("mp4", ignoreCase = true) else true },
+            preferredTrackId = preferredTrackId,
         )
         val maxBps = if (maxKbps == Int.MAX_VALUE) Int.MAX_VALUE else maxKbps * 1000
         val picked = audioFormats
@@ -551,7 +581,12 @@ object InnerTubeXResolver {
         maxHeight: Int,
         skipProfiles: Set<String>,
     ): VideoStream? {
-        val result = Innertube.fetchMorphePlayerFormats(videoId, skipProfiles)
+        val preferredTrackId = preferredAudioTracks[videoId]
+        val result = Innertube.fetchMorphePlayerFormats(
+            videoId = videoId,
+            skipProfiles = skipProfiles,
+            requireMultiTrack = !preferredTrackId.isNullOrBlank(),
+        )
         if (result.formats.isEmpty()) {
             if (result.botCheckBlocked) _lastBotBlocked.value = true
             return null
@@ -567,6 +602,7 @@ object InnerTubeXResolver {
             ?: return null
         val pickedAudio = selectPreferredAudio(
             result.formats.filter { it.isAudio && !StreamResolver.isLiveUrl(it.url) },
+            preferredTrackId = preferredTrackId,
         ).maxByOrNull { it.bitrate }
         val headers = mapOf("User-Agent" to result.userAgent)
         if (pickedAudio != null) {

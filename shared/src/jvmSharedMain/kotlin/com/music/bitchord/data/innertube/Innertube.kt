@@ -19,6 +19,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import com.music.bitchord.data.model.AudioTrackOption
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaylistMove
 import com.music.bitchord.data.model.PlaylistPrivacy
@@ -825,6 +826,35 @@ object Innertube {
         val botCheckBlocked: Boolean,
     )
 
+    private val morpheAudioTracksCache = java.util.concurrent.ConcurrentHashMap<String, List<AudioTrackOption>>()
+
+    /** Fetches selectable audio tracks (original + dubbed languages) from multi-track VISIONOS player formats. */
+    internal suspend fun fetchMorpheAudioTrackOptions(videoId: String): List<AudioTrackOption> {
+        morpheAudioTracksCache[videoId]?.let { return it }
+        val result = fetchMorphePlayerFormats(videoId, requireMultiTrack = true)
+        val seen = HashSet<String>()
+        val tracks = result.formats
+            .asSequence()
+            .filter { it.isAudio && !it.audioTrackId.isNullOrBlank() && !it.audioTrackName.isNullOrBlank() }
+            .mapNotNull { fmt ->
+                val id = fmt.audioTrackId ?: return@mapNotNull null
+                if (!seen.add(id)) return@mapNotNull null
+                AudioTrackOption(
+                    trackId = id,
+                    displayName = fmt.audioTrackName ?: id,
+                    isOriginal = fmt.isOriginalAudio,
+                    isDefault = fmt.audioIsDefault,
+                )
+            }
+            .sortedWith(compareByDescending<AudioTrackOption> { it.isOriginal }.thenByDescending { it.isDefault }.thenBy { it.displayName })
+            .toList()
+        if (tracks.isNotEmpty()) {
+            if (morpheAudioTracksCache.size >= 32) morpheAudioTracksCache.clear()
+            morpheAudioTracksCache[videoId] = tracks
+        }
+        return tracks
+    }
+
     /**
      * Fetches direct non-SABR player formats using client profiles verified by Morphe
      * (`ANDROID_VR_DASH`, `ANDROID_XR_DASH`, `VISIONOS_1_02`, `VISIONOS_1_03`), rotating
@@ -833,6 +863,7 @@ object Innertube {
     internal suspend fun fetchMorphePlayerFormats(
         videoId: String,
         skipProfiles: Set<String> = emptySet(),
+        requireMultiTrack: Boolean = false,
     ): MorphePlayerResult {
         data class MorpheClient(
             val profileId: String,
@@ -1039,6 +1070,7 @@ object Innertube {
         }
 
         val activeClients = clients.filterNot { it.profileId in skipProfiles }
+            .let { list -> if (requireMultiTrack) list.filter { it.clientName == "VISIONOS" } else list }
         // Pass 1: unauthenticated + hl="nb" so YouTube does not apply account-language auto-dubs.
         var multiTrackCheckedAfterLoginGate = false
         for (c in activeClients) {

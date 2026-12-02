@@ -26,8 +26,10 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import com.music.bitchord.data.model.AudioTrackOption
 import com.music.bitchord.data.model.VideoCaptionTrack
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -96,6 +98,8 @@ internal fun FullscreenVideoPlayer(
     captionsAvailable: Boolean = false,
     captionsActive: Boolean = false,
     onOpenCaptions: () -> Unit = {},
+    audioTracksAvailable: Boolean = false,
+    onOpenAudioTrack: () -> Unit = {},
 ) {
     HideSystemBars(true)
     var controlsShown by remember { mutableStateOf(true) }
@@ -192,6 +196,7 @@ internal fun FullscreenVideoPlayer(
                         onOpenQuality = onOpenQuality,
                         captionsActive = captionsActive,
                         onOpenCaptions = onOpenCaptions,
+                        onOpenAudioTrack = if (audioTracksAvailable) onOpenAudioTrack else null,
                     )
                 }
                 Box(
@@ -243,6 +248,7 @@ internal fun VideoCornerControls(
     modifier: Modifier = Modifier,
     captionsActive: Boolean = false,
     onOpenCaptions: (() -> Unit)? = null,
+    onOpenAudioTrack: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier,
@@ -250,6 +256,23 @@ internal fun VideoCornerControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VideoQualityBox(onClick = onOpenQuality)
+        if (onOpenAudioTrack != null) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.38f))
+                    .clickable(onClick = onOpenAudioTrack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = "Audio language",
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         if (onOpenCaptions != null) {
             Box(
                 modifier = Modifier
@@ -336,6 +359,8 @@ internal fun VideoQualitySheet(
     hazeState: HazeState,
     onDismiss: () -> Unit,
     bottomPadding: Dp = 0.dp,
+    currentAudioLabel: String? = null,
+    onOpenAudioTrack: (() -> Unit)? = null,
 ) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
     val selected = quality.selected()
@@ -365,6 +390,69 @@ internal fun VideoQualitySheet(
                 ) {
                     PlayerPlatform.host.setMusicVideoQuality(height)
                     onDismiss()
+                }
+            }
+            if (onOpenAudioTrack != null) {
+                QualityRow(
+                    name = "Audio track",
+                    detail = currentAudioLabel ?: "Original",
+                    active = false,
+                ) {
+                    onDismiss()
+                    onOpenAudioTrack()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VideoAudioTracksSheet(
+    hazeState: HazeState,
+    tracks: List<AudioTrackOption>,
+    selectedTrackId: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit,
+    bottomPadding: Dp = 0.dp,
+) {
+    val originalTrack = tracks.firstOrNull { it.isOriginal }
+    val dubbedTracks = tracks.filterNot { it.isOriginal }
+    val originalSelected = selectedTrackId == null || selectedTrackId == originalTrack?.trackId
+    PlayerDrawer(
+        hazeState = hazeState,
+        title = "Audio language",
+        onDismiss = onDismiss,
+        bottomPadding = bottomPadding,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            QualityRow(
+                name = originalTrack?.displayName ?: "Original",
+                detail = "Default",
+                active = originalSelected,
+            ) {
+                onSelect(null)
+                onDismiss()
+            }
+            if (dubbedTracks.isEmpty()) {
+                Text(
+                    text = "Only original audio is available for this video",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                )
+            } else {
+                dubbedTracks.forEach { track ->
+                    QualityRow(
+                        name = track.displayName,
+                        detail = if (track.isDefault) "Auto" else null,
+                        active = selectedTrackId == track.trackId,
+                    ) {
+                        onSelect(track.trackId)
+                        onDismiss()
+                    }
                 }
             }
         }

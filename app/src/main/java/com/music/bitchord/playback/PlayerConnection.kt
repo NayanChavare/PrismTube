@@ -227,6 +227,20 @@ fun MediaController.swapToVersion(targetSong: Song) {
 }
 
 /**
+ * Switches the playing video's audio language track ([trackId] or null for Original)
+ * and reloads the current stream cleanly at the playhead.
+ */
+fun MediaController.selectVideoAudioTrack(videoId: String, trackId: String?) {
+    sendCustomCommand(
+        SessionCommand(ACTION_SET_AUDIO_TRACK, Bundle.EMPTY),
+        bundleOf(
+            "videoId" to videoId,
+            EXTRA_AUDIO_TRACK_ID to trackId.orEmpty(),
+        ),
+    )
+}
+
+/**
  * The credited artists, read back out of the two parallel lists they travel in.
  *
  * A `Song` is a data class and a `MediaItem`'s extras are a `Bundle`, which

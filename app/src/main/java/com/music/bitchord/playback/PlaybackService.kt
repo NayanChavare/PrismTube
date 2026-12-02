@@ -235,6 +235,8 @@ const val ACTION_TOGGLE_SHUFFLE = "com.music.bitchord.action.TOGGLE_SHUFFLE"
 const val ACTION_START_STATION = "com.music.bitchord.action.START_STATION"
 const val ACTION_REVERT_TO_ORIGINAL = "com.music.bitchord.action.REVERT_TO_ORIGINAL"
 const val ACTION_SWAP_TO_VERSION = "com.music.bitchord.action.SWAP_TO_VERSION"
+const val ACTION_SET_AUDIO_TRACK = "com.music.bitchord.action.SET_AUDIO_TRACK"
+const val EXTRA_AUDIO_TRACK_ID = "audioTrackId"
 
 /** Session commands bracketing an explicit radio queue replacement. */
 const val ACTION_BEGIN_RADIO_QUEUE = "com.music.bitchord.action.BEGIN_RADIO_QUEUE"
@@ -862,6 +864,7 @@ class PlaybackService : MediaLibraryService() {
     private val startStationCommand = SessionCommand(ACTION_START_STATION, Bundle.EMPTY)
     private val revertToOriginalCommand = SessionCommand(ACTION_REVERT_TO_ORIGINAL, Bundle.EMPTY)
     private val swapToVersionCommand = SessionCommand(ACTION_SWAP_TO_VERSION, Bundle.EMPTY)
+    private val setAudioTrackCommand = SessionCommand(ACTION_SET_AUDIO_TRACK, Bundle.EMPTY)
     private val beginRadioQueueCommand = SessionCommand(ACTION_BEGIN_RADIO_QUEUE, Bundle.EMPTY)
     private val commitRadioQueueCommand = SessionCommand(ACTION_COMMIT_RADIO_QUEUE, Bundle.EMPTY)
     private val upgradeQualityCommand = SessionCommand(ACTION_UPGRADE_QUALITY, Bundle.EMPTY)
@@ -2929,6 +2932,35 @@ class PlaybackService : MediaLibraryService() {
         val wasPlaying = activePlayer.isPlaying
         swappingMediaId = song.videoId
         activePlayer.replaceMediaItem(index, song.toDirectYouTubeMediaItem())
+        activePlayer.seekTo(index, position)
+        if (wasPlaying) activePlayer.play()
+        refreshCustomLayouts()
+    }
+
+    /** Switches the current video's audio language track and reloads playback at the playhead. */
+    private fun switchCurrentAudioTrack(args: Bundle) {
+        val activePlayer = player ?: return
+        val index = activePlayer.currentMediaItemIndex
+        if (index !in 0 until activePlayer.mediaItemCount) return
+        val song = activePlayer.currentMediaItem?.toSong() ?: return
+        val requestedVideoId = args.getString("videoId")?.takeIf { it.isNotBlank() } ?: song.videoId
+        if (requestedVideoId != song.videoId) return
+        val trackId = args.getString(EXTRA_AUDIO_TRACK_ID)?.takeIf { it.isNotBlank() }
+        com.music.bitchord.data.innertube.InnerTubeXResolver.setPreferredAudioTrack(song.videoId, trackId)
+        StreamResolver.forgetResolved()
+        StreamChoice.forget(song.videoId)
+        val baseItem = song.toDirectYouTubeMediaItem()
+        val finalItem = if (trackId != null) {
+            val uri = baseItem.localConfiguration?.uri
+            val updatedUri = uri?.buildUpon()?.appendQueryParameter("lang", trackId)?.build() ?: uri
+            baseItem.buildUpon().setUri(updatedUri).build()
+        } else {
+            baseItem
+        }
+        val position = activePlayer.currentPosition
+        val wasPlaying = activePlayer.isPlaying
+        swappingMediaId = song.videoId
+        activePlayer.replaceMediaItem(index, finalItem)
         activePlayer.seekTo(index, position)
         if (wasPlaying) activePlayer.play()
         refreshCustomLayouts()
@@ -9541,6 +9573,7 @@ class PlaybackService : MediaLibraryService() {
                 .add(startStationCommand)
                 .add(revertToOriginalCommand)
                 .add(swapToVersionCommand)
+                .add(setAudioTrackCommand)
                 .add(beginRadioQueueCommand)
                 .add(commitRadioQueueCommand)
                 .add(upgradeQualityCommand)
@@ -9624,6 +9657,7 @@ class PlaybackService : MediaLibraryService() {
                 ACTION_START_STATION -> startStationFromSession()
                 ACTION_REVERT_TO_ORIGINAL -> revertCurrentToOriginal()
                 ACTION_SWAP_TO_VERSION -> swapCurrentToVersion(args)
+                ACTION_SET_AUDIO_TRACK -> switchCurrentAudioTrack(args)
                 ACTION_BEGIN_RADIO_QUEUE -> beginRadioQueue()
                 ACTION_COMMIT_RADIO_QUEUE -> player?.let(::saveQueueSnapshotImmediately)
                 ACTION_UPGRADE_QUALITY -> upgradeQualityNow()

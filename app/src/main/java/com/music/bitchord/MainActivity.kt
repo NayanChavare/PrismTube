@@ -256,6 +256,7 @@ import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.playback.toMediaItem
 import com.music.bitchord.playback.toSong
 import com.music.bitchord.playback.toDirectYouTubeMediaItem
+import com.music.bitchord.playback.selectVideoAudioTrack
 import com.music.bitchord.playback.toggleAutoplay
 import com.music.bitchord.playback.toggleShuffle
 import com.music.bitchord.playback.upgradeQuality
@@ -2960,6 +2961,9 @@ private fun BitChordApp(
                 if (!AppSettings.reduceDynamicBlur.value && !playerLiveCanvas) playerBackdrop.capture()
             },
             onMinimize = dismissPlayer,
+            onSelectAudioTrack = { trackId ->
+                controller?.selectVideoAudioTrack(displayedSong.videoId, trackId)
+            },
             // Pushed over whatever page is under the player, so back from it
             // returns there.
             onOpenAlbum = { id ->
@@ -4407,10 +4411,28 @@ private fun BitChordApp(
                         aspectRatio = videoAspect,
                     )
                 }
-                navBarScroll.inlineBehavior = if (player.song != null) {
+                navBarScroll.inlineBehavior = if (player.song != null && !showNowPlaying) {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.OnScrollDown
                 } else {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.Never
+                }
+                var navBarInlineBeforePlayer by remember { mutableStateOf<Boolean?>(null) }
+                LaunchedEffect(showNowPlaying) {
+                    if (showNowPlaying) {
+                        if (navBarInlineBeforePlayer == null) {
+                            navBarInlineBeforePlayer = navBarScroll.isInline
+                        }
+                        if (navBarScroll.isInline) {
+                            navBarScroll.expand()
+                        }
+                    } else {
+                        when (navBarInlineBeforePlayer) {
+                            true -> if (player.song != null) navBarScroll.inline()
+                            false -> navBarScroll.expand()
+                            null -> Unit
+                        }
+                        navBarInlineBeforePlayer = null
+                    }
                 }
                 LaunchedEffect(player.song == null) {
                     if (player.song == null) navBarScroll.expand()

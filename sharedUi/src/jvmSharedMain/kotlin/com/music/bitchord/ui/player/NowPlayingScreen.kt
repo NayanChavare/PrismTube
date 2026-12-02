@@ -980,6 +980,7 @@ fun NowPlayingScreen(
     onPlayRelated: (Song) -> Unit = {},
     onShare: () -> Unit = {},
     onMinimize: () -> Unit = {},
+    onSelectAudioTrack: (String?) -> Unit = {},
     bottomInset: Dp = 0.dp,
     expandFraction: Float = 1f,
     onDragDown: (Float) -> Unit = {},
@@ -1020,8 +1021,15 @@ fun NowPlayingScreen(
     var showAudioOutput by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
     var showCaptionsSheet by remember { mutableStateOf(false) }
+    var showAudioTrackSheet by remember { mutableStateOf(false) }
     var showLyricsProviders by remember { mutableStateOf(false) }
     var preferredCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
+    var audioTracks by remember(song.videoId) {
+        mutableStateOf<List<com.music.bitchord.data.model.AudioTrackOption>>(emptyList())
+    }
+    var selectedAudioTrackId by remember(song.videoId) {
+        mutableStateOf(PlayerPlatform.host.selectedVideoAudioTrack(song.videoId))
+    }
     var captionTracks by remember(song.videoId) {
         mutableStateOf<List<com.music.bitchord.data.model.VideoCaptionTrack>>(emptyList())
     }
@@ -1084,6 +1092,13 @@ fun NowPlayingScreen(
                 ?: tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
                 ?: tracks.firstOrNull()
         } else null
+    }
+    LaunchedEffect(song.videoId, videoMode) {
+        if (!videoMode) {
+            audioTracks = emptyList()
+            return@LaunchedEffect
+        }
+        audioTracks = PlayerPlatform.host.fetchVideoAudioTracks(song.videoId)
     }
     LaunchedEffect(selectedCaption?.baseUrl) {
         val track = selectedCaption
@@ -1347,7 +1362,7 @@ fun NowPlayingScreen(
     val overlayOpen = remember {
         derivedStateOf {
             currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
-                showCaptionsSheet || showLyricsProviders || showListenTogetherMembers ||
+                showCaptionsSheet || showAudioTrackSheet || showLyricsProviders || showListenTogetherMembers ||
                 lyricsShare != null || currentLyricsOffsetOpen
         }
     }
@@ -1433,6 +1448,10 @@ fun NowPlayingScreen(
     PlayerBackHandler(enabled = showAudioOutput) { showAudioOutput = false }
 
     PlayerBackHandler(enabled = showVideoQuality) { showVideoQuality = false }
+
+    PlayerBackHandler(enabled = showCaptionsSheet) { showCaptionsSheet = false }
+
+    PlayerBackHandler(enabled = showAudioTrackSheet) { showAudioTrackSheet = false }
 
     PlayerBackHandler(enabled = showLyricsProviders) { showLyricsProviders = false }
 
@@ -1977,10 +1996,28 @@ fun NowPlayingScreen(
     // overlays over the player, not part of any shape of it.
     val playerOverlays: @Composable () -> Unit = {
         val drawerBottomPadding = if (videoFullscreen) 0.dp else bottomInset + 10.dp
+        val currentAudioLabel = selectedAudioTrackId?.let { chosenId ->
+            audioTracks.firstOrNull { it.trackId == chosenId }?.displayName
+        } ?: audioTracks.firstOrNull { it.isOriginal }?.displayName ?: "Original"
         if (showVideoQuality) {
             VideoQualitySheet(
                 hazeState = playerHaze,
                 onDismiss = { showVideoQuality = false },
+                bottomPadding = drawerBottomPadding,
+                currentAudioLabel = currentAudioLabel,
+                onOpenAudioTrack = { showAudioTrackSheet = true },
+            )
+        }
+        if (showAudioTrackSheet) {
+            VideoAudioTracksSheet(
+                hazeState = playerHaze,
+                tracks = audioTracks,
+                selectedTrackId = selectedAudioTrackId,
+                onSelect = { chosen ->
+                    selectedAudioTrackId = chosen
+                    onSelectAudioTrack(chosen)
+                },
+                onDismiss = { showAudioTrackSheet = false },
                 bottomPadding = drawerBottomPadding,
             )
         }
@@ -2342,7 +2379,7 @@ fun NowPlayingScreen(
         // controls. On over a Canvas: the controls only show with its dim and
         // glass deck up, so the glyphs blend into the blurred, darkened clip.
         // And off everywhere with "Disable blend effects".
-        chrome = !disableBlendEffects && !videoFullscreen,
+        chrome = !disableBlendEffects && !videoFullscreen && !videoMode,
         softened = !spotifyCanvasPresentation &&
             (playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY),
         frost = frost,
@@ -2373,6 +2410,8 @@ fun NowPlayingScreen(
                     captionsAvailable = captionTracks.isNotEmpty(),
                     captionsActive = selectedCaption != null,
                     onOpenCaptions = { showCaptionsSheet = true },
+                    audioTracksAvailable = audioTracks.size > 1,
+                    onOpenAudioTrack = { showAudioTrackSheet = true },
                     scrubber = {
                         PlayerScrubber(
                             shown = shown,
@@ -2384,6 +2423,7 @@ fun NowPlayingScreen(
                                 ?.let { it.start..it.end },
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
+                            highContrastVideo = true,
                         ) {
                             PlaybackQualityLabel(
                                 song = song,
@@ -2440,6 +2480,7 @@ fun NowPlayingScreen(
                             ?.let { it.start..it.end },
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
+                        highContrastVideo = true,
                     ) {
                         PlaybackQualityLabel(
                             song = song,
@@ -2451,6 +2492,8 @@ fun NowPlayingScreen(
                     }
                 },
                 windowWidth = windowWidth,
+                windowHeight = windowHeight,
+                videoAspect = videoAspectState.value,
                 bottomInset = bottomInset,
                 expandFraction = expandFraction,
                 onDragDown = onDragDown,
@@ -2459,6 +2502,12 @@ fun NowPlayingScreen(
                 captionsAvailable = captionTracks.isNotEmpty(),
                 captionsActive = selectedCaption != null,
                 onOpenCaptions = { showCaptionsSheet = true },
+                audioTracksAvailable = audioTracks.size > 1,
+                currentAudioLabel = selectedAudioTrackId?.let { chosenId ->
+                    audioTracks.firstOrNull { it.trackId == chosenId }?.displayName
+                },
+                audioOverrideActive = selectedAudioTrackId != null,
+                onOpenAudioTrack = { showAudioTrackSheet = true },
                 modifier = Modifier.fillMaxSize().then(videoDockHost),
             )
         } else if (landscape) {
@@ -3140,7 +3189,7 @@ fun NowPlayingScreen(
                 // A subview replaces that hero with the blurred artwork backdrop, so it gets
                 // only a modest floor rather than an opaque status-bar surface.
                 val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
-                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showLyricsProviders ||
+                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showCaptionsSheet || showAudioTrackSheet || showLyricsProviders ||
                     lyricsShare != null
                 val topGradientAlpha = if (playerSubviewOpen) {
                     maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)

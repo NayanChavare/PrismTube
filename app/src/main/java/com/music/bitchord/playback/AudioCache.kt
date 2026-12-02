@@ -463,7 +463,9 @@ object AudioCache {
             // still held.
             ?.let { videoId ->
                 val rendition = QualityUpgrade.cacheTag(spec.uri)
+                val audioLang = spec.uri.getQueryParameter("lang")?.takeIf { it.isNotBlank() }
                 when {
+                    audioLang != null -> "$videoId#lang=$audioLang"
                     rendition != null -> "$videoId#$rendition"
                     SourceResolver.canSubstituteForYouTube() ->
                         "$videoId#alt${atmosKeySuffix()}".let { completeSibling(videoId, it) ?: it }

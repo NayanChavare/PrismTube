@@ -97,6 +97,12 @@ interface PlayerHost {
     /** Holds the picture at [height] from now on, or lets it choose with null. Remembered. */
     fun setMusicVideoQuality(height: Int?) = Unit
 
+    /** Fetches selectable original and dubbed audio tracks for [videoId]. */
+    suspend fun fetchVideoAudioTracks(videoId: String): List<com.music.bitchord.data.model.AudioTrackOption> = emptyList()
+
+    /** Currently selected audio track id for [videoId], or null for Original audio. */
+    fun selectedVideoAudioTrack(videoId: String): String? = null
+
     /** Whether Picture-in-Picture is available for video playback on this platform. */
     val pipSupported: Boolean get() = false
 

@@ -227,6 +227,7 @@ internal fun PlayerScrubber(
     transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
+    highContrastVideo: Boolean = false,
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
     val shown = shown()
@@ -241,7 +242,7 @@ internal fun PlayerScrubber(
     // One clock for the bar and the "Mixing" label, so they breathe on the same beat.
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
     Column(Modifier.fillMaxWidth()) {
-        val ink = sliderInk()
+        val ink = if (highContrastVideo) null else sliderInk()
         ThinSlider(
             value = shown,
             onValueChange = onScrub,
@@ -251,9 +252,21 @@ internal fun PlayerScrubber(
             mixPulse = mixPulse,
             transitionWindow = transitionWindow,
             vibrant = ink != null,
-            activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),
-            inactiveColor = ink?.inactive ?: Color.White.copy(alpha = 0.26f),
-            markerColor = ink?.marker ?: Color.White.copy(alpha = 0.5f),
+            activeColor = when {
+                highContrastVideo -> Color.White
+                ink != null -> ink.active
+                else -> Color.White.copy(alpha = 0.92f)
+            },
+            inactiveColor = when {
+                highContrastVideo -> Color.White.copy(alpha = 0.44f)
+                ink != null -> ink.inactive
+                else -> Color.White.copy(alpha = 0.26f)
+            },
+            markerColor = when {
+                highContrastVideo -> Color.White.copy(alpha = 0.78f)
+                ink != null -> ink.marker
+                else -> Color.White.copy(alpha = 0.5f)
+            },
         )
         Box(
             modifier = Modifier
@@ -263,9 +276,13 @@ internal fun PlayerScrubber(
                 .offset(y = -SCRUBBER_LABEL_LIFT),
         ) {
             // Dodged like the bottom row's glyphs — see [SCRUBBER_LABELS_DODGED].
-            val chrome = LocalPlayerChrome.current
+            val chrome = LocalPlayerChrome.current && !highContrastVideo
             val dodged = chrome && SCRUBBER_LABELS_DODGED
-            val timeColor = if (dodged) brightRowInk() else chromeWhite(0.55f)
+            val timeColor = when {
+                highContrastVideo -> Color.White
+                dodged -> brightRowInk()
+                else -> chromeWhite(0.55f)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
