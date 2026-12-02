@@ -69,9 +69,13 @@ jobs:
         if [[ "$TAG" == *-* ]]; then
           FLAGS="$FLAGS --prerelease"
         fi
-        gh release create "$TAG" release-assets/*.apk \
-          --title "PrismTube $TAG" \
-          $FLAGS
+        if gh release view "$TAG" >/dev/null 2>&1; then
+          gh release upload "$TAG" release-assets/*.apk --clobber
+        else
+          gh release create "$TAG" release-assets/*.apk \
+            --title "PrismTube $TAG" \
+            $FLAGS
+        fi
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4

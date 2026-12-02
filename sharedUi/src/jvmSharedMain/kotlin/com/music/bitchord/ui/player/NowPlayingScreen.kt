@@ -2444,6 +2444,7 @@ fun NowPlayingScreen(
                             onPlayPause = onPlayPause,
                             onNext = onNext,
                             compact = true,
+                            highContrastBackdrop = true,
                         )
                     },
                 )

@@ -664,10 +664,12 @@ internal fun TransportRow(
     onNext: () -> Unit,
     compact: Boolean = false,
     animationsActive: Boolean = true,
+    highContrastBackdrop: Boolean = false,
 ) {
-    val playSize = if (compact) 58.dp else 74.dp
-    val playTouch = if (compact) 76.dp else 92.dp
-    val skipSize = if (compact) 44.dp else PLAYER_SKIP_ICON_SIZE
+    val playSize = if (highContrastBackdrop) 38.dp else if (compact) 58.dp else 74.dp
+    val playTouch = if (compact || highContrastBackdrop) 72.dp else 92.dp
+    val skipSize = if (highContrastBackdrop) 28.dp else if (compact) 44.dp else PLAYER_SKIP_ICON_SIZE
+    val skipTouch = if (highContrastBackdrop) 54.dp else PLAYER_SKIP_TOUCH_SIZE
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val previousMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
     val nextMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
@@ -689,18 +691,32 @@ internal fun TransportRow(
             icon = Res.drawable.ic_player_previous,
             contentDescription = stringResource(Res.string.widget_previous),
             size = skipSize,
-            touchSize = PLAYER_SKIP_TOUCH_SIZE,
+            touchSize = skipTouch,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
             onClick = onPrevious,
             enabled = previousEnabled,
             haptic = Haptic.SkipPrevious,
             skipMotion = previousMotion,
             skipPrevious = true,
+            highContrastBackdrop = highContrastBackdrop,
         )
         if (isLoading) {
             // Same footprint as the play/pause target — a smaller box here
             // would shunt everything below it on every load.
-            Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(playTouch)
+                    .then(
+                        if (highContrastBackdrop) {
+                            Modifier
+                                .background(Color.Black.copy(alpha = 0.72f), CircleShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
                 CircularProgressIndicator(
                     color = Color.White,
                     strokeWidth = 3.dp,
@@ -716,18 +732,20 @@ internal fun TransportRow(
                 onClick = onPlayPause,
                 haptic = if (isPlaying) Haptic.Pause else Haptic.Resume,
                 playPauseMotion = playPauseMotion,
+                highContrastBackdrop = highContrastBackdrop,
             )
         }
         TransportGlyph(
             icon = Res.drawable.ic_player_next,
             contentDescription = stringResource(Res.string.widget_next),
             size = skipSize,
-            touchSize = PLAYER_SKIP_TOUCH_SIZE,
+            touchSize = skipTouch,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
             onClick = onNext,
             enabled = nextEnabled,
             haptic = Haptic.SkipNext,
             skipMotion = nextMotion,
+            highContrastBackdrop = highContrastBackdrop,
         )
     }
 }
@@ -1184,17 +1202,28 @@ private fun TransportGlyph(
     skipMotion: PlayerSkipMotion? = null,
     skipPrevious: Boolean = false,
     playPauseMotion: ExpandedPlayPauseMotion? = null,
+    highContrastBackdrop: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     // Faded rather than hidden: the row keeps its shape at the ends of a queue.
     val alpha by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.3f,
+        targetValue = if (enabled) 1f else if (highContrastBackdrop) 0.45f else 0.3f,
         label = "transportAlpha",
     )
     Box(
         modifier = Modifier
             .size(touchSize)
+            .then(
+                if (highContrastBackdrop) {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (skipMotion != null) Modifier.playerSkipPressCircle(
                     motion = skipMotion,

@@ -149,10 +149,9 @@ internal fun FullscreenVideoPlayer(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.62f),
-                            0.30f to Color.Transparent,
-                            0.55f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.78f),
+                            0f to Color.Black.copy(alpha = 0.66f),
+                            0.45f to Color.Black.copy(alpha = 0.36f),
+                            1f to Color.Black.copy(alpha = 0.86f),
                         ),
                     )
                     // Any touch on the controls starts the idle timer over.
