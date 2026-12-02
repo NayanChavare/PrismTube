@@ -83,15 +83,16 @@ object MusicVideoEngine {
     private const val TAG = "MusicVideo"
 
     /** Past this the picture jumps to the audio; under it, its rate is nudged. */
-    private const val SEEK_DRIFT_MS = 450L
+    private const val SEEK_DRIFT_MS = 600L
     private const val HARD_RESEEK_DRIFT_MS = 2_000L
-    private const val IGNORE_DRIFT_MS = 25L
-    private const val SYNC_EVERY_MS = 250L
-    private const val IDLE_SYNC_MS = 450L
+    // Binder IPC + AudioTrack latency jitters 15-50ms normally; avoid speed-nudging on noise so
+    // hardware decoders maintain steady 60fps pacing without dropping frames.
+    private const val IGNORE_DRIFT_MS = 90L
+    private const val SYNC_EVERY_MS = 300L
+    private const val IDLE_SYNC_MS = 750L
 
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
-    private const val MAX_SEEK_LEAD_MS = 450L
     private const val BUFFER_STALL_RELOAD_MS = 6_000L
     private const val MAX_TRANSIENT_RETRIES = 2
 
@@ -122,13 +123,9 @@ object MusicVideoEngine {
     private var syncJob: Job? = null
     private var releaseJob: Job? = null
     private var lastSeekAt = 0L
-    private var seekStartedAt = 0L
     private var bufferingSinceMs = 0L
     @Volatile
     private var awaitingFirstFrameForId: String? = null
-
-    /** How far ahead of the audio a seek is aimed: what the last one took to land. */
-    private var seekLeadMs = 150L
 
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
     private val streams = LinkedHashMap<String, Triple<InnerTubeXResolver.VideoStream, Int, Long>>()
@@ -295,11 +292,6 @@ object MusicVideoEngine {
             }
             bufferingSinceMs = 0L
             if (playbackState == Player.STATE_READY) {
-                if (seekStartedAt > 0L) {
-                    val took = System.currentTimeMillis() - seekStartedAt
-                    seekLeadMs = ((seekLeadMs + took) / 2).coerceIn(0L, MAX_SEEK_LEAD_MS)
-                    seekStartedAt = 0L
-                }
                 if (loadedId != null && (controller?.isPlaying == true || controller?.playWhenReady == true)) {
                     sync()
                     startSync()
@@ -413,15 +405,16 @@ object MusicVideoEngine {
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(8_000, 20_000, 200, 500)
+                // Keep enough playback buffer ahead so ChunkedDataSource chunk reopens never starve video frames.
+                .setBufferDurationsMs(15_000, 30_000, 500, 1_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
         .build()
         .apply {
             volume = 0f
-            // Snap to nearest keyframe on seek so scrubber jumps render right away instead of decoding an entire GOP.
-            setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            // Snap within 400ms to a nearby sync keyframe so seeks are instant without landing outside SEEK_DRIFT_MS.
+            setSeekParameters(SeekParameters(400_000L, 400_000L))
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
@@ -454,6 +447,7 @@ object MusicVideoEngine {
         if (videoId in noPicture || !MusicOnlyPlayback.showsPicture(videoId)) return
         releaseJob?.cancel()
         ensurePlayer(context.applicationContext)
+        InnerTubeXResolver.prewarmVideo(videoId, capFor(videoId))
         armAudioHold(videoId)
         if (loadedId != videoId) {
             load(videoId)
@@ -617,17 +611,12 @@ object MusicVideoEngine {
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
             val audioPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
-            val start = if (awaitingFirstFrameForId == videoId && audioPos < 1_000L) {
-                0L
-            } else {
-                audioPos + seekLeadMs
-            }
+            val start = if (awaitingFirstFrameForId == videoId && audioPos < 1_000L) 0L else audioPos
             bufferingSinceMs = 0L
             exo.setMediaSource(source, start)
             exo.playWhenReady = (awaitingFirstFrameForId == videoId) || (controller?.isPlaying == true)
             exo.prepare()
             lastSeekAt = System.currentTimeMillis()
-            seekStartedAt = lastSeekAt
             startSync()
         }
     }
@@ -722,7 +711,7 @@ object MusicVideoEngine {
         if (exo.playbackState == Player.STATE_ENDED) {
             // A seek backward after reaching the end must wake ExoPlayer out of STATE_ENDED.
             if (forceSeek || abs(exo.currentPosition - audioPos) > SEEK_DRIFT_MS) {
-                seek(exo, audioPos + seekLeadMs)
+                seek(exo, audioPos)
                 return SYNC_EVERY_MS
             }
             return IDLE_SYNC_MS
@@ -730,7 +719,7 @@ object MusicVideoEngine {
         if (exo.playbackState == Player.STATE_BUFFERING) {
             val bufferingDrift = abs(exo.currentPosition - audioPos)
             if ((forceSeek || bufferingDrift > HARD_RESEEK_DRIFT_MS) && (forceSeek || now - lastSeekAt > 400L)) {
-                seek(exo, audioPos + seekLeadMs)
+                seek(exo, audioPos)
             } else if (bufferingSinceMs > 0L && now - bufferingSinceMs > BUFFER_STALL_RELOAD_MS) {
                 TrackLog.w(TAG, "video: buffer stalled after seek; reloading stream", about = id)
                 streams.remove(id)
@@ -740,11 +729,11 @@ object MusicVideoEngine {
         }
         val drift = exo.currentPosition - audioPos
         if (forceSeek || abs(drift) > SEEK_DRIFT_MS) {
-            if (forceSeek || now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos + seekLeadMs)
+            if (forceSeek || now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos)
             return SYNC_EVERY_MS
         }
-        // Catch up (or wait) over about a second, rather than jumping.
-        val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 1000f).coerceIn(-0.1f, 0.1f) else 0f
+        // Catch up gently over ~1.5s when real drift > 90ms; stay at exact 1.0x rate otherwise.
+        val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 1500f).coerceIn(-0.05f, 0.05f) else 0f
         setSpeed(exo, speed * (1f + nudge))
         return if (abs(drift) > IGNORE_DRIFT_MS) SYNC_EVERY_MS else IDLE_SYNC_MS
     }
@@ -752,7 +741,6 @@ object MusicVideoEngine {
     private fun seek(exo: ExoPlayer, positionMs: Long) {
         val now = System.currentTimeMillis()
         lastSeekAt = now
-        seekStartedAt = now
         bufferingSinceMs = if (exo.playbackState == Player.STATE_BUFFERING) now else 0L
         exo.seekTo(positionMs.coerceAtLeast(0L))
     }

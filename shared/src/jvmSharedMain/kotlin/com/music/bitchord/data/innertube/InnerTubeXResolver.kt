@@ -371,6 +371,30 @@ object InnerTubeXResolver {
      *   [AGE_RESTRICTED][com.metrolist.innertubex.extraction.StreamResolveException.Reason.AGE_RESTRICTED]
      *   when every client asked was turned away by the age gate.
      */
+    /**
+     * Synchronously registers the in-flight video resolve so [extract] from [PlaybackService]
+     * awaits it and shares the same client session / paired audio without racing.
+     */
+    fun prewarmVideo(videoId: String, maxHeight: Int) {
+        startInFlightVideo(videoId, maxHeight)
+    }
+
+    private fun startInFlightVideo(videoId: String, maxHeight: Int): Deferred<VideoStream?> {
+        val key = "$videoId:$maxHeight"
+        inFlightVideo[key]?.let { return it }
+        val job = scope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
+            extractVideoUncached(videoId, maxHeight, emptySet(), false)
+        }
+        val existing = inFlightVideo.putIfAbsent(key, job)
+        if (existing != null) {
+            job.cancel()
+            return existing
+        }
+        job.invokeOnCompletion { inFlightVideo.remove(key, job) }
+        job.start()
+        return job
+    }
+
     suspend fun extractVideo(
         videoId: String,
         maxHeight: Int,
@@ -380,19 +404,7 @@ object InnerTubeXResolver {
         if (skipClients.isNotEmpty() || ageRestricted) {
             return extractVideoUncached(videoId, maxHeight, skipClients, ageRestricted)
         }
-        val key = "$videoId:$maxHeight"
-        inFlightVideo[key]?.let { return it.await() }
-        val job = scope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
-            extractVideoUncached(videoId, maxHeight, emptySet(), false)
-        }
-        val existing = inFlightVideo.putIfAbsent(key, job)
-        if (existing != null) {
-            job.cancel()
-            return existing.await()
-        }
-        job.invokeOnCompletion { inFlightVideo.remove(key, job) }
-        job.start()
-        return job.await()
+        return startInFlightVideo(videoId, maxHeight).await()
     }
 
     private suspend fun extractVideoUncached(
@@ -405,9 +417,11 @@ object InnerTubeXResolver {
         innerTube.visitorData = Innertube.ensureVisitorData()
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = ORIGINAL_AUDIO_HL)
         val excludedSet = (excludedFor(videoId) + skipClients).toMutableSet()
-        // Mirror Morphe YouTube: try direct no-JS ANDROID_VR / ANDROID_XR / VISIONOS clients first
-        // for fast video + Shorts startup, falling back to InnerTubeX only if declined/unavailable.
-        if (!ageRestricted) {
+        // Mirror Morphe YouTube defaults: prefer InnerTubeX's TV clients + PoToken/cipher first so
+        // video & audio stay on the same reliable client; use VISIONOS/VR fallback only when needed
+        // or when a custom multi-track audio language was explicitly picked.
+        val triedMorpheFirst = !ageRestricted && (shouldTryMorpheFirst() || preferredAudioTracks.containsKey(videoId))
+        if (triedMorpheFirst) {
             morpheFallbackVideo(videoId, maxHeight, excludedSet)?.let { return it }
         }
         var extractError: Exception? = null
@@ -485,7 +499,7 @@ object InnerTubeXResolver {
                 audioUrl = pairedAudio,
             )
         }
-        if (ageRestricted) {
+        if (!triedMorpheFirst) {
             morpheFallbackVideo(
                 videoId = videoId,
                 maxHeight = maxHeight,

@@ -878,33 +878,9 @@ object Innertube {
             val userAgent: String,
             val supportsLogin: Boolean,
         )
+        // Mirror Morphe YouTube defaults: keep VISIONOS (no login/VR-auth issues) ahead of
+        // ANDROID_VR/XR DASH clients, which Morphe disables by default due to un-authenticated refusals.
         val clients = listOf(
-            MorpheClient(
-                profileId = "MORPHE:ANDROID_VR_DASH",
-                clientName = "ANDROID_VR",
-                clientId = "28",
-                version = "1.64.34",
-                deviceMake = "Pico",
-                deviceModel = "A8110",
-                osName = "Android",
-                osVersion = "10",
-                androidSdk = 29,
-                userAgent = "com.google.android.apps.youtube.vr.pico/1.64.34 (Linux; U; Android 10; en_US; A8110 Build/5.13.7) gzip",
-                supportsLogin = true,
-            ),
-            MorpheClient(
-                profileId = "MORPHE:ANDROID_XR_DASH",
-                clientName = "ANDROID_VR",
-                clientId = "28",
-                version = "1.69.27",
-                deviceMake = "Samsung",
-                deviceModel = "SM-I610",
-                osName = "Android",
-                osVersion = "14",
-                androidSdk = 34,
-                userAgent = "com.google.android.apps.youtube.xr/1.69.27 (Linux; U; Android 14; en_US; SM-I610 Build/UML1.250710.002.A1) gzip",
-                supportsLogin = true,
-            ),
             MorpheClient(
                 profileId = "MORPHE:VISIONOS_1_02",
                 clientName = "VISIONOS",
@@ -943,6 +919,32 @@ object Innertube {
                 androidSdk = null,
                 userAgent = "com.google.visionosyoutube/1.03 (RealityDevice17,1; U; CPU visionOS 26_6_1 like Mac OS X; en_US) gzip",
                 supportsLogin = false,
+            ),
+            MorpheClient(
+                profileId = "MORPHE:ANDROID_VR_DASH",
+                clientName = "ANDROID_VR",
+                clientId = "28",
+                version = "1.64.34",
+                deviceMake = "Pico",
+                deviceModel = "A8110",
+                osName = "Android",
+                osVersion = "10",
+                androidSdk = 29,
+                userAgent = "com.google.android.apps.youtube.vr.pico/1.64.34 (Linux; U; Android 10; en_US; A8110 Build/5.13.7) gzip",
+                supportsLogin = true,
+            ),
+            MorpheClient(
+                profileId = "MORPHE:ANDROID_XR_DASH",
+                clientName = "ANDROID_VR",
+                clientId = "28",
+                version = "1.69.27",
+                deviceMake = "Samsung",
+                deviceModel = "SM-I610",
+                osName = "Android",
+                osVersion = "14",
+                androidSdk = 34,
+                userAgent = "com.google.android.apps.youtube.xr/1.69.27 (Linux; U; Android 14; en_US; SM-I610 Build/UML1.250710.002.A1) gzip",
+                supportsLogin = true,
             ),
         )
         data class MorpheAttempt(
