@@ -23,6 +23,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -127,6 +129,26 @@ object MorpheStreamResolver {
         val isDubbedAudio: Boolean
             get() = xtags?.contains("acont=dubbed", ignoreCase = true) == true ||
                 xtags?.contains("acont=dubbed-auto", ignoreCase = true) == true
+
+        /** Prefer hardware-friendly codecs (H.264 / VP9) before heavy software-decoded AV1. */
+        fun codecPriority(targetHeight: Int): Int {
+            val m = mimeType.lowercase(Locale.ROOT)
+            return if (targetHeight <= 1080) {
+                when {
+                    "avc1" in m || "h264" in m -> 3
+                    "vp9" in m || "vp09" in m -> 2
+                    "av01" in m -> 1
+                    else -> 0
+                }
+            } else {
+                when {
+                    "vp9" in m || "vp09" in m -> 3
+                    "avc1" in m || "h264" in m -> 2
+                    "av01" in m -> 1
+                    else -> 0
+                }
+            }
+        }
     }
 
     data class ClientFetchResult(
@@ -162,6 +184,9 @@ object MorpheStreamResolver {
     private val inFlightVideo = ConcurrentHashMap<String, Deferred<VideoStream?>>()
     private val audioTracksCache = ConcurrentHashMap<String, List<AudioTrackOption>>()
     private val preferredAudioTracks = ConcurrentHashMap<String, String>()
+    private val clientFetchCache = ConcurrentHashMap<String, Pair<ClientFetchResult, Long>>()
+    private val inFlightClientFetch = ConcurrentHashMap<String, Deferred<ClientFetchResult?>>()
+    private const val CLIENT_FETCH_TTL_MS = 30_000L
 
     private val _lastBotBlocked = MutableStateFlow(false)
     val lastBotBlocked: StateFlow<Boolean> = _lastBotBlocked.asStateFlow()
@@ -238,6 +263,7 @@ object MorpheStreamResolver {
         minted.clear()
         pairedAudioCache.clear()
         audioTracksCache.clear()
+        clientFetchCache.clear()
         SabrProtocol.clearAll()
         _lastBotBlocked.value = false
         _sessionGeneration.update { it + 1 }
@@ -289,13 +315,18 @@ object MorpheStreamResolver {
         )
         var lastPermanentError: String? = null
         var sawBotBlock = false
+        val failedTvHtml5 = HashSet<String>()
 
         for (clientType in order) {
+            if (clientType.clientName in failedTvHtml5) continue
             val fetched = fetchClientStreams(videoId, clientType) ?: continue
             if (fetched.permanentError != null) lastPermanentError = fetched.permanentError
             if (fetched.botBlocked) sawBotBlock = true
             if (fetched.isLive) continue
-            if (fetched.formats.isEmpty()) continue
+            if (fetched.formats.isEmpty()) {
+                if (clientType.clientName == "TVHTML5") failedTvHtml5 += clientType.clientName
+                continue
+            }
 
             val audioCandidates = selectPreferredAudio(
                 fetched.formats
@@ -327,7 +358,7 @@ object MorpheStreamResolver {
                     gl = Innertube.currentRegion,
                     visitorData = fetched.visitorData,
                 )
-                SabrProtocol.register(handle)
+                SabrProtocol.register(handle).also { handle.startPrefetch() }
             } else {
                 if (!StreamResolver.probeAudioStream(picked.url, headersForClient(clientType))) {
                     TrackLog.w(TAG, "audio probe failed on ${clientType.name} for $videoId", about = videoId)
@@ -399,8 +430,10 @@ object MorpheStreamResolver {
         )
         var sawBotBlock = false
         var sawLiveWithoutHls = false
+        val failedFamilies = HashSet<String>()
 
         for (clientType in order) {
+            if (clientType.clientName in failedFamilies) continue
             val fetched = fetchClientStreams(videoId, clientType) ?: continue
             if (fetched.botBlocked) sawBotBlock = true
             if (fetched.isLive && !fetched.hlsManifestUrl.isNullOrBlank()) {
@@ -436,12 +469,17 @@ object MorpheStreamResolver {
                         isLive = true,
                     )
                 }
+                if (clientType.clientName == "TVHTML5") failedFamilies += clientType.clientName
                 continue
             }
 
             val pickedVideo = videoFormats
                 .filter { it.qualityHeight <= maxHeight }
-                .maxWithOrNull(compareBy<MorpheFormat> { it.qualityHeight }.thenBy { it.bitrate })
+                .maxWithOrNull(
+                    compareBy<MorpheFormat> { it.qualityHeight }
+                        .thenBy { it.codecPriority(maxHeight) }
+                        .thenBy { it.bitrate },
+                )
                 ?: videoFormats.minByOrNull { it.qualityHeight }
                 ?: continue
 
@@ -456,41 +494,39 @@ object MorpheStreamResolver {
             val resolvedAudioUrl: String?
             if (clientType.requireSABR && pickedVideo.url.startsWith("sabr-pending://")) {
                 val sabrUrl = fetched.serverAbrStreamingUrl ?: continue
-                resolvedVideoUrl = SabrProtocol.register(
-                    SabrProtocol.StreamHandle(
+                val videoHandle = SabrProtocol.StreamHandle(
+                    id = SabrProtocol.createId(),
+                    videoId = videoId,
+                    clientType = clientType,
+                    serverAbrStreamingUrl = sabrUrl,
+                    ustreamerConfig = fetched.ustreamerConfig,
+                    poToken = fetched.poTokenBytes,
+                    isAudio = false,
+                    format = pickedVideo.toSpec(),
+                    allAudioFormats = audioFormats.map { it.toSpec() },
+                    allVideoFormats = videoFormats.map { it.toSpec() },
+                    hl = Innertube.currentLanguage,
+                    gl = Innertube.currentRegion,
+                    visitorData = fetched.visitorData,
+                )
+                resolvedVideoUrl = SabrProtocol.register(videoHandle).also { videoHandle.startPrefetch() }
+                resolvedAudioUrl = pickedAudio?.let { audioFmt ->
+                    val audioHandle = SabrProtocol.StreamHandle(
                         id = SabrProtocol.createId(),
                         videoId = videoId,
                         clientType = clientType,
                         serverAbrStreamingUrl = sabrUrl,
                         ustreamerConfig = fetched.ustreamerConfig,
                         poToken = fetched.poTokenBytes,
-                        isAudio = false,
-                        format = pickedVideo.toSpec(),
+                        isAudio = true,
+                        format = audioFmt.toSpec(),
                         allAudioFormats = audioFormats.map { it.toSpec() },
                         allVideoFormats = videoFormats.map { it.toSpec() },
                         hl = Innertube.currentLanguage,
                         gl = Innertube.currentRegion,
                         visitorData = fetched.visitorData,
-                    ),
-                )
-                resolvedAudioUrl = pickedAudio?.let { audioFmt ->
-                    val audioUri = SabrProtocol.register(
-                        SabrProtocol.StreamHandle(
-                            id = SabrProtocol.createId(),
-                            videoId = videoId,
-                            clientType = clientType,
-                            serverAbrStreamingUrl = sabrUrl,
-                            ustreamerConfig = fetched.ustreamerConfig,
-                            poToken = fetched.poTokenBytes,
-                            isAudio = true,
-                            format = audioFmt.toSpec(),
-                            allAudioFormats = audioFormats.map { it.toSpec() },
-                            allVideoFormats = videoFormats.map { it.toSpec() },
-                            hl = Innertube.currentLanguage,
-                            gl = Innertube.currentRegion,
-                            visitorData = fetched.visitorData,
-                        ),
                     )
+                    val audioUri = SabrProtocol.register(audioHandle).also { audioHandle.startPrefetch() }
                     val extractedAudio = Extracted(
                         videoId = videoId,
                         url = audioUri,
@@ -507,12 +543,17 @@ object MorpheStreamResolver {
                     audioUri
                 }
             } else {
-                if (!StreamResolver.probeVideoStream(pickedVideo.url, headers)) {
+                val (videoOk, audioOk) = coroutineScope {
+                    val v = async { StreamResolver.probeVideoStream(pickedVideo.url, headers) }
+                    val a = async { pickedAudio != null && StreamResolver.probeAudioStream(pickedAudio.url, headers) }
+                    v.await() to a.await()
+                }
+                if (!videoOk) {
                     TrackLog.w(TAG, "video probe failed on ${clientType.name} for $videoId", about = videoId)
                     continue
                 }
                 resolvedVideoUrl = pickedVideo.url
-                resolvedAudioUrl = if (pickedAudio != null && StreamResolver.probeAudioStream(pickedAudio.url, headers)) {
+                resolvedAudioUrl = if (pickedAudio != null && audioOk) {
                     val extractedAudio = Extracted(
                         videoId = videoId,
                         url = pickedAudio.url,
@@ -644,6 +685,47 @@ object MorpheStreamResolver {
     }
 
     private suspend fun fetchClientStreams(
+        videoId: String,
+        clientType: MorpheClientType,
+        hlOverride: String? = null,
+    ): ClientFetchResult? {
+        val hl = hlOverride ?: Innertube.currentLanguage
+        val gl = Innertube.currentRegion
+        val cacheKey = "$videoId:${clientType.name}:$hl:$gl"
+        if (hlOverride == null) {
+            clientFetchCache[cacheKey]?.let { (cached, at) ->
+                if (MonotonicClock.nowMs() - at <= CLIENT_FETCH_TTL_MS) return cached
+                clientFetchCache.remove(cacheKey, cached to at)
+            }
+            inFlightClientFetch[cacheKey]?.let { existing ->
+                return runCatching { existing.await() }.getOrNull()
+            }
+        }
+        val deferred = scope.async {
+            try {
+                fetchClientStreamsUncached(videoId, clientType, hlOverride)?.also { result ->
+                    if (hlOverride == null && (result.formats.isNotEmpty() || !result.hlsManifestUrl.isNullOrBlank())) {
+                        while (clientFetchCache.size > 32) {
+                            clientFetchCache.keys.firstOrNull()?.let { clientFetchCache.remove(it) } ?: break
+                        }
+                        clientFetchCache[cacheKey] = result to MonotonicClock.nowMs()
+                    }
+                }
+            } finally {
+                if (hlOverride == null) inFlightClientFetch.remove(cacheKey)
+            }
+        }
+        if (hlOverride == null) {
+            val prev = inFlightClientFetch.putIfAbsent(cacheKey, deferred)
+            if (prev != null) {
+                deferred.cancel()
+                return runCatching { prev.await() }.getOrNull()
+            }
+        }
+        return runCatching { deferred.await() }.getOrNull()
+    }
+
+    private suspend fun fetchClientStreamsUncached(
         videoId: String,
         clientType: MorpheClientType,
         hlOverride: String? = null,

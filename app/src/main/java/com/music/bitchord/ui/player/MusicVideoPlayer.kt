@@ -84,11 +84,11 @@ object MusicVideoEngine {
     private const val TAG = "MusicVideo"
 
     /** Past this the picture jumps to the audio; under it, its rate is nudged. */
-    private const val SEEK_DRIFT_MS = 600L
+    private const val SEEK_DRIFT_MS = 850L
     private const val HARD_RESEEK_DRIFT_MS = 2_000L
-    // Binder IPC + AudioTrack latency jitters 15-50ms normally; avoid speed-nudging on noise so
+    // Binder IPC + AudioTrack latency jitters normally; avoid speed-nudging on noise so
     // hardware decoders maintain steady 60fps pacing without dropping frames.
-    private const val IGNORE_DRIFT_MS = 90L
+    private const val IGNORE_DRIFT_MS = 120L
     private const val SYNC_EVERY_MS = 300L
     private const val IDLE_SYNC_MS = 750L
 
@@ -123,6 +123,9 @@ object MusicVideoEngine {
     private var holdTimeoutJob: Job? = null
     private var syncJob: Job? = null
     private var releaseJob: Job? = null
+    private var surfaceDowngradeJob: Job? = null
+    private var surfaceFallbackFrameJob: Job? = null
+    private var boundView: TextureView? = null
     private var lastSeekAt = 0L
     private var bufferingSinceMs = 0L
     @Volatile
@@ -367,6 +370,8 @@ object MusicVideoEngine {
      */
     internal fun claim(view: TextureView, priority: Int): () -> Unit {
         releaseJob?.cancel()
+        surfaceDowngradeJob?.cancel()
+        surfaceDowngradeJob = null
         surfaces.removeAll { it.view === view }
         surfaces += Surface(view, priority)
         val app = view.context.applicationContext
@@ -378,32 +383,66 @@ object MusicVideoEngine {
         }
         val exo = ensurePlayer(app)
         if (top() === view) {
-            _frameOn.value = null
-            exo.setVideoTextureView(view)
+            bindSurface(exo, view)
             val id = loadedId
             if (id != null && exo.playbackState != Player.STATE_IDLE && exo.playbackState != Player.STATE_ENDED &&
                 (controller?.isPlaying == true || awaitingFirstFrameForId == id)
             ) {
                 exo.playWhenReady = true
             }
-            repaint()
+            if (id != null && _shownVideoId.value == id) {
+                repaint()
+            }
         }
         if (loadedId == null) refresh() else if (controller?.isPlaying == true || awaitingFirstFrameForId == loadedId) startSync()
         return release@{
             val wasTop = top() === view
             surfaces.removeAll { it.view === view }
-            if (!wasTop) return@release
-            if (_frameOn.value === view) _frameOn.value = null
-            val next = top()
-            if (next != null) {
-                exo.setVideoTextureView(next)
-                repaint()
-            } else {
-                exo.clearVideoTextureView(view)
-                releaseJob = scope.launch {
-                    delay(RELEASE_GRACE_MS)
-                    if (surfaces.isEmpty()) unload()
+            if (!wasTop && boundView !== view) return@release
+            surfaceDowngradeJob?.cancel()
+            // Debounce surface release briefly so Watch <-> Fullscreen or recomposition handoffs
+            // rebind straight to the replacement surface without bouncing through lower/dummy layers.
+            surfaceDowngradeJob = scope.launch {
+                delay(90L)
+                val next = top()
+                val currentPlayer = player
+                if (next != null && currentPlayer != null) {
+                    if (boundView !== next) {
+                        bindSurface(currentPlayer, next)
+                        repaint()
+                    }
+                } else {
+                    if (_frameOn.value === view || _frameOn.value === boundView) {
+                        _frameOn.value = null
+                    }
+                    boundView?.let { old -> currentPlayer?.clearVideoTextureView(old) }
+                    boundView = null
+                    releaseJob = scope.launch {
+                        delay(RELEASE_GRACE_MS)
+                        if (surfaces.isEmpty()) unload()
+                    }
                 }
+            }
+        }
+    }
+
+    private fun bindSurface(exo: ExoPlayer, view: TextureView) {
+        if (boundView === view) return
+        surfaceFallbackFrameJob?.cancel()
+        _frameOn.value = null
+        boundView = view
+        exo.setVideoTextureView(view)
+        // Media3 doesn't always re-fire onRenderedFirstFrame after a live surface swap while already READY.
+        surfaceFallbackFrameJob = scope.launch {
+            delay(250L)
+            val id = loadedId ?: return@launch
+            if (boundView === view &&
+                _frameOn.value !== view &&
+                _shownVideoId.value == id &&
+                exo.playbackState == Player.STATE_READY &&
+                exo.videoSize.width > 0
+            ) {
+                _frameOn.value = view
             }
         }
     }
@@ -411,8 +450,8 @@ object MusicVideoEngine {
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                // Keep enough playback buffer ahead so ChunkedDataSource chunk reopens never starve video frames.
-                .setBufferDurationsMs(15_000, 30_000, 500, 1_000)
+                // Start playback after 250ms buffered while keeping 15-30s cushion ahead against stalls.
+                .setBufferDurationsMs(15_000, 30_000, 250, 750)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
@@ -431,7 +470,8 @@ object MusicVideoEngine {
     /** A paused decoder handed a new surface draws nothing until asked to. */
     private fun repaint() {
         val exo = player ?: return
-        if (!exo.playWhenReady && exo.playbackState != Player.STATE_IDLE) {
+        val id = loadedId ?: return
+        if (!exo.playWhenReady && exo.playbackState == Player.STATE_READY && awaitingFirstFrameForId != id) {
             exo.seekTo(exo.currentPosition)
         }
     }
@@ -473,7 +513,7 @@ object MusicVideoEngine {
         }
         holdTimeoutJob?.cancel()
         holdTimeoutJob = scope.launch {
-            delay(5_000L)
+            delay(10_000L)
             if (awaitingFirstFrameForId == videoId) {
                 releaseAudioHold(videoId)
             }
@@ -589,6 +629,7 @@ object MusicVideoEngine {
                 return@launch
             }
             val exo = player ?: return@launch
+            top()?.let { bindSurface(exo, it) }
             val isHls = stream.isLive ||
                 stream.mimeType.contains("mpegURL", ignoreCase = true) ||
                 ".m3u8" in stream.url
@@ -650,6 +691,10 @@ object MusicVideoEngine {
     private fun unload(clearHold: Boolean = true) {
         loadJob?.cancel()
         loadJob = null
+        surfaceDowngradeJob?.cancel()
+        surfaceDowngradeJob = null
+        surfaceFallbackFrameJob?.cancel()
+        surfaceFallbackFrameJob = null
         if (clearHold) {
             holdTimeoutJob?.cancel()
             holdTimeoutJob = null
@@ -662,6 +707,10 @@ object MusicVideoEngine {
         loadedProfile = null
         _shownVideoId.value = null
         _frameOn.value = null
+        if (surfaces.isEmpty()) {
+            boundView?.let { v -> player?.clearVideoTextureView(v) }
+            boundView = null
+        }
         _quality.value = _quality.value.copy(heights = emptyList(), activeHeight = null)
         player?.let {
             it.stop()
@@ -734,8 +783,8 @@ object MusicVideoEngine {
             if (forceSeek || now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos)
             return SYNC_EVERY_MS
         }
-        // Catch up gently over ~1.5s when real drift > 90ms; stay at exact 1.0x rate otherwise.
-        val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 1500f).coerceIn(-0.05f, 0.05f) else 0f
+        // Catch up gently over ~2s when real drift > 120ms; stay at exact speed otherwise.
+        val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 2_000f).coerceIn(-0.04f, 0.04f) else 0f
         setSpeed(exo, speed * (1f + nudge))
         return if (abs(drift) > IGNORE_DRIFT_MS) SYNC_EVERY_MS else IDLE_SYNC_MS
     }

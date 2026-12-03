@@ -2,6 +2,10 @@ package com.music.bitchord.data.innertube
 
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -93,7 +97,14 @@ object SabrProtocol {
         @Volatile
         var segments: List<SegmentEntry> = emptyList()
 
+        @Volatile
+        private var indexUnavailable = false
+
+        @Volatile
+        private var prefetchStarted = false
+
         private val contexts = LinkedHashMap<Int, Pair<ByteArray, Boolean>>()
+        private val discoveredSegments = LinkedHashMap<Int, SegmentEntry>()
         private val chunkLock = Any()
         private val streamLock = Any()
 
@@ -105,10 +116,13 @@ object SabrProtocol {
             val response: okhttp3.Response,
             val input: InputStream,
             val requestStartByte: Long,
+            initialCursor: Long,
         ) {
             val activeHeaders = HashMap<Int, MediaHeaderInfo>()
             val mediaWriteOffsets = HashMap<Int, Long>()
+            val headerStartOffsets = HashMap<Int, Long>()
             var cursorHint: Long = requestStartByte
+            var nextSeqCursor: Long = initialCursor
             var eof: Boolean = false
 
             fun closeQuietly() {
@@ -192,6 +206,18 @@ object SabrProtocol {
 
         fun warmInit() {
             readRange(0L, 1, ByteArray(1), 0)
+            val firstMediaPos = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L)
+            if (firstMediaPos > 0L && !failed) {
+                runCatching { readRange(firstMediaPos, 1, ByteArray(1), 0) }
+            }
+        }
+
+        fun startPrefetch() {
+            if (prefetchStarted || failed) return
+            prefetchStarted = true
+            prefetchScope.launch {
+                runCatching { warmInit() }
+            }
         }
 
         fun closeStream() {
@@ -275,19 +301,31 @@ object SabrProtocol {
             synchronized(streamLock) {
                 if (failed) return
                 tryParseSegmentsIfNeeded()
+                val inDeclaredIndex = format.indexEnd >= format.indexStart &&
+                    format.indexStart > 0L &&
+                    position in format.indexStart..format.indexEnd
+                if (inDeclaredIndex && indexUnavailable) return
 
                 // 1. Reuse active streaming UMP connection if position is sequential / nearby forward.
                 activeStream?.let { live ->
                     val nearInit = position <= maxOf(format.indexEnd + 65_536L, 262_144L)
                     val aheadWithinWindow = !live.eof &&
                         position >= live.requestStartByte &&
-                        position <= live.cursorHint + 512L * 1024L
+                        position <= live.cursorHint + 1024L * 1024L
                     if (!live.eof && (nearInit || aheadWithinWindow)) {
                         while (!live.eof && !failed) {
                             val ok = readNextUmpPart(live)
                             tryParseSegmentsIfNeeded()
                             if (readCached(position, ByteArray(1), 0, 1) != null) return
                             if (!ok) break
+                        }
+                        if (inDeclaredIndex && live.eof && live.cursorHint > format.indexEnd &&
+                            readCached(position, ByteArray(1), 0, 1) == null
+                        ) {
+                            indexUnavailable = true
+                            live.closeQuietly()
+                            activeStream = null
+                            return
                         }
                     }
                     live.closeQuietly()
@@ -299,10 +337,15 @@ object SabrProtocol {
                 repeat(3) { attempt ->
                     if (failed) return
                     tryParseSegmentsIfNeeded()
+                    val activeSegs = if (segments.isNotEmpty()) {
+                        segments
+                    } else {
+                        synchronized(discoveredSegments) { discoveredSegments.values.sortedBy { it.startByte } }
+                    }
 
-                    val targetSeg = segments.firstOrNull { position >= it.startByte && position <= it.endByte }
-                        ?: if (segments.isNotEmpty() && position > format.indexEnd) {
-                            segments.lastOrNull { position >= it.startByte } ?: segments.last()
+                    val targetSeg = activeSegs.firstOrNull { position >= it.startByte && position <= it.endByte }
+                        ?: if (activeSegs.isNotEmpty() && position > format.indexEnd) {
+                            activeSegs.lastOrNull { position >= it.startByte } ?: activeSegs.last()
                         } else {
                             null
                         }
@@ -348,7 +391,8 @@ object SabrProtocol {
                         response.close()
                         throw IOException("Empty SABR body")
                     }
-                    val opened = ActiveUmpStream(response, stream, reqStartByte)
+                    val initMediaCursor = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L, reqStartByte)
+                    val opened = ActiveUmpStream(response, stream, reqStartByte, initMediaCursor)
                     activeStream = opened
                     while (!opened.eof && !failed) {
                         val ok = readNextUmpPart(opened)
@@ -356,14 +400,21 @@ object SabrProtocol {
                         if (readCached(position, ByteArray(1), 0, 1) != null) return
                         if (!ok) break
                     }
+                    val skippedDeclaredIndex = inDeclaredIndex && opened.cursorHint > format.indexEnd &&
+                        readCached(position, ByteArray(1), 0, 1) == null
                     opened.closeQuietly()
                     if (activeStream === opened) activeStream = null
                     if (failed) return
+                    if (skippedDeclaredIndex) {
+                        indexUnavailable = true
+                        return
+                    }
                     val wait = backoffMs.coerceIn(0L, 400L)
                     if (wait > 0L) Thread.sleep(wait)
                 }
 
-                if (position in format.indexStart..format.indexEnd && readCached(position, ByteArray(1), 0, 1) == null) {
+                if (inDeclaredIndex && readCached(position, ByteArray(1), 0, 1) == null) {
+                    indexUnavailable = true
                     TrackLog.d(TAG, "SABR indexRange [$position] missing after UMP response")
                 }
             }
@@ -471,10 +522,13 @@ object SabrProtocol {
                         val resolvedStart = mh.startRange ?: run {
                             if (mh.isInitSeg) 0L
                             else segments.firstOrNull { it.index == mh.sequenceNumber }?.startByte
-                                ?: if (mh.sequenceNumber <= 1 && format.indexEnd >= 0) format.indexEnd + 1 else null
+                                ?: synchronized(discoveredSegments) { discoveredSegments[mh.sequenceNumber]?.startByte }
+                                ?: if (mh.sequenceNumber <= 1 && format.indexEnd >= 0) format.indexEnd + 1 else live.nextSeqCursor
                         }
-                        if (resolvedStart != null) {
-                            live.mediaWriteOffsets[mh.headerId] = resolvedStart
+                        live.mediaWriteOffsets[mh.headerId] = resolvedStart
+                        if (!mh.isInitSeg) {
+                            live.headerStartOffsets[mh.headerId] = resolvedStart
+                            if (resolvedStart > live.nextSeqCursor) live.nextSeqCursor = resolvedStart
                         }
                     }
                 }
@@ -493,13 +547,31 @@ object SabrProtocol {
                         val nextOffset = writeOffset + bytes.size
                         live.mediaWriteOffsets[headerId] = nextOffset
                         if (nextOffset > live.cursorHint) live.cursorHint = nextOffset
+                        if (live.activeHeaders[headerId]?.isInitSeg != true && nextOffset > live.nextSeqCursor) {
+                            live.nextSeqCursor = nextOffset
+                        }
                     }
                 }
                 PART_MEDIA_END -> {
                     val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
                     val headerId = readUmpVarInt(payload.inputStream())?.toInt()
                     if (headerId != null) {
-                        live.mediaWriteOffsets.remove(headerId)
+                        val endOffset = live.mediaWriteOffsets.remove(headerId)
+                        val startOffset = live.headerStartOffsets.remove(headerId)
+                        val mh = live.activeHeaders.remove(headerId)
+                        if (mh != null && !mh.isInitSeg && mh.sequenceNumber > 0 &&
+                            startOffset != null && endOffset != null && endOffset > startOffset
+                        ) {
+                            synchronized(discoveredSegments) {
+                                discoveredSegments[mh.sequenceNumber] = SegmentEntry(
+                                    index = mh.sequenceNumber,
+                                    startByte = startOffset,
+                                    endByte = endOffset - 1,
+                                    startMs = mh.startMs,
+                                    durationMs = 2_000L,
+                                )
+                            }
+                        }
                     }
                 }
                 PART_NEXT_REQUEST_POLICY -> {
@@ -576,6 +648,8 @@ object SabrProtocol {
             return MediaHeaderInfo(headerId, itag, isInit, seq, startRange, startMs)
         }
     }
+
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private const val MAX_CACHE_BYTES = 16L * 1024 * 1024
     private const val MAX_HANDLES = 48
