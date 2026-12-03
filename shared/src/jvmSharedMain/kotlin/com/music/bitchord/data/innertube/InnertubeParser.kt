@@ -253,18 +253,37 @@ object InnertubeParser {
         val shelves = mutableListOf<HomeShelf>()
         val seenVideos = HashSet<String>()
 
+        fun walkOrderedVideos(root: JsonElement, items: MutableList<ShelfItem>) {
+            when (root) {
+                is JsonObject -> {
+                    if (root.keys.any { it in AD_CONTAINER_KEYS }) return
+                    val navBrowse = root.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                        ?: root.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
+                    if (navBrowse in BLOCKED_BROWSE_IDS) return
+
+                    val videoNode = root["videoRenderer"] as? JsonObject
+                        ?: root["gridVideoRenderer"] as? JsonObject
+                        ?: root["compactVideoRenderer"] as? JsonObject
+                    if (videoNode != null) {
+                        val item = parseWebVideoItem(videoNode)
+                        if (item != null && seenVideos.add(item.videoId!!)) items += item
+                        return
+                    }
+                    (root["lockupViewModel"] as? JsonObject)?.let { lvm ->
+                        val item = parseLockupVideoItem(lvm)
+                        if (item != null && seenVideos.add(item.videoId!!)) items += item
+                        return
+                    }
+                    root.values.forEach { walkOrderedVideos(it, items) }
+                }
+                is JsonArray -> root.forEach { walkOrderedVideos(it, items) }
+                else -> Unit
+            }
+        }
+
         fun appendVideos(title: String, root: JsonElement) {
             val items = mutableListOf<ShelfItem>()
-            for (name in listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")) {
-                for (r in collectRenderers(root, name)) {
-                    val item = parseWebVideoItem(r) ?: continue
-                    if (seenVideos.add(item.videoId!!)) items += item
-                }
-            }
-            for (r in collectRenderers(root, "lockupViewModel")) {
-                val item = parseLockupVideoItem(r) ?: continue
-                if (seenVideos.add(item.videoId!!)) items += item
-            }
+            walkOrderedVideos(root, items)
             if (items.isNotEmpty()) {
                 shelves += HomeShelf(
                     title = title,
@@ -277,6 +296,10 @@ object InnertubeParser {
         for (shelf in collectRenderers(response, "shelfRenderer")) {
             val title = shelf.o("title").webText().ifBlank { defaultTitle }
             appendVideos(title, shelf)
+        }
+        for (richShelf in collectRenderers(response, "richShelfRenderer")) {
+            val title = richShelf.o("title").webText().ifBlank { defaultTitle }
+            appendVideos(title, richShelf)
         }
         appendVideos(defaultTitle, response)
         return shelves
@@ -907,14 +930,17 @@ object InnertubeParser {
         val commentsToken = response.a("engagementPanels").orEmpty()
             .firstNotNullOfOrNull { panel ->
                 val p = panel.o("engagementPanelSectionListRenderer")
-                if (p.s("panelIdentifier")?.contains("comments") == true ||
-                    p.o("header").o("engagementPanelTitleHeaderRenderer") != null
+                val panelId = p.s("panelIdentifier").orEmpty()
+                val headerTitle = p.o("header").o("engagementPanelTitleHeaderRenderer")
+                    .o("title").webText()
+                if (panelId.contains("comments", ignoreCase = true) ||
+                    headerTitle.contains("comment", ignoreCase = true)
                 ) {
                     continuationToken(panel)
                 } else {
                     null
                 }
-            } ?: continuationToken(response)
+            }
         val desc = response.a("engagementPanels").orEmpty()
             .firstNotNullOfOrNull { panel ->
                 val body = collectRenderers(panel, "expandableVideoDescriptionBodyRenderer").firstOrNull()

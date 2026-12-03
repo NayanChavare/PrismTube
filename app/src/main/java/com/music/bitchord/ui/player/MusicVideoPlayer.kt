@@ -35,6 +35,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
@@ -99,8 +100,8 @@ object MusicVideoEngine {
     /** How long the picture outlives its last surface: a rotation, a sheet reopened. */
     private const val RELEASE_GRACE_MS = 4_000L
 
-    /** Bounded ranges inside YouTube's 10MB fast-burst window so video starts cleanly without extra reopens. */
-    private const val CHUNK_BYTES = 8L * 1024 * 1024
+    /** Bounded 1MB ranges so initial video start and progressive streaming stay snappy. */
+    private const val CHUNK_BYTES = 1024L * 1024
 
     /** A googlevideo URL lives about six hours; a resolved stream is reused well inside that. */
     private const val STREAM_TTL_MS = 60 * 60 * 1000L
@@ -147,6 +148,7 @@ object MusicVideoEngine {
 
     /** The client that minted the loaded picture, for [refused]. */
     private var loadedProfile: String? = null
+    private var loadedIsLive: Boolean = false
 
     init {
         // Signing in is what opens an age gate, so every "no picture" verdict
@@ -158,6 +160,11 @@ object MusicVideoEngine {
                 refused.clear()
                 transientRetries.clear()
                 refresh()
+            }
+        }
+        scope.launch {
+            AppSettings.playbackSpeed.collect { targetSpeed ->
+                player?.let { setSpeed(it, targetSpeed) }
             }
         }
         scope.launch {
@@ -582,18 +589,29 @@ object MusicVideoEngine {
                 return@launch
             }
             val exo = player ?: return@launch
-            val upstream = SabrDataSource.Factory(
-                OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers),
-            )
-            val source = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
-                .createMediaSource(MediaItem.fromUri(stream.url))
+            val isHls = stream.isLive ||
+                stream.mimeType.contains("mpegURL", ignoreCase = true) ||
+                ".m3u8" in stream.url
+            val httpFactory = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers)
+            val source = if (isHls) {
+                HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(stream.url))
+            } else {
+                val upstream = SabrDataSource.Factory(httpFactory)
+                ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
+                    .createMediaSource(MediaItem.fromUri(stream.url))
+            }
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
+            loadedIsLive = isHls
             val audioPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
             val start = if (awaitingFirstFrameForId == videoId && audioPos < 1_000L) 0L else audioPos
             bufferingSinceMs = 0L
-            exo.setMediaSource(source, start)
+            if (isHls) {
+                exo.setMediaSource(source)
+            } else {
+                exo.setMediaSource(source, start)
+            }
             exo.playWhenReady = (awaitingFirstFrameForId == videoId) || (controller?.isPlaying == true)
             exo.prepare()
             lastSeekAt = System.currentTimeMillis()
@@ -668,6 +686,10 @@ object MusicVideoEngine {
         val exo = player ?: return IDLE_SYNC_MS
         val id = loadedId ?: return IDLE_SYNC_MS
         if (exo.playbackState == Player.STATE_IDLE) return IDLE_SYNC_MS
+        if (loadedIsLive) {
+            exo.playWhenReady = audio.isPlaying || audio.playWhenReady
+            return IDLE_SYNC_MS
+        }
         if (awaitingFirstFrameForId == id) return SYNC_EVERY_MS
         val speed = audio.playbackParameters.speed
         val audioPos = (targetOverrideMs ?: audio.currentPosition).coerceAtLeast(0L)

@@ -340,10 +340,13 @@ interface PlayerSettingsSource {
     val translationLanguage: StateFlow<String>
     val versionAlignmentInProgress: StateFlow<Boolean>
 
+    val playbackSpeed: StateFlow<Float> get() = defaultPlaybackSpeed
+
     fun setLastPlayerScreen(value: LastPlayerScreen)
     fun setLyricsOffsetMs(value: Int)
     /** Whether the mix popup is up, so the host lays out [smartMixPreview] for it. */
     fun setMixViewOpen(open: Boolean)
+    fun setPlaybackSpeed(value: Float, persist: Boolean = true) = Unit
 }
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
@@ -351,6 +354,7 @@ internal val PlayerSettings: PlayerSettingsSource
     get() = PlayerPlatform.host.settings
 
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
+private val defaultPlaybackSpeed: StateFlow<Float> = MutableStateFlow(1.0f)
 
 /** The lyric offset sheet's range, in milliseconds either way. */
 const val MIN_LYRICS_OFFSET_MS = -5_000

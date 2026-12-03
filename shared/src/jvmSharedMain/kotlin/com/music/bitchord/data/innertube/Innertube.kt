@@ -673,30 +673,37 @@ object Innertube {
      * two, because a miss here only costs a clip starting at a guessed point,
      * and the answer is around half a megabyte.
      */
-    suspend fun webNext(videoId: String): JsonObject = withRetry(attempts = 2) {
-        client.post("$YOUTUBE_ORIGIN/youtubei/v1/next") {
-            contentType(ContentType.Application.Json)
-            parameter("prettyPrint", "false")
-            header("User-Agent", WEB_USER_AGENT)
-            header("Origin", YOUTUBE_ORIGIN)
-            header("Referer", "$YOUTUBE_ORIGIN/")
-            header("X-YouTube-Client-Name", WEB_CLIENT_ID)
-            header("X-YouTube-Client-Version", WEB_CLIENT_VERSION)
-            header("Accept-Language", acceptLanguageHeader)
-            setBody(
-                buildJsonObject {
-                    putJsonObject("context") {
-                        putJsonObject("client") {
-                            put("clientName", "WEB")
-                            put("clientVersion", WEB_CLIENT_VERSION)
-                            put("hl", currentLanguage)
-                            put("gl", currentRegion)
+    suspend fun webNext(videoId: String, anonymous: Boolean = true): JsonObject {
+        if (!anonymous) {
+            return postWeb("next") {
+                put("videoId", videoId)
+            }
+        }
+        return withRetry(attempts = 2) {
+            client.post("$YOUTUBE_ORIGIN/youtubei/v1/next") {
+                contentType(ContentType.Application.Json)
+                parameter("prettyPrint", "false")
+                header("User-Agent", WEB_USER_AGENT)
+                header("Origin", YOUTUBE_ORIGIN)
+                header("Referer", "$YOUTUBE_ORIGIN/")
+                header("X-YouTube-Client-Name", WEB_CLIENT_ID)
+                header("X-YouTube-Client-Version", WEB_CLIENT_VERSION)
+                header("Accept-Language", acceptLanguageHeader)
+                setBody(
+                    buildJsonObject {
+                        putJsonObject("context") {
+                            putJsonObject("client") {
+                                put("clientName", "WEB")
+                                put("clientVersion", WEB_CLIENT_VERSION)
+                                put("hl", currentLanguage)
+                                put("gl", currentRegion)
+                            }
                         }
-                    }
-                    put("videoId", videoId)
-                },
-            )
-        }.body<JsonObject>()
+                        put("videoId", videoId)
+                    },
+                )
+            }.body<JsonObject>()
+        }
     }
 
     /** Paginates comments or related results from `youtube.com/youtubei/v1/next` (`WEB`). */
@@ -900,6 +907,7 @@ object Innertube {
         region: String? = currentRegion,
         bodyExtras: JsonObjectBuilder.() -> Unit,
     ): JsonObject {
+        if (!anonymous && cookie != null) ensureSessionScope()
         val session = if (anonymous) null else scope
         val activeCookie = if (anonymous) null else cookie
         val hl = currentLanguage
@@ -1049,74 +1057,94 @@ object Innertube {
      * `html5Preference` — the block comes back. With every one of those and a
      * timestamp one revision old, it does not.
      */
-    suspend fun playbackTracking(videoId: String, signatureTimestamp: Int?): PlaybackTracking? {
+    suspend fun playbackTracking(
+        videoId: String,
+        signatureTimestamp: Int?,
+        preferWeb: Boolean = false,
+    ): PlaybackTracking? {
         if (cookie == null) return null
         ensureSessionScope()
-        val musicResponse = runCatching {
-            postMusic("player") {
-                put("videoId", videoId)
-                put("contentCheckOk", true)
-                put("racyCheckOk", true)
-                putJsonObject("playbackContext") {
-                    putJsonObject("contentPlaybackContext") {
-                        put("html5Preference", "HTML5_PREF_WANTS")
-                        put("referer", "$MUSIC_ORIGIN/watch?v=$videoId")
-                        signatureTimestamp?.let { put("signatureTimestamp", it) }
+
+        suspend fun askMusic(): Pair<JsonObject?, PlaybackTracking?> {
+            val musicResponse = runCatching {
+                postMusic("player") {
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                    putJsonObject("playbackContext") {
+                        putJsonObject("contentPlaybackContext") {
+                            put("html5Preference", "HTML5_PREF_WANTS")
+                            put("referer", "$MUSIC_ORIGIN/watch?v=$videoId")
+                            signatureTimestamp?.let { put("signatureTimestamp", it) }
+                        }
                     }
                 }
+            }.getOrNull()
+            val musicTracking = musicResponse?.get("playbackTracking") as? JsonObject
+            val musicPlaybackUrl = musicTracking?.trackingUrl("videostatsPlaybackUrl")
+            val parsed = if (musicTracking != null && musicPlaybackUrl != null) {
+                PlaybackTracking(
+                    playbackUrl = musicPlaybackUrl,
+                    watchtimeUrl = musicTracking.trackingUrl("videostatsWatchtimeUrl"),
+                    atrUrl = musicTracking.trackingUrl("atrUrl"),
+                    atrAfterSeconds = musicTracking["atrUrl"]?.jsonObject
+                        ?.get("elapsedMediaTimeSeconds")?.jsonPrimitive?.contentOrNull
+                        ?.toLongOrNull() ?: DEFAULT_ATR_SECONDS,
+                    useWebOrigin = false,
+                )
+            } else {
+                null
             }
-        }.getOrNull()
-        val musicTracking = musicResponse?.get("playbackTracking") as? JsonObject
-        val musicPlaybackUrl = musicTracking?.trackingUrl("videostatsPlaybackUrl")
-        if (musicTracking != null && musicPlaybackUrl != null) {
-            return PlaybackTracking(
-                playbackUrl = musicPlaybackUrl,
-                watchtimeUrl = musicTracking.trackingUrl("videostatsWatchtimeUrl"),
-                atrUrl = musicTracking.trackingUrl("atrUrl"),
-                atrAfterSeconds = musicTracking["atrUrl"]?.jsonObject
-                    ?.get("elapsedMediaTimeSeconds")?.jsonPrimitive?.contentOrNull
-                    ?.toLongOrNull() ?: DEFAULT_ATR_SECONDS,
-                useWebOrigin = false,
-            )
+            return musicResponse to parsed
         }
 
-        // Regular YouTube videos and Shorts often omit tracking on WEB_REMIX; ask WEB player directly.
-        val webResponse = runCatching {
-            postWeb("player") {
-                put("videoId", videoId)
-                put("contentCheckOk", true)
-                put("racyCheckOk", true)
-                putJsonObject("playbackContext") {
-                    putJsonObject("contentPlaybackContext") {
-                        put("html5Preference", "HTML5_PREF_WANTS")
-                        put("referer", "$YOUTUBE_ORIGIN/watch?v=$videoId")
-                        signatureTimestamp?.let { put("signatureTimestamp", it) }
+        suspend fun askWeb(): Pair<JsonObject?, PlaybackTracking?> {
+            val webResponse = runCatching {
+                postWeb("player") {
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                    putJsonObject("playbackContext") {
+                        putJsonObject("contentPlaybackContext") {
+                            put("html5Preference", "HTML5_PREF_WANTS")
+                            put("referer", "$YOUTUBE_ORIGIN/watch?v=$videoId")
+                            signatureTimestamp?.let { put("signatureTimestamp", it) }
+                        }
                     }
                 }
+            }.getOrNull()
+            val webTracking = webResponse?.get("playbackTracking") as? JsonObject
+            val webPlaybackUrl = webTracking?.trackingUrl("videostatsPlaybackUrl")
+            val parsed = if (webTracking != null && webPlaybackUrl != null) {
+                PlaybackTracking(
+                    playbackUrl = webPlaybackUrl,
+                    watchtimeUrl = webTracking.trackingUrl("videostatsWatchtimeUrl"),
+                    atrUrl = webTracking.trackingUrl("atrUrl"),
+                    atrAfterSeconds = webTracking["atrUrl"]?.jsonObject
+                        ?.get("elapsedMediaTimeSeconds")?.jsonPrimitive?.contentOrNull
+                        ?.toLongOrNull() ?: DEFAULT_ATR_SECONDS,
+                    useWebOrigin = true,
+                )
+            } else {
+                null
             }
-        }.getOrNull()
-        val webTracking = webResponse?.get("playbackTracking") as? JsonObject
-        val webPlaybackUrl = webTracking?.trackingUrl("videostatsPlaybackUrl")
-        if (webTracking == null || webPlaybackUrl == null) {
-            val playability = (webResponse ?: musicResponse)?.get("playabilityStatus")?.jsonObject
-            Log.w(
-                TAG,
-                "player response has no playbackTracking for $videoId " +
-                    "(status=${playability?.get("status")?.jsonPrimitive?.content}, " +
-                    "reason=${playability?.get("reason")?.jsonPrimitive?.content}, " +
-                    "sts=${signatureTimestamp ?: "none"})",
-            )
-            return null
+            return webResponse to parsed
         }
-        return PlaybackTracking(
-            playbackUrl = webPlaybackUrl,
-            watchtimeUrl = webTracking.trackingUrl("videostatsWatchtimeUrl"),
-            atrUrl = webTracking.trackingUrl("atrUrl"),
-            atrAfterSeconds = webTracking["atrUrl"]?.jsonObject
-                ?.get("elapsedMediaTimeSeconds")?.jsonPrimitive?.contentOrNull
-                ?.toLongOrNull() ?: DEFAULT_ATR_SECONDS,
-            useWebOrigin = true,
+
+        val (firstResp, firstTracking) = if (preferWeb) askWeb() else askMusic()
+        if (firstTracking != null) return firstTracking
+        val (secondResp, secondTracking) = if (preferWeb) askMusic() else askWeb()
+        if (secondTracking != null) return secondTracking
+
+        val playability = (secondResp ?: firstResp)?.get("playabilityStatus")?.jsonObject
+        Log.w(
+            TAG,
+            "player response has no playbackTracking for $videoId " +
+                "(status=${playability?.get("status")?.jsonPrimitive?.content}, " +
+                "reason=${playability?.get("reason")?.jsonPrimitive?.content}, " +
+                "sts=${signatureTimestamp ?: "none"})",
         )
+        return null
     }
 
     /** What YouTube Music itself schedules `atr` for, when it doesn't say. */

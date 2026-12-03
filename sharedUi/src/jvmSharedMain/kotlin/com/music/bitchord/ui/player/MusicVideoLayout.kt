@@ -1,5 +1,13 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -94,6 +102,11 @@ internal fun FullscreenVideoPlayer(
     scrubber: @Composable () -> Unit,
     transport: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    playbackSpeed: Float = 1f,
+    onOpenSpeed: () -> Unit = {},
+    onSeekBy: (Long) -> Unit = {},
+    onHoldSpeed2x: (Boolean) -> Unit = {},
     activeCaptionText: String? = null,
     captionsAvailable: Boolean = false,
     captionsActive: Boolean = false,
@@ -105,6 +118,25 @@ internal fun FullscreenVideoPlayer(
     var controlsShown by remember { mutableStateOf(true) }
     // Bumped by every touch on the controls, so the idle timer starts over.
     var touches by remember { mutableIntStateOf(0) }
+    var holding2x by remember { mutableStateOf(false) }
+    var seekFeedback by remember { mutableStateOf<VideoSeekFeedback?>(null) }
+    val latestOnHoldSpeed2x by rememberUpdatedState(onHoldSpeed2x)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (holding2x) {
+                holding2x = false
+                latestOnHoldSpeed2x(false)
+            }
+        }
+    }
+
+    LaunchedEffect(seekFeedback?.id) {
+        val current = seekFeedback ?: return@LaunchedEffect
+        delay(750L)
+        if (seekFeedback?.id == current.id) seekFeedback = null
+    }
+
     LaunchedEffect(controlsShown, isPlaying, touches) {
         if (controlsShown && isPlaying) {
             delay(VIDEO_CONTROLS_IDLE_MS)
@@ -116,10 +148,21 @@ internal fun FullscreenVideoPlayer(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { controlsShown = !controlsShown },
+            .videoPlayerGestures(
+                enabled = true,
+                onTap = { controlsShown = !controlsShown },
+                onDoubleTapSeek = { forward ->
+                    onSeekBy(if (forward) 10_000L else -10_000L)
+                    seekFeedback = VideoSeekFeedback(
+                        id = (seekFeedback?.id ?: 0) + 1,
+                        forward = forward,
+                    )
+                },
+                onHoldChanged = { holding ->
+                    holding2x = holding
+                    latestOnHoldSpeed2x(holding)
+                },
+            ),
     ) {
         // Black with a spinner until the picture's first frame lands.
         if (!rendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
@@ -127,6 +170,30 @@ internal fun FullscreenVideoPlayer(
             videoId = song.videoId,
             fit = true,
             onRenderedChanged = onRenderedChanged,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (rendered && isLoading && !controlsShown) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+
+        VideoGestureFeedbackOverlay(
+            holding2x = holding2x,
+            seekFeedback = seekFeedback,
+            topPadding = 20.dp,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -144,6 +211,8 @@ internal fun FullscreenVideoPlayer(
             exit = fadeOut(tween(300)),
             modifier = Modifier.fillMaxSize(),
         ) {
+            // Keep transport aligned to the unpadded frame center so it matches
+            // VideoLoadingBackdrop; apply cutout insets only to top/bottom bars.
             Box(
                 Modifier
                     .fillMaxSize()
@@ -164,12 +233,14 @@ internal fun FullscreenVideoPlayer(
                                 touches++
                             }
                         }
-                    }
-                    .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                    },
             ) {
                 Row(
-                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth(),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -193,6 +264,8 @@ internal fun FullscreenVideoPlayer(
                         fullscreen = true,
                         onToggleFullscreen = onExitFullscreen,
                         onOpenQuality = onOpenQuality,
+                        playbackSpeed = playbackSpeed,
+                        onOpenSpeed = onOpenSpeed,
                         captionsActive = captionsActive,
                         onOpenCaptions = onOpenCaptions,
                         onOpenAudioTrack = if (audioTracksAvailable) onOpenAudioTrack else null,
@@ -208,10 +281,131 @@ internal fun FullscreenVideoPlayer(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.Bottom,
                 ) {
                     scrubber()
+                }
+            }
+        }
+    }
+}
+
+internal val PLAYBACK_SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f)
+
+internal fun formatPlaybackSpeed(speed: Float): String {
+    val hundredths = (speed * 100f).roundToInt()
+    return when {
+        hundredths % 100 == 0 -> "${hundredths / 100}x"
+        hundredths % 10 == 0 -> "${hundredths / 100}.${(hundredths % 100) / 10}x"
+        else -> "${hundredths / 100}.${(hundredths % 100).toString().padStart(2, '0')}x"
+    }
+}
+
+internal data class VideoSeekFeedback(val id: Int, val forward: Boolean)
+
+internal fun Modifier.videoPlayerGestures(
+    enabled: Boolean,
+    onTap: () -> Unit,
+    onDoubleTapSeek: (forward: Boolean) -> Unit,
+    onHoldChanged: (holding: Boolean) -> Unit,
+): Modifier = pointerInput(enabled) {
+    if (!enabled) return@pointerInput
+    var holding = false
+    detectTapGestures(
+        onTap = { onTap() },
+        onDoubleTap = { offset ->
+            onDoubleTapSeek(offset.x >= size.width / 2f)
+        },
+        onLongPress = {
+            holding = true
+            onHoldChanged(true)
+        },
+        onPress = {
+            try {
+                tryAwaitRelease()
+            } finally {
+                if (holding) {
+                    holding = false
+                    onHoldChanged(false)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+internal fun VideoGestureFeedbackOverlay(
+    holding2x: Boolean,
+    seekFeedback: VideoSeekFeedback?,
+    topPadding: Dp = 12.dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        AnimatedVisibility(
+            visible = holding2x,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topPadding),
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "2x speed",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.FastForward,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = seekFeedback != null,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(240)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val active = seekFeedback
+            if (active != null) {
+                Box(Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .align(if (active.forward) Alignment.CenterEnd else Alignment.CenterStart)
+                            .padding(horizontal = 36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (active.forward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = if (active.forward) "+10s" else "-10s",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
@@ -245,6 +439,8 @@ internal fun VideoCornerControls(
     onToggleFullscreen: () -> Unit,
     onOpenQuality: () -> Unit,
     modifier: Modifier = Modifier,
+    playbackSpeed: Float = 1f,
+    onOpenSpeed: (() -> Unit)? = null,
     captionsActive: Boolean = false,
     onOpenCaptions: (() -> Unit)? = null,
     onOpenAudioTrack: (() -> Unit)? = null,
@@ -255,6 +451,26 @@ internal fun VideoCornerControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VideoQualityBox(onClick = onOpenQuality)
+        if (onOpenSpeed != null) {
+            Box(
+                modifier = Modifier
+                    .height(30.dp)
+                    .widthIn(min = 38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = if (playbackSpeed != 1f) 0.65f else 0.38f))
+                    .clickable(onClick = onOpenSpeed)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = formatPlaybackSpeed(playbackSpeed),
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
         if (onOpenAudioTrack != null) {
             Box(
                 modifier = Modifier
@@ -360,6 +576,8 @@ internal fun VideoQualitySheet(
     bottomPadding: Dp = 0.dp,
     currentAudioLabel: String? = null,
     onOpenAudioTrack: (() -> Unit)? = null,
+    playbackSpeed: Float = 1f,
+    onOpenSpeed: (() -> Unit)? = null,
 ) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
     val selected = quality.selected()
@@ -391,6 +609,16 @@ internal fun VideoQualitySheet(
                     onDismiss()
                 }
             }
+            if (onOpenSpeed != null) {
+                QualityRow(
+                    name = "Playback speed",
+                    detail = formatPlaybackSpeed(playbackSpeed),
+                    active = false,
+                ) {
+                    onDismiss()
+                    onOpenSpeed()
+                }
+            }
             if (onOpenAudioTrack != null) {
                 QualityRow(
                     name = "Audio track",
@@ -399,6 +627,39 @@ internal fun VideoQualitySheet(
                 ) {
                     onDismiss()
                     onOpenAudioTrack()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VideoSpeedSheet(
+    hazeState: HazeState,
+    selectedSpeed: Float,
+    onSelect: (Float) -> Unit,
+    onDismiss: () -> Unit,
+    bottomPadding: Dp = 0.dp,
+) {
+    PlayerDrawer(
+        hazeState = hazeState,
+        title = "Playback speed",
+        onDismiss = onDismiss,
+        bottomPadding = bottomPadding,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PLAYBACK_SPEED_OPTIONS.forEach { speed ->
+                val isSelected = kotlin.math.abs(selectedSpeed - speed) < 0.01f
+                QualityRow(
+                    name = formatPlaybackSpeed(speed),
+                    detail = if (speed == 1.0f) "Normal" else null,
+                    active = isSelected,
+                ) {
+                    onSelect(speed)
+                    onDismiss()
                 }
             }
         }

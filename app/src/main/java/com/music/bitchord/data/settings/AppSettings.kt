@@ -1543,9 +1543,10 @@ object AppSettings {
         }
     }
 
-    fun setPlaybackSpeed(value: Float) {
-        playbackSpeed.value = value
-        prefs.edit().putFloat(KEY_SPEED, value).apply()
+    fun setPlaybackSpeed(value: Float, persist: Boolean = true) {
+        val clamped = value.coerceIn(0.25f, 3.0f)
+        playbackSpeed.value = clamped
+        if (persist) prefs.edit().putFloat(KEY_SPEED, clamped).apply()
     }
 
     fun setShowNerdStats(value: Boolean) {

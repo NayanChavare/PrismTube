@@ -108,14 +108,29 @@ object YtMusicRepository {
      */
     /** Fetches watch metadata, channel info, comments token, and related videos (`next` `WEB`). */
     suspend fun youtubeWatchInfo(videoId: String): Result<VideoWatchInfo> = call("youtube:watch:$videoId") {
-        InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId)).also { info ->
+        InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId, anonymous = false)).also { info ->
             info.likeStatus?.let { LikeState.rememberStated(videoId, it) }
         }
     }
 
-    /** Fetches paginated YouTube comments using a `next` continuation token. */
-    suspend fun youtubeVideoComments(token: String): Result<VideoCommentsResult> = call("youtube:comments") {
-        InnertubeParser.parseWebComments(Innertube.webNextContinuation(token))
+    /** Fetches paginated YouTube comments, falling back to `webNext(videoId)` when initial token is missing/empty. */
+    suspend fun youtubeVideoComments(
+        token: String?,
+        videoId: String? = null,
+    ): Result<VideoCommentsResult> = call("youtube:comments") {
+        val cleaned = token?.takeIf { it.isNotBlank() }
+        if (cleaned != null) {
+            val first = InnertubeParser.parseWebComments(Innertube.webNextContinuation(cleaned))
+            if (first.comments.isNotEmpty() || first.continuation != null || videoId.isNullOrBlank()) {
+                return@call first
+            }
+        }
+        val vid = videoId?.takeIf { it.isNotBlank() } ?: return@call VideoCommentsResult(emptyList(), null)
+        val watchToken = InnertubeParser.parseWebWatchInfo(
+            Innertube.webNext(vid, anonymous = false),
+        ).commentsContinuation?.takeIf { it.isNotBlank() }
+            ?: return@call VideoCommentsResult(emptyList(), null)
+        InnertubeParser.parseWebComments(Innertube.webNextContinuation(watchToken))
     }
 
     suspend fun youtubeHome(): Result<List<HomeShelf>> =
@@ -852,7 +867,7 @@ object YtMusicRepository {
                 musicQueue
             } else {
                 val related = runCatching {
-                    InnertubeParser.parseWebNextRelated(Innertube.webNext(videoId))
+                    InnertubeParser.parseWebNextRelated(Innertube.webNext(videoId, anonymous = false))
                 }.getOrDefault(emptyList())
                 related.ifEmpty { musicQueue }
             }

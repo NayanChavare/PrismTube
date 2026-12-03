@@ -95,10 +95,30 @@ object SabrProtocol {
 
         private val contexts = LinkedHashMap<Int, Pair<ByteArray, Boolean>>()
         private val chunkLock = Any()
+        private val streamLock = Any()
 
         // Sparse sorted ranges of cached bytes [startOffset -> ByteArray].
         private val chunks = LinkedHashMap<Long, ByteArray>()
         private var cachedTotalBytes = 0L
+
+        private class ActiveUmpStream(
+            val response: okhttp3.Response,
+            val input: InputStream,
+            val requestStartByte: Long,
+        ) {
+            val activeHeaders = HashMap<Int, MediaHeaderInfo>()
+            val mediaWriteOffsets = HashMap<Int, Long>()
+            var cursorHint: Long = requestStartByte
+            var eof: Boolean = false
+
+            fun closeQuietly() {
+                eof = true
+                runCatching { input.close() }
+                runCatching { response.close() }
+            }
+        }
+
+        private var activeStream: ActiveUmpStream? = null
 
         fun buildUri(): String = "sabr://$id/${format.itag}?v=$videoId"
 
@@ -174,6 +194,13 @@ object SabrProtocol {
             readRange(0L, 1, ByteArray(1), 0)
         }
 
+        fun closeStream() {
+            synchronized(streamLock) {
+                activeStream?.closeQuietly()
+                activeStream = null
+            }
+        }
+
         private fun readCached(position: Long, out: ByteArray, outOffset: Int, len: Int): Int? = synchronized(chunkLock) {
             for ((start, data) in chunks) {
                 val end = start + data.size
@@ -245,62 +272,100 @@ object SabrProtocol {
         }
 
         private fun fetchForPosition(position: Long) {
-            repeat(3) { attempt ->
+            synchronized(streamLock) {
                 if (failed) return
                 tryParseSegmentsIfNeeded()
 
-                val targetSeg = segments.firstOrNull { position >= it.startByte && position <= it.endByte }
-                    ?: if (segments.isNotEmpty() && position > format.indexEnd) {
-                        segments.lastOrNull { position >= it.startByte } ?: segments.last()
-                    } else {
-                        null
-                    }
-
-                val targetTimeMs = targetSeg?.startMs ?: 0L
-                val syntheticPrevEndMs = targetSeg?.takeIf { it.index > 1 }?.startMs ?: 0L
-                val syntheticPrevSegEnd = targetSeg?.takeIf { it.index > 1 }?.let { it.index - 1 } ?: 0
-
-                val body = encodeAbrRequest(
-                    playerTimeMs = targetTimeMs,
-                    syntheticBufferedEndMs = syntheticPrevEndMs,
-                    syntheticBufferedEndSeg = syntheticPrevSegEnd,
-                )
-
-                val url = activeAbrUrl.toHttpUrlOrNull()?.newBuilder()
-                    ?.apply {
-                        if (isAudio) setQueryParameter("rn", (attempt + 1).toString())
-                    }?.build()?.toString() ?: activeAbrUrl
-
-                val req = Request.Builder()
-                    .url(url)
-                    .post(body.toRequestBody(PROTOBUF_MEDIA_TYPE))
-                    .header("User-Agent", clientType.userAgent)
-                    .apply {
-                        if (clientType.isWebClient || clientType.clientName.startsWith("TVHTML5")) {
-                            header("Origin", "https://www.youtube.com")
-                            header("Referer", "https://www.youtube.com/")
+                // 1. Reuse active streaming UMP connection if position is sequential / nearby forward.
+                activeStream?.let { live ->
+                    val nearInit = position <= maxOf(format.indexEnd + 65_536L, 262_144L)
+                    val aheadWithinWindow = !live.eof &&
+                        position >= live.requestStartByte &&
+                        position <= live.cursorHint + 512L * 1024L
+                    if (!live.eof && (nearInit || aheadWithinWindow)) {
+                        while (!live.eof && !failed) {
+                            val ok = readNextUmpPart(live)
+                            tryParseSegmentsIfNeeded()
+                            if (readCached(position, ByteArray(1), 0, 1) != null) return
+                            if (!ok) break
                         }
                     }
-                    .build()
-
-                backoffMs = 0L
-                Http.client.newCall(req).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        TrackLog.w(TAG, "SABR POST HTTP ${response.code} for $videoId itag=${format.itag}")
-                        if (response.code in setOf(403, 404, 410)) failed = true
-                        throw IOException("SABR HTTP ${response.code}")
-                    }
-                    val stream = response.body?.byteStream() ?: throw IOException("Empty SABR body")
-                    decodeUmpStream(stream)
+                    live.closeQuietly()
+                    activeStream = null
                 }
-                tryParseSegmentsIfNeeded()
-                if (readCached(position, ByteArray(1), 0, 1) != null || failed) return
-                val wait = backoffMs.coerceIn(0L, 400L)
-                if (wait > 0L) Thread.sleep(wait)
-            }
 
-            if (position in format.indexStart..format.indexEnd && readCached(position, ByteArray(1), 0, 1) == null) {
-                TrackLog.d(TAG, "SABR indexRange [$position] missing after UMP response; caching empty guard")
+                // 2. Otherwise open a fresh SABR POST starting at target segment, returning as soon
+                // as the requested byte arrives (without buffering the entire HTTP body first!).
+                repeat(3) { attempt ->
+                    if (failed) return
+                    tryParseSegmentsIfNeeded()
+
+                    val targetSeg = segments.firstOrNull { position >= it.startByte && position <= it.endByte }
+                        ?: if (segments.isNotEmpty() && position > format.indexEnd) {
+                            segments.lastOrNull { position >= it.startByte } ?: segments.last()
+                        } else {
+                            null
+                        }
+
+                    val targetTimeMs = targetSeg?.startMs ?: 0L
+                    val reqStartByte = targetSeg?.startByte ?: 0L
+                    val syntheticPrevEndMs = targetSeg?.takeIf { it.index > 1 }?.startMs ?: 0L
+                    val syntheticPrevSegEnd = targetSeg?.takeIf { it.index > 1 }?.let { it.index - 1 } ?: 0
+
+                    val body = encodeAbrRequest(
+                        playerTimeMs = targetTimeMs,
+                        syntheticBufferedEndMs = syntheticPrevEndMs,
+                        syntheticBufferedEndSeg = syntheticPrevSegEnd,
+                    )
+
+                    val url = activeAbrUrl.toHttpUrlOrNull()?.newBuilder()
+                        ?.apply {
+                            if (isAudio) setQueryParameter("rn", (attempt + 1).toString())
+                        }?.build()?.toString() ?: activeAbrUrl
+
+                    val req = Request.Builder()
+                        .url(url)
+                        .post(body.toRequestBody(PROTOBUF_MEDIA_TYPE))
+                        .header("User-Agent", clientType.userAgent)
+                        .apply {
+                            if (clientType.isWebClient || clientType.clientName.startsWith("TVHTML5")) {
+                                header("Origin", "https://www.youtube.com")
+                                header("Referer", "https://www.youtube.com/")
+                            }
+                        }
+                        .build()
+
+                    backoffMs = 0L
+                    val response = Http.client.newCall(req).execute()
+                    if (!response.isSuccessful) {
+                        val code = response.code
+                        response.close()
+                        TrackLog.w(TAG, "SABR POST HTTP $code for $videoId itag=${format.itag}")
+                        if (code in setOf(403, 404, 410)) failed = true
+                        throw IOException("SABR HTTP $code")
+                    }
+                    val stream = response.body?.byteStream() ?: run {
+                        response.close()
+                        throw IOException("Empty SABR body")
+                    }
+                    val opened = ActiveUmpStream(response, stream, reqStartByte)
+                    activeStream = opened
+                    while (!opened.eof && !failed) {
+                        val ok = readNextUmpPart(opened)
+                        tryParseSegmentsIfNeeded()
+                        if (readCached(position, ByteArray(1), 0, 1) != null) return
+                        if (!ok) break
+                    }
+                    opened.closeQuietly()
+                    if (activeStream === opened) activeStream = null
+                    if (failed) return
+                    val wait = backoffMs.coerceIn(0L, 400L)
+                    if (wait > 0L) Thread.sleep(wait)
+                }
+
+                if (position in format.indexStart..format.indexEnd && readCached(position, ByteArray(1), 0, 1) == null) {
+                    TrackLog.d(TAG, "SABR indexRange [$position] missing after UMP response")
+                }
             }
         }
 
@@ -382,102 +447,110 @@ object SabrProtocol {
             val startMs: Long,
         )
 
-        private fun decodeUmpStream(input: InputStream) {
-            val activeHeaders = HashMap<Int, MediaHeaderInfo>()
-            val mediaBuffers = HashMap<Int, Pair<Long, ByteArrayOutputStream>>()
+        private fun readNextUmpPart(live: ActiveUmpStream): Boolean {
+            val input = live.input
+            val partType = readUmpVarInt(input) ?: run {
+                live.eof = true
+                return false
+            }
+            val partSize = readUmpVarInt(input)?.toInt() ?: run {
+                live.eof = true
+                return false
+            }
+            if (partSize < 0) {
+                live.eof = true
+                return false
+            }
 
-            while (true) {
-                val partType = readUmpVarInt(input) ?: break
-                val partSize = readUmpVarInt(input)?.toInt() ?: break
-                if (partSize < 0) break
-
-                when (partType) {
-                    PART_MEDIA_HEADER -> {
-                        val payload = readExact(input, partSize) ?: break
-                        val mh = parseMediaHeader(payload)
-                        if (mh != null && mh.itag == format.itag) {
-                            activeHeaders[mh.headerId] = mh
-                            val resolvedStart = mh.startRange ?: run {
-                                if (mh.isInitSeg) 0L
-                                else segments.firstOrNull { it.index == mh.sequenceNumber }?.startByte
-                                    ?: if (mh.sequenceNumber <= 1 && format.indexEnd >= 0) format.indexEnd + 1 else null
-                            }
-                            if (resolvedStart != null) {
-                                mediaBuffers[mh.headerId] = resolvedStart to ByteArrayOutputStream()
-                            }
+            when (partType) {
+                PART_MEDIA_HEADER -> {
+                    val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
+                    val mh = parseMediaHeader(payload)
+                    if (mh != null && mh.itag == format.itag) {
+                        live.activeHeaders[mh.headerId] = mh
+                        val resolvedStart = mh.startRange ?: run {
+                            if (mh.isInitSeg) 0L
+                            else segments.firstOrNull { it.index == mh.sequenceNumber }?.startByte
+                                ?: if (mh.sequenceNumber <= 1 && format.indexEnd >= 0) format.indexEnd + 1 else null
+                        }
+                        if (resolvedStart != null) {
+                            live.mediaWriteOffsets[mh.headerId] = resolvedStart
                         }
                     }
-                    PART_MEDIA -> {
-                        if (partSize <= 1) {
-                            skipExact(input, partSize)
-                            continue
-                        }
-                        val idPair = readUmpVarIntWithSize(input) ?: break
-                        val headerId = idPair.first.toInt()
-                        val payloadLen = (partSize - idPair.second).coerceAtLeast(0)
-                        val bytes = readExact(input, payloadLen) ?: break
-                        mediaBuffers[headerId]?.second?.write(bytes)
-                    }
-                    PART_MEDIA_END -> {
-                        val payload = readExact(input, partSize) ?: break
-                        val headerId = readUmpVarInt(payload.inputStream())?.toInt() ?: continue
-                        val finished = mediaBuffers.remove(headerId)
-                        if (finished != null) {
-                            putChunk(finished.first, finished.second.toByteArray())
-                        }
-                    }
-                    PART_NEXT_REQUEST_POLICY -> {
-                        val payload = readExact(input, partSize) ?: break
-                        val r = ProtoReader(payload)
-                        while (r.nextTag()) {
-                            when (r.field) {
-                                7 -> playbackCookie = r.readBytes()
-                                8 -> backoffMs = r.readVarint()
-                                else -> r.skip()
-                            }
-                        }
-                    }
-                    PART_SABR_REDIRECT -> {
-                        val payload = readExact(input, partSize) ?: break
-                        val r = ProtoReader(payload)
-                        while (r.nextTag()) {
-                            if (r.field == 1) {
-                                val nextUrl = r.readBytes().toString(Charsets.UTF_8)
-                                if (nextUrl.startsWith("http")) activeAbrUrl = nextUrl
-                            } else {
-                                r.skip()
-                            }
-                        }
-                    }
-                    PART_SABR_ERROR -> {
-                        val payload = readExact(input, partSize) ?: break
-                        TrackLog.w(TAG, "SABR_ERROR (${payload.size}B) for $videoId itag=${format.itag}")
-                    }
-                    PART_SABR_CONTEXT_UPDATE, PART_SABR_CONTEXT_SENDING_POLICY -> {
-                        val payload = readExact(input, partSize) ?: break
-                        updateContextPart(partType, payload)
-                    }
-                    PART_STREAM_PROTECTION_STATUS -> {
-                        val payload = readExact(input, partSize) ?: break
-                        val r = ProtoReader(payload)
-                        while (r.nextTag()) {
-                            if (r.field == 1) {
-                                val st = r.readVarint().toInt()
-                                if (st == 3) {
-                                    TrackLog.w(TAG, "SABR stream protection ATTESTATION_REQUIRED for $videoId")
-                                    failed = true
-                                }
-                            } else {
-                                r.skip()
-                            }
-                        }
-                    }
-                    else -> skipExact(input, partSize)
                 }
+                PART_MEDIA -> {
+                    if (partSize <= 1) {
+                        skipExact(input, partSize)
+                        return true
+                    }
+                    val idPair = readUmpVarIntWithSize(input) ?: run { live.eof = true; return false }
+                    val headerId = idPair.first.toInt()
+                    val payloadLen = (partSize - idPair.second).coerceAtLeast(0)
+                    val bytes = readExact(input, payloadLen) ?: run { live.eof = true; return false }
+                    val writeOffset = live.mediaWriteOffsets[headerId]
+                    if (writeOffset != null && bytes.isNotEmpty()) {
+                        putChunk(writeOffset, bytes)
+                        val nextOffset = writeOffset + bytes.size
+                        live.mediaWriteOffsets[headerId] = nextOffset
+                        if (nextOffset > live.cursorHint) live.cursorHint = nextOffset
+                    }
+                }
+                PART_MEDIA_END -> {
+                    val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
+                    val headerId = readUmpVarInt(payload.inputStream())?.toInt()
+                    if (headerId != null) {
+                        live.mediaWriteOffsets.remove(headerId)
+                    }
+                }
+                PART_NEXT_REQUEST_POLICY -> {
+                    val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
+                    val r = ProtoReader(payload)
+                    while (r.nextTag()) {
+                        when (r.field) {
+                            7 -> playbackCookie = r.readBytes()
+                            8 -> backoffMs = r.readVarint()
+                            else -> r.skip()
+                        }
+                    }
+                }
+                PART_SABR_REDIRECT -> {
+                    val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
+                    val r = ProtoReader(payload)
+                    while (r.nextTag()) {
+                        if (r.field == 1) {
+                            val nextUrl = r.readBytes().toString(Charsets.UTF_8)
+                            if (nextUrl.startsWith("http")) activeAbrUrl = nextUrl
+                        } else {
+                            r.skip()
+                        }
+                    }
+                }
+                PART_SABR_ERROR -> {
+                    val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
+                    TrackLog.w(TAG, "SABR_ERROR (${payload.size}B) for $videoId itag=${format.itag}")
+                }
+                PART_SABR_CONTEXT_UPDATE, PART_SABR_CONTEXT_SENDING_POLICY -> {
+                    val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
+                    updateContextPart(partType, payload)
+                }
+                PART_STREAM_PROTECTION_STATUS -> {
+                    val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
+                    val r = ProtoReader(payload)
+                    while (r.nextTag()) {
+                        if (r.field == 1) {
+                            val st = r.readVarint().toInt()
+                            if (st == 3) {
+                                TrackLog.w(TAG, "SABR stream protection ATTESTATION_REQUIRED for $videoId")
+                                failed = true
+                            }
+                        } else {
+                            r.skip()
+                        }
+                    }
+                }
+                else -> skipExact(input, partSize)
             }
-            for ((_, pending) in mediaBuffers) {
-                putChunk(pending.first, pending.second.toByteArray())
-            }
+            return true
         }
 
         private fun parseMediaHeader(bytes: ByteArray): MediaHeaderInfo? {
@@ -508,8 +581,13 @@ object SabrProtocol {
     private const val MAX_HANDLES = 48
 
     private val handles = object : LinkedHashMap<String, StreamHandle>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamHandle>?): Boolean =
-            size > MAX_HANDLES
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamHandle>?): Boolean {
+            if (size > MAX_HANDLES) {
+                eldest?.value?.closeStream()
+                return true
+            }
+            return false
+        }
     }
 
     fun register(handle: StreamHandle): String {
@@ -530,7 +608,10 @@ object SabrProtocol {
     }
 
     fun clearAll() {
-        synchronized(handles) { handles.clear() }
+        synchronized(handles) {
+            handles.values.forEach { it.closeStream() }
+            handles.clear()
+        }
     }
 
     /** Parses ISO BMFF `sidx` (Segment Index Box) into exact byte/time segment mappings. */

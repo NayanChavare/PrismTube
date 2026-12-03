@@ -85,9 +85,10 @@ object MorpheStreamResolver {
         val heights: List<Int> = emptyList(),
         val profileId: String? = null,
         val audioUrl: String? = null,
+        val isLive: Boolean = false,
     ) {
         val aspect: Float
-            get() = if (width > 0 && height > 0) width.toFloat() / height else 0f
+            get() = if (isLive && width <= 0) 16f / 9f else if (width > 0 && height > 0) width.toFloat() / height else 0f
     }
 
     interface ConfigStore {
@@ -136,6 +137,7 @@ object MorpheStreamResolver {
         val poTokenBytes: ByteArray?,
         val hlsManifestUrl: String?,
         val formats: List<MorpheFormat>,
+        val isLive: Boolean = false,
         val permanentError: String? = null,
         val botBlocked: Boolean = false,
     )
@@ -292,6 +294,7 @@ object MorpheStreamResolver {
             val fetched = fetchClientStreams(videoId, clientType) ?: continue
             if (fetched.permanentError != null) lastPermanentError = fetched.permanentError
             if (fetched.botBlocked) sawBotBlock = true
+            if (fetched.isLive) continue
             if (fetched.formats.isEmpty()) continue
 
             val audioCandidates = selectPreferredAudio(
@@ -395,12 +398,46 @@ object MorpheStreamResolver {
             allowSabr = true,
         )
         var sawBotBlock = false
+        var sawLiveWithoutHls = false
 
         for (clientType in order) {
             val fetched = fetchClientStreams(videoId, clientType) ?: continue
             if (fetched.botBlocked) sawBotBlock = true
+            if (fetched.isLive && !fetched.hlsManifestUrl.isNullOrBlank()) {
+                _lastBotBlocked.value = false
+                TrackLog.d(TAG, "live HLS video resolved via ${clientType.name}", about = videoId)
+                return VideoStream(
+                    videoId = videoId,
+                    url = fetched.hlsManifestUrl,
+                    width = 1280,
+                    height = 720,
+                    mimeType = "application/x-mpegURL",
+                    headers = headersForClient(clientType),
+                    profileId = clientType.name,
+                    isLive = true,
+                )
+            }
+            if (fetched.isLive) {
+                sawLiveWithoutHls = true
+                continue
+            }
             val videoFormats = fetched.formats.filter { it.isVideo && it.height > 0 && !StreamResolver.isLiveUrl(it.url) }
-            if (videoFormats.isEmpty()) continue
+            if (videoFormats.isEmpty()) {
+                if (!fetched.hlsManifestUrl.isNullOrBlank()) {
+                    _lastBotBlocked.value = false
+                    return VideoStream(
+                        videoId = videoId,
+                        url = fetched.hlsManifestUrl,
+                        width = 1280,
+                        height = 720,
+                        mimeType = "application/x-mpegURL",
+                        headers = headersForClient(clientType),
+                        profileId = clientType.name,
+                        isLive = true,
+                    )
+                }
+                continue
+            }
 
             val pickedVideo = videoFormats
                 .filter { it.qualityHeight <= maxHeight }
@@ -513,13 +550,33 @@ object MorpheStreamResolver {
                 audioUrl = resolvedAudioUrl,
             )
         }
+        if (sawLiveWithoutHls) {
+            resolveLiveHlsUrl(videoId)?.let { hlsUrl ->
+                _lastBotBlocked.value = false
+                return VideoStream(
+                    videoId = videoId,
+                    url = hlsUrl,
+                    width = 1280,
+                    height = 720,
+                    mimeType = "application/x-mpegURL",
+                    headers = headersForClient(MorpheClientType.TV_DASH),
+                    profileId = MorpheClientType.TV_DASH.name,
+                    isLive = true,
+                )
+            }
+        }
         _lastBotBlocked.value = sawBotBlock
         return null
     }
 
     /** Resolves HLS manifest URL for live broadcasts directly through Morphe player requests. */
     suspend fun resolveLiveHlsUrl(videoId: String): String? {
-        for (clientType in listOf(MorpheClientType.TV_DASH, MorpheClientType.VISIONOS_1_02, MorpheClientType.ANDROID_VR_DASH)) {
+        for (clientType in listOf(
+            MorpheClientType.VISIONOS_1_02,
+            MorpheClientType.TV_DASH,
+            MorpheClientType.ANDROID_VR_DASH,
+            MorpheClientType.TV_SABR,
+        )) {
             val fetched = fetchClientStreams(videoId, clientType) ?: continue
             val hls = fetched.hlsManifestUrl?.takeIf { it.isNotBlank() }
             if (hls != null) return hls
@@ -726,6 +783,9 @@ object MorpheStreamResolver {
             }
 
             val streamingData = playerNode["streamingData"] as? JsonObject ?: return null
+            val videoDetails = playerNode["videoDetails"] as? JsonObject
+            val isLiveBroadcast = (videoDetails?.get("isLive") as? JsonPrimitive)?.booleanOrNull == true ||
+                (videoDetails?.get("isLiveContent") as? JsonPrimitive)?.booleanOrNull == true
             val rawAbrUrl = (streamingData["serverAbrStreamingUrl"] as? JsonPrimitive)?.contentOrNull
             val hlsUrl = (streamingData["hlsManifestUrl"] as? JsonPrimitive)?.contentOrNull
             val ucfgB64 = ((playerNode["playerConfig"] as? JsonObject)
@@ -833,6 +893,7 @@ object MorpheStreamResolver {
                 poTokenBytes = poBytes,
                 hlsManifestUrl = hlsUrl,
                 formats = parsed,
+                isLive = isLiveBroadcast && !hlsUrl.isNullOrBlank(),
             )
         }
         return null

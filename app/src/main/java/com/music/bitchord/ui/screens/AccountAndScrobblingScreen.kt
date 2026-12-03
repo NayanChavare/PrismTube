@@ -3,7 +3,9 @@ package com.music.bitchord.ui.screens
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.auth.clearSpotifyWebSession
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
 import org.jetbrains.compose.resources.painterResource
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
@@ -24,6 +28,9 @@ import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
@@ -31,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.auth.GoogleAccountSession
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
 import kotlin.math.roundToInt
@@ -113,7 +121,32 @@ fun AccountAndScrobblingScreen(
                     onClick = { AppSettings.setYoutubePremiumAudio(!youtubePremiumAudio) },
                 )
                 FullWidthDivider()
-                DestructiveRow(label = stringResource(R.string.sign_out), onClick = onSignOut)
+                var confirmSignOut by remember { mutableStateOf(false) }
+                DestructiveRow(label = stringResource(R.string.sign_out), onClick = { confirmSignOut = true })
+                if (confirmSignOut) {
+                    AlertDialog(
+                        onDismissRequest = { confirmSignOut = false },
+                        title = { Text(stringResource(R.string.sign_out)) },
+                        text = {
+                            Text("Remove ${account?.name?.ifBlank { "this account" } ?: "this account"} from PrismTube?")
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    confirmSignOut = false
+                                    onSignOut()
+                                },
+                            ) {
+                                Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmSignOut = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -344,4 +377,117 @@ fun AccountAndScrobblingScreen(
 @Composable
 private fun FullWidthDivider() {
     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+}
+
+/** Dedicated Account page opened from Settings so users can switch channels/accounts or confirm removal. */
+@Composable
+fun AccountScreen(
+    signedIn: Boolean,
+    account: Account?,
+    channelName: String?,
+    googleAccounts: List<GoogleAccountSession>,
+    activeAccountId: String?,
+    onSignIn: () -> Unit,
+    onSwitchChannel: () -> Unit,
+    onSelectAccount: (String) -> Unit,
+    onRemoveAccount: (String) -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    var pendingRemovalId by remember { mutableStateOf<String?>(null) }
+    var pendingRemovalName by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding),
+    ) {
+        SettingsPageTitle("Account")
+
+        SettingsGroup(
+            footer = if (signedIn) stringResource(R.string.account_profiles_help) else null,
+            topSpacing = 0.dp,
+        ) {
+            AccountCard(
+                signedIn = signedIn,
+                account = account,
+                onSignIn = onSignIn,
+                onClick = onSwitchChannel,
+                grouped = true,
+            )
+            if (signedIn) {
+                FullWidthDivider()
+                SettingsRow(
+                    icon = SfIcons.SwitchAccount,
+                    title = stringResource(R.string.listen_as),
+                    subtitle = channelName ?: stringResource(R.string.default_youtube_profile),
+                    onClick = onSwitchChannel,
+                )
+            }
+        }
+
+        if (signedIn && googleAccounts.size > 1) {
+            SettingsGroup(header = "Saved accounts") {
+                googleAccounts.forEachIndexed { idx, session ->
+                    if (idx > 0) RowDivider()
+                    val isActive = session.accountId == activeAccountId
+                    SettingsRow(
+                        icon = if (isActive) androidx.compose.material.icons.Icons.Rounded.Check else SfIcons.Person,
+                        title = session.name.ifBlank { session.email.ifBlank { "Google Account" } },
+                        subtitle = session.email.takeIf { it.isNotBlank() },
+                        onClick = { if (!isActive) onSelectAccount(session.accountId) },
+                    )
+                }
+            }
+        }
+
+        SettingsGroup {
+            SettingsRow(
+                icon = androidx.compose.material.icons.Icons.Rounded.Add,
+                title = if (signedIn) "Add another account" else stringResource(R.string.sign_in),
+                onClick = onSignIn,
+            )
+            if (signedIn) {
+                val targetId = activeAccountId ?: googleAccounts.firstOrNull()?.accountId ?: ""
+                FullWidthDivider()
+                DestructiveRow(
+                    label = "Remove account",
+                    onClick = {
+                        pendingRemovalId = targetId
+                        pendingRemovalName = account?.name?.takeIf { it.isNotBlank() }
+                            ?: account?.email?.takeIf { it.isNotBlank() }
+                            ?: "this account"
+                    },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+
+    pendingRemovalId?.let { idToRemove ->
+        AlertDialog(
+            onDismissRequest = { pendingRemovalId = null },
+            title = { Text("Remove account?") },
+            text = {
+                Text("Are you sure you want to remove ${pendingRemovalName ?: "this account"} from PrismTube?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRemovalId = null
+                        onRemoveAccount(idToRemove)
+                    },
+                ) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemovalId = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }

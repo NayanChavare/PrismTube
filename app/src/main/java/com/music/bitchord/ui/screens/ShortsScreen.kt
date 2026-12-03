@@ -283,6 +283,7 @@ fun ShortsScreen(
                 }
                 VideoCommentsContent(
                     continuation = target.commentsContinuation,
+                    videoId = target.videoId,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),

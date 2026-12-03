@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -122,6 +125,11 @@ internal fun YouTubeWatchLayout(
     onPlayRelated: (Song) -> Unit,
     fallbackQueue: List<Song>,
     scrubber: @Composable () -> Unit,
+    isLoading: Boolean = false,
+    playbackSpeed: Float = 1f,
+    onOpenSpeed: () -> Unit = {},
+    onSeekBy: (Long) -> Unit = {},
+    onHoldSpeed2x: (Boolean) -> Unit = {},
     windowWidth: Dp = 400.dp,
     windowHeight: Dp = 800.dp,
     videoAspect: Float = 16f / 9f,
@@ -143,6 +151,24 @@ internal fun YouTubeWatchLayout(
     var descriptionExpanded by remember(song.videoId) { mutableStateOf(false) }
     var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var holding2x by remember { mutableStateOf(false) }
+    var seekFeedback by remember { mutableStateOf<VideoSeekFeedback?>(null) }
+    val latestOnHoldSpeed2x by rememberUpdatedState(onHoldSpeed2x)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (holding2x) {
+                holding2x = false
+                latestOnHoldSpeed2x(false)
+            }
+        }
+    }
+
+    LaunchedEffect(seekFeedback?.id) {
+        val current = seekFeedback ?: return@LaunchedEffect
+        delay(750L)
+        if (seekFeedback?.id == current.id) seekFeedback = null
+    }
     val twoColumnLayout = windowWidth >= 840.dp || (windowWidth >= 600.dp && windowWidth > windowHeight)
     val playerContainerAspect = videoAspect.takeIf { it > 0f }?.coerceIn(0.85f, 16f / 9f) ?: (16f / 9f)
     val dock = LocalPlayerDock.current
@@ -225,14 +251,19 @@ internal fun YouTubeWatchLayout(
                         onDragCancel = { onDragEnd(0f) },
                     )
                 }
-                .then(
-                    if (expandFraction > 0.7f) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { controlsVisible = !controlsVisible }
-                    } else {
-                        Modifier
+                .videoPlayerGestures(
+                    enabled = expandFraction > 0.7f,
+                    onTap = { controlsVisible = !controlsVisible },
+                    onDoubleTapSeek = { forward ->
+                        onSeekBy(if (forward) 10_000L else -10_000L)
+                        seekFeedback = VideoSeekFeedback(
+                            id = (seekFeedback?.id ?: 0) + 1,
+                            forward = forward,
+                        )
+                    },
+                    onHoldChanged = { holding ->
+                        holding2x = holding
+                        latestOnHoldSpeed2x(holding)
                     },
                 ),
         ) {
@@ -278,7 +309,7 @@ internal fun YouTubeWatchLayout(
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(48.dp)
+                            .size(60.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.55f)),
                         contentAlignment = Alignment.Center,
@@ -286,7 +317,7 @@ internal fun YouTubeWatchLayout(
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(30.dp),
                         )
                     }
                 } else {
@@ -297,6 +328,28 @@ internal fun YouTubeWatchLayout(
                 videoId = song.videoId,
                 fit = true,
                 onRenderedChanged = onRenderedChanged,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (rendered && isLoading && !(expandFraction > 0.7f && (controlsVisible || !isPlaying))) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(60.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
+            VideoGestureFeedbackOverlay(
+                holding2x = holding2x,
+                seekFeedback = seekFeedback,
+                topPadding = 12.dp,
                 modifier = Modifier.fillMaxSize(),
             )
             VideoCaptionOverlay(
@@ -361,6 +414,22 @@ internal fun YouTubeWatchLayout(
                                 )
                             }
                         }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.Black.copy(alpha = if (playbackSpeed != 1f) 0.65f else 0.38f))
+                                .clickable(onClick = onOpenSpeed)
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = formatPlaybackSpeed(playbackSpeed),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         IconButton(onClick = onOpenQuality) {
                             Icon(Icons.Rounded.Settings, contentDescription = "Quality", tint = Color.White)
                         }
@@ -379,12 +448,20 @@ internal fun YouTubeWatchLayout(
                             .clickable(onClick = onPlayPause),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(36.dp),
-                        )
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
                     }
 
                     Box(
@@ -602,6 +679,7 @@ internal fun YouTubeWatchLayout(
                     }
                     VideoCommentsContent(
                         continuation = watchInfo?.commentsContinuation,
+                        videoId = song.videoId,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -721,6 +799,7 @@ internal fun YouTubeWatchLayout(
             }
             VideoCommentsContent(
                 continuation = watchInfo?.commentsContinuation,
+                videoId = song.videoId,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -949,20 +1028,21 @@ private fun UpNextVideoCard(
 fun VideoCommentsContent(
     continuation: String?,
     modifier: Modifier = Modifier,
+    videoId: String? = null,
 ) {
-    var comments by remember(continuation) { mutableStateOf<List<VideoComment>>(emptyList()) }
-    var nextToken by remember(continuation) { mutableStateOf<String?>(null) }
-    var loading by remember(continuation) { mutableStateOf(true) }
-    var loadingMore by remember(continuation) { mutableStateOf(false) }
+    var comments by remember(continuation, videoId) { mutableStateOf<List<VideoComment>>(emptyList()) }
+    var nextToken by remember(continuation, videoId) { mutableStateOf<String?>(null) }
+    var loading by remember(continuation, videoId) { mutableStateOf(true) }
+    var loadingMore by remember(continuation, videoId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(continuation) {
-        if (continuation.isNullOrBlank()) {
+    LaunchedEffect(continuation, videoId) {
+        if (continuation.isNullOrBlank() && videoId.isNullOrBlank()) {
             loading = false
             return@LaunchedEffect
         }
         loading = true
-        YtMusicRepository.youtubeVideoComments(continuation).onSuccess { result ->
+        YtMusicRepository.youtubeVideoComments(continuation, videoId = videoId).onSuccess { result ->
             comments = result.comments
             nextToken = result.continuation
         }

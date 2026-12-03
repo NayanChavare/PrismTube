@@ -1020,6 +1020,24 @@ fun NowPlayingScreen(
     var showCast by remember { mutableStateOf(false) }
     var showAudioOutput by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
+    var showVideoSpeed by remember { mutableStateOf(false) }
+    val playbackSpeed by PlayerSettings.playbackSpeed.collectAsStateWithLifecycle()
+    var preHoldSpeed by remember { mutableStateOf<Float?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            preHoldSpeed?.let { PlayerSettings.setPlaybackSpeed(it, persist = false) }
+            preHoldSpeed = null
+        }
+    }
+    val onHoldSpeed2x: (Boolean) -> Unit = { holding ->
+        if (holding) {
+            if (preHoldSpeed == null) preHoldSpeed = playbackSpeed
+            PlayerSettings.setPlaybackSpeed(2.0f, persist = false)
+        } else {
+            preHoldSpeed?.let { PlayerSettings.setPlaybackSpeed(it, persist = false) }
+            preHoldSpeed = null
+        }
+    }
     var showCaptionsSheet by remember { mutableStateOf(false) }
     var showAudioTrackSheet by remember { mutableStateOf(false) }
     var showLyricsProviders by remember { mutableStateOf(false) }
@@ -1361,7 +1379,7 @@ fun NowPlayingScreen(
     val currentLyricsOffsetOpen by rememberUpdatedState(lyricsOffsetOpen)
     val overlayOpen = remember {
         derivedStateOf {
-            currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
+            currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showVideoSpeed ||
                 showCaptionsSheet || showAudioTrackSheet || showLyricsProviders || showListenTogetherMembers ||
                 lyricsShare != null || currentLyricsOffsetOpen
         }
@@ -1448,6 +1466,8 @@ fun NowPlayingScreen(
     PlayerBackHandler(enabled = showAudioOutput) { showAudioOutput = false }
 
     PlayerBackHandler(enabled = showVideoQuality) { showVideoQuality = false }
+
+    PlayerBackHandler(enabled = showVideoSpeed) { showVideoSpeed = false }
 
     PlayerBackHandler(enabled = showCaptionsSheet) { showCaptionsSheet = false }
 
@@ -2006,6 +2026,17 @@ fun NowPlayingScreen(
                 bottomPadding = drawerBottomPadding,
                 currentAudioLabel = currentAudioLabel,
                 onOpenAudioTrack = { showAudioTrackSheet = true },
+                playbackSpeed = playbackSpeed,
+                onOpenSpeed = { showVideoSpeed = true },
+            )
+        }
+        if (showVideoSpeed) {
+            VideoSpeedSheet(
+                hazeState = playerHaze,
+                selectedSpeed = playbackSpeed,
+                onSelect = { speed -> PlayerSettings.setPlaybackSpeed(speed, persist = true) },
+                onDismiss = { showVideoSpeed = false },
+                bottomPadding = drawerBottomPadding,
             )
         }
         if (showAudioTrackSheet) {
@@ -2389,6 +2420,10 @@ fun NowPlayingScreen(
         overlays = playerOverlays,
     ) {
         val currentPosMs = position.positionMs
+        val onSeekBy: (Long) -> Unit = { deltaMs ->
+            val maxMs = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+            onSeek((position.positionMs + deltaMs).coerceIn(0L, maxMs))
+        }
         val activeCaptionText = remember(captionCues, selectedCaption, currentPosMs) {
             if (selectedCaption == null || captionCues.isEmpty()) null
             else captionCues.lastOrNull { currentPosMs >= it.startMs && currentPosMs <= it.endMs }?.text
@@ -2406,6 +2441,11 @@ fun NowPlayingScreen(
                     onRenderedChanged = { videoRendered = it },
                     onExitFullscreen = exitFullscreen,
                     onOpenQuality = { showVideoQuality = true },
+                    isLoading = isLoading || audioVersionSwitching,
+                    playbackSpeed = playbackSpeed,
+                    onOpenSpeed = { showVideoSpeed = true },
+                    onSeekBy = onSeekBy,
+                    onHoldSpeed2x = onHoldSpeed2x,
                     activeCaptionText = activeCaptionText,
                     captionsAvailable = captionTracks.isNotEmpty(),
                     captionsActive = selectedCaption != null,
@@ -2470,6 +2510,11 @@ fun NowPlayingScreen(
                 onOpenChannel = onOpenArtist,
                 onPlayRelated = onPlayRelated,
                 fallbackQueue = queue,
+                isLoading = isLoading || audioVersionSwitching,
+                playbackSpeed = playbackSpeed,
+                onOpenSpeed = { showVideoSpeed = true },
+                onSeekBy = onSeekBy,
+                onHoldSpeed2x = onHoldSpeed2x,
                 scrubber = {
                     PlayerScrubber(
                         shown = shown,
@@ -2696,6 +2741,8 @@ fun NowPlayingScreen(
                                                 fullscreen = false,
                                                 onToggleFullscreen = enterFullscreen,
                                                 onOpenQuality = { showVideoQuality = true },
+                                                playbackSpeed = playbackSpeed,
+                                                onOpenSpeed = { showVideoSpeed = true },
                                                 captionsActive = selectedCaption != null,
                                                 onOpenCaptions = { showCaptionsSheet = true },
                                                 modifier = Modifier
@@ -3190,7 +3237,7 @@ fun NowPlayingScreen(
                 // A subview replaces that hero with the blurred artwork backdrop, so it gets
                 // only a modest floor rather than an opaque status-bar surface.
                 val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
-                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showCaptionsSheet || showAudioTrackSheet || showLyricsProviders ||
+                    showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showVideoSpeed || showCaptionsSheet || showAudioTrackSheet || showLyricsProviders ||
                     lyricsShare != null
                 val topGradientAlpha = if (playerSubviewOpen) {
                     maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
@@ -4317,6 +4364,8 @@ fun NowPlayingScreen(
                                         fullscreen = false,
                                         onToggleFullscreen = enterFullscreen,
                                         onOpenQuality = { showVideoQuality = true },
+                                        playbackSpeed = playbackSpeed,
+                                        onOpenSpeed = { showVideoSpeed = true },
                                         captionsActive = selectedCaption != null,
                                         onOpenCaptions = { showCaptionsSheet = true },
                                         modifier = Modifier

@@ -652,8 +652,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** In-memory cache is partitioned by account and profile; it is never shared. */
     private data class ListenerSnapshot(
-        val account: Account?, val library: UiState<LibraryPage>,
-        val history: UiState<List<Song>>, val playlists: List<UserPlaylist>,
+        val account: Account?,
+        val library: UiState<LibraryPage>,
+        val history: UiState<List<Song>>,
+        val likedVideos: UiState<List<Song>>,
+        val likedVideosLoadedFor: String?,
+        val subscriptions: UiState<List<HomeShelf>>,
+        val subscribedChannels: List<SubscribedChannel>,
+        val playlists: List<UserPlaylist>,
         val owned: Map<String, Boolean>,
     )
     private val listenerCache = mutableMapOf<String, ListenerSnapshot>()
@@ -1715,7 +1721,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Call when the home tab becomes visible. */
     fun onHomeShown() {
+        if (!homeStale) return
         homeStale = false
+        if (_signedIn.value && _home.value is UiState.Success) {
+            refresh(Feed.HOME)
+        }
     }
 
     /**
@@ -4045,7 +4055,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun cacheCurrentListener() {
         val key = listenerKey() ?: return
         listenerCache[key] = ListenerSnapshot(
-            _account.value, _library.value, _history.value, _playlists.value, _playlistOwned.value,
+            account = _account.value,
+            library = _library.value,
+            history = _history.value,
+            likedVideos = _likedVideos.value,
+            likedVideosLoadedFor = likedVideosLoadedFor,
+            subscriptions = _subscriptions.value,
+            subscribedChannels = _subscribedChannels.value,
+            playlists = _playlists.value,
+            owned = _playlistOwned.value,
         )
     }
 
@@ -4076,10 +4094,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _songMenu.value = null
         _library.value = UiState.Loading
         _history.value = UiState.Loading
+        _likedVideos.value = UiState.Loading
+        likedVideosLoadedFor = null
+        _subscriptions.value = UiState.Loading
+        _subscribedChannels.value = emptyList()
+        subscriptionsRequestedFor = null
+        YtMusicRepository.invalidateHistoryCache()
         if (restoreCached) listenerCache[listenerKey()]?.let { cached ->
             _account.value = cached.account
             _library.value = cached.library
             _history.value = cached.history
+            _likedVideos.value = cached.likedVideos
+            likedVideosLoadedFor = cached.likedVideosLoadedFor
+            _subscriptions.value = cached.subscriptions
+            _subscribedChannels.value = cached.subscribedChannels
             _playlists.value = cached.playlists
             _playlistOwned.value = cached.owned
         }
@@ -4087,20 +4115,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Everything that is "the signed-in listener's", refetched.
-     *
-     * The scope comes first, and inside one coroutine rather than beside them:
-     * which channel the session acts as decides what "the library" and "the
-     * history" even refer to, so loading them first and scoping second shows
-     * the listener the wrong account's music and then silently disagrees with
-     * itself.
      */
     private fun reloadForAccount() {
         viewModelScope.launch {
             Innertube.ensureSessionScope()
+            YtMusicRepository.invalidateHistoryCache()
             loadHome()
             loadLibrary()
             loadAccount()
             loadPlaylists()
+            loadHistory()
+            loadLikedVideos(force = true)
+            loadSubscriptions()
         }
     }
 
@@ -4139,6 +4165,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _playlistOwned.value = emptyMap()
         ownershipInFlight.clear()
         _songMenu.value = null
+        likedVideosLoadedFor = null
+        _likedVideos.value = UiState.Error(text(R.string.history_sign_in_required))
+        _history.value = UiState.Error(text(R.string.history_sign_in_required))
+        subscriptionsRequestedFor = null
+        _subscriptions.value = UiState.Success(emptyList())
+        _subscribedChannels.value = emptyList()
+        YtMusicRepository.invalidateHistoryCache()
         loadHome()
     }
 

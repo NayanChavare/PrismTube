@@ -4387,8 +4387,9 @@ class PlaybackService : MediaLibraryService() {
 
     private fun registerCurrentPlay() {
         val current = player?.currentMediaItem ?: return
-        PlaybackTracker.onPlaying(current.mediaId)
-        LocalWatchHistory.record(current.toSong())
+        val song = current.toSong()
+        PlaybackTracker.onPlaying(current.mediaId, preferWeb = song.isVideo)
+        LocalWatchHistory.record(song)
         YtMusicRepository.invalidateHistoryCache()
     }
 

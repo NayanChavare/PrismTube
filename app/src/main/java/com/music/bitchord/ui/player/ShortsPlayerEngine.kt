@@ -35,6 +35,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.music.bitchord.data.Http
@@ -125,6 +126,7 @@ object ShortsPlayerEngine {
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     private var positionJob: Job? = null
+    private var trackingJob: Job? = null
     @Volatile
     private var captionsTickerActive = false
 
@@ -142,6 +144,18 @@ object ShortsPlayerEngine {
     }
 
     private fun startPositionTicker() {
+        if (trackingJob?.isActive != true) {
+            trackingJob = scope.launch {
+                while (isActive) {
+                    val exo = player ?: break
+                    val id = loadedId
+                    if (id != null && exo.isPlaying) {
+                        PlaybackTracker.onProgress(id, (exo.currentPosition / 1000L).coerceAtLeast(0L))
+                    }
+                    delay(2_500L)
+                }
+            }
+        }
         if (!captionsTickerActive || positionJob?.isActive == true) return
         positionJob = scope.launch {
             while (isActive && captionsTickerActive) {
@@ -163,13 +177,15 @@ object ShortsPlayerEngine {
             } else {
                 positionJob?.cancel()
                 positionJob = null
+                trackingJob?.cancel()
+                trackingJob = null
                 player?.let { _positionMs.value = it.currentPosition.coerceAtLeast(0L) }
             }
         }
 
         override fun onRenderedFirstFrame() {
             _renderedVideoId.value = loadedId
-            loadedId?.let(PlaybackTracker::onPlaying)
+            loadedId?.let { PlaybackTracker.onPlaying(it, preferWeb = true) }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -328,6 +344,9 @@ object ShortsPlayerEngine {
             return
         }
         loadJob?.cancel()
+        if (loadedId != null && loadedId != videoId) {
+            PlaybackTracker.onTrackChanged(((player?.currentPosition ?: 0L) / 1000L).coerceAtLeast(0L))
+        }
         loadedId = videoId
         _errorVideoId.value = null
         _errorMessage.value = null
@@ -357,17 +376,23 @@ object ShortsPlayerEngine {
             }
             val audioUrl = resolved.audioUrl
 
-            val okFactory = SabrDataSource.Factory(
-                OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers),
-            )
-            val prefixFactory = DataSource.Factory { PrefixDataSource(okFactory.createDataSource()) }
-            val factory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(prefixFactory, 8L * 1024 * 1024))
-            val videoSource = factory.createMediaSource(MediaItem.fromUri(stream.url))
-            val finalSource = if (!audioUrl.isNullOrBlank()) {
-                val audioSource = factory.createMediaSource(MediaItem.fromUri(audioUrl))
-                MergingMediaSource(videoSource, audioSource)
+            val okHttpFactory = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers)
+            val isHls = stream.isLive ||
+                stream.mimeType.contains("mpegURL", ignoreCase = true) ||
+                ".m3u8" in stream.url
+            val finalSource = if (isHls) {
+                HlsMediaSource.Factory(okHttpFactory).createMediaSource(MediaItem.fromUri(stream.url))
             } else {
-                videoSource
+                val okFactory = SabrDataSource.Factory(okHttpFactory)
+                val prefixFactory = DataSource.Factory { PrefixDataSource(okFactory.createDataSource()) }
+                val factory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(prefixFactory, 1024L * 1024))
+                val videoSource = factory.createMediaSource(MediaItem.fromUri(stream.url))
+                if (!audioUrl.isNullOrBlank()) {
+                    val audioSource = factory.createMediaSource(MediaItem.fromUri(audioUrl))
+                    MergingMediaSource(videoSource, audioSource)
+                } else {
+                    videoSource
+                }
             }
             val currentExo = player ?: return@launch
             currentExo.setMediaSource(finalSource)
@@ -421,6 +446,11 @@ object ShortsPlayerEngine {
         loadJob = null
         positionJob?.cancel()
         positionJob = null
+        trackingJob?.cancel()
+        trackingJob = null
+        if (loadedId != null) {
+            PlaybackTracker.onPlaybackFinished(((player?.currentPosition ?: 0L) / 1000L).coerceAtLeast(0L))
+        }
         _positionMs.value = 0L
         preloadJobs.values.forEach { it.cancel() }
         preloadJobs.clear()

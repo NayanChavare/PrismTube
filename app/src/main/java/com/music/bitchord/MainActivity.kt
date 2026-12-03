@@ -200,6 +200,7 @@ import com.music.bitchord.ui.screens.DriveDevicesScreen
 import com.music.bitchord.ui.screens.DriveBackupAlerts
 import com.music.bitchord.ui.screens.DriveBackupAlertsHost
 import com.music.bitchord.ui.screens.AccountAndScrobblingScreen
+import com.music.bitchord.ui.screens.AccountScreen
 import com.music.bitchord.ui.screens.DiscordDialog
 import com.music.bitchord.ui.screens.DiscordDialogHost
 import com.music.bitchord.ui.screens.DiscordScreen
@@ -3434,6 +3435,32 @@ private fun BitChordApp(
                                     playlistTarget = it
                                 },
                             )
+                        } else if (pageRoute == AppRoute.Account) {
+                            AccountScreen(
+                                signedIn = signedIn,
+                                account = account,
+                                channelName = selectedChannelName,
+                                googleAccounts = googleAccounts,
+                                activeAccountId = activeAccountId,
+                                onSignIn = {
+                                    navigator.clear()
+                                    webSession = WebSessionMode.SIGN_IN
+                                },
+                                onSwitchChannel = {
+                                    viewModel.loadChannels()
+                                    showAccountSelector = true
+                                },
+                                onSelectAccount = { id -> viewModel.switchAccount(id) },
+                                onRemoveAccount = { id ->
+                                    if (id.isNotBlank() && googleAccounts.size > 1) {
+                                        viewModel.removeAccount(id)
+                                    } else {
+                                        viewModel.signOut()
+                                    }
+                                    navigator.pop()
+                                },
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute == AppRoute.AccountScrobbling) {
                             AccountAndScrobblingScreen(
                                 signedIn = signedIn,
@@ -3531,7 +3558,7 @@ private fun BitChordApp(
                                     navigator.clear()
                                     webSession = WebSessionMode.SIGN_IN
                                 },
-                                onSignOut = { viewModel.signOut() },
+                                onOpenAccount = { navigator.push(AppRoute.Account) },
                                 onAccountScrobbling = { navigator.push(AppRoute.AccountScrobbling) },
                                 onEqualizer = { navigator.push(AppRoute.Equalizer) },
                                 onOpenReplay = {
@@ -3859,7 +3886,14 @@ private fun BitChordApp(
                             TAB_SHORTS -> ShortsScreen(
                                 state = shortsState,
                                 onActiveShortChanged = { short -> playShortInPlace(short) },
-                                onToggleLike = { short -> viewModel.toggleLike(short.videoId) },
+                                onToggleLike = { short ->
+                                    if (!signedIn) {
+                                        Toast.makeText(context, "Sign in with Google to like Shorts", Toast.LENGTH_SHORT).show()
+                                        webSession = WebSessionMode.SIGN_IN
+                                    } else {
+                                        viewModel.toggleLike(short.videoId)
+                                    }
+                                },
                                 onShare = { short ->
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
@@ -4047,6 +4081,7 @@ private fun BitChordApp(
                         is AppRoute.LibraryShowAll -> route.shelf.title
                         is AppRoute.ArtistShelf -> route.shelf.title
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
+                        AppRoute.Account -> "Account"
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)

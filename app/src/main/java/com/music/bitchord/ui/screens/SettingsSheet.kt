@@ -197,7 +197,7 @@ fun SettingsScreen(
     signedIn: Boolean,
     account: Account?,
     onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
+    onOpenAccount: () -> Unit,
     onAccountScrobbling: () -> Unit,
     onEqualizer: () -> Unit,
     onOpenReplay: () -> Unit,
@@ -489,11 +489,16 @@ fun SettingsScreen(
                         },
                         title = accountTitle,
                         subtitle = if (signedIn) {
-                            account?.email?.takeIf { it.isNotBlank() } ?: stringResource(R.string.sign_out)
+                            account?.email?.takeIf { it.isNotBlank() } ?: "Manage account & channels"
                         } else {
                             stringResource(R.string.sign_in)
                         },
-                        onClick = if (signedIn) onSignOut else onSignIn,
+                        trailing = if (signedIn) {
+                            { Chevron() }
+                        } else {
+                            null
+                        },
+                        onClick = if (signedIn) onOpenAccount else onSignIn,
                     )
                 }
             }

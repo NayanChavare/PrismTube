@@ -111,7 +111,7 @@ object PlaybackTracker {
      * queue moves on. A no-op while the same track is already being tracked, so
      * a pause/resume does not register a second play.
      */
-    fun onPlaying(videoId: String) {
+    fun onPlaying(videoId: String, preferWeb: Boolean = false) {
         if (!VIDEO_ID.matches(videoId)) return
         if (Innertube.cookie == null) return
         // A downloaded track plays perfectly well with the radio off — the
@@ -127,7 +127,7 @@ object PlaybackTracker {
         opening = videoId
         scope.launch(TrackLog.about(videoId)) {
             try {
-                openWithRetries(videoId)
+                openWithRetries(videoId, preferWeb)
             } finally {
                 if (opening == videoId) opening = null
             }
@@ -219,11 +219,11 @@ object PlaybackTracker {
      * YouTube declining to issue a tracking block for this track at all. Only
      * genuine failures are repeated.
      */
-    private suspend fun openWithRetries(videoId: String) {
+    private suspend fun openWithRetries(videoId: String, preferWeb: Boolean) {
         repeat(OPEN_ATTEMPTS) { attempt ->
             if (opening != videoId) return
             val settled = try {
-                open(videoId)
+                open(videoId, preferWeb)
             } catch (e: CancellationException) {
                 // Not a failure, and not ours to swallow: the only thing that
                 // cancels this is the tracker's own scope going away.
@@ -245,12 +245,12 @@ object PlaybackTracker {
      * @return whether there is anything left to try. False means the attempt is
      *   worth repeating — the answer was a failure, not a verdict.
      */
-    private suspend fun open(videoId: String): Boolean = lock.withLock {
+    private suspend fun open(videoId: String, preferWeb: Boolean): Boolean = lock.withLock {
         // The one thing the tracking request cannot be answered without. Fetched
         // through [StreamResolver] so it is shared with — and usually already
         // warmed by — the resolve that is starting this very track.
         val signatureTimestamp = StreamResolver.signatureTimestamp(videoId)
-        val tracking = Innertube.playbackTracking(videoId, signatureTimestamp)
+        val tracking = Innertube.playbackTracking(videoId, signatureTimestamp, preferWeb = preferWeb)
         if (tracking == null) {
             if (signatureTimestamp == null) {
                 TrackLog.w(TAG, "no signature timestamp or tracking yet; retrying history for $videoId")
