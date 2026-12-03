@@ -36,14 +36,14 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
-import com.music.bitchord.data.innertube.InnerTubeXResolver
+import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
 import com.music.bitchord.playback.MusicOnlyPlayback
+import com.music.bitchord.playback.SabrDataSource
 import com.music.bitchord.playback.pip.PipController
 import com.music.bitchord.playback.toSong
 import com.music.bitchord.ui.rememberIsForeground
@@ -128,7 +128,7 @@ object MusicVideoEngine {
     private var awaitingFirstFrameForId: String? = null
 
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
-    private val streams = LinkedHashMap<String, Triple<InnerTubeXResolver.VideoStream, Int, Long>>()
+    private val streams = LinkedHashMap<String, Triple<MorpheStreamResolver.VideoStream, Int, Long>>()
 
     /**
      * Tracks with no picture to show, so a track change back to one doesn't ask
@@ -152,7 +152,7 @@ object MusicVideoEngine {
         // Signing in is what opens an age gate, so every "no picture" verdict
         // and every URL minted for the old session is owed a fresh ask.
         scope.launch {
-            InnerTubeXResolver.sessionGeneration.drop(1).collect {
+            MorpheStreamResolver.sessionGeneration.drop(1).collect {
                 noPicture.clear()
                 streams.clear()
                 refused.clear()
@@ -316,7 +316,6 @@ object MusicVideoEngine {
                 val skip = refused.getOrPut(id) { HashSet() }
                 if (skip.add(profile) && skip.size <= MAX_REFUSED_CLIENTS) {
                     TrackLog.w(TAG, "video: $profile refused; asking the next client", about = id)
-                    InnerTubeXResolver.onVideoRefused()
                     load(id)
                     return
                 }
@@ -447,7 +446,7 @@ object MusicVideoEngine {
         if (videoId in noPicture || !MusicOnlyPlayback.showsPicture(videoId)) return
         releaseJob?.cancel()
         ensurePlayer(context.applicationContext)
-        InnerTubeXResolver.prewarmVideo(videoId, capFor(videoId))
+        MorpheStreamResolver.prewarmVideo(videoId, capFor(videoId))
         armAudioHold(videoId)
         if (loadedId != videoId) {
             load(videoId)
@@ -542,22 +541,9 @@ object MusicVideoEngine {
      * [InnerTubeXResolver.extractVideo]. A video that needed it is asked that
      * way from the start next time.
      */
-    private suspend fun resolve(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
+    private suspend fun resolve(videoId: String, cap: Int): MorpheStreamResolver.VideoStream? {
         val skip = refused[videoId].orEmpty().toSet()
-        if (videoId !in ageGated) {
-            val plain = try {
-                withContext(Dispatchers.IO) { InnerTubeXResolver.extractVideo(videoId, cap, skip) }
-            } catch (e: StreamResolveException) {
-                if (e.reason !in ESCALATED_REASONS) throw e
-                null
-            }
-            if (plain != null) return plain
-            if (InnerTubeXResolver.lastBotBlocked.value) return null
-            TrackLog.d(TAG, "video: nothing asked plainly; asking as age-restricted", about = videoId)
-        }
-        return withContext(Dispatchers.IO) {
-            InnerTubeXResolver.extractVideo(videoId, cap, skip, ageRestricted = true)
-        }?.also { ageGated += videoId }
+        return withContext(Dispatchers.IO) { MorpheStreamResolver.extractVideo(videoId, cap, skip) }
     }
 
     private fun load(videoId: String) {
@@ -581,13 +567,6 @@ object MusicVideoEngine {
                     ?: resolve(videoId, cap)?.also { streams[videoId] = Triple(it, cap, System.currentTimeMillis()) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: StreamResolveException) {
-                TrackLog.w(TAG, "video: no picture (${e.reason}): ${e.message}", about = videoId)
-                if (loadedId != videoId) return@launch
-                loadedId = null
-                if (e.reason != StreamResolveException.Reason.NETWORK) noPicture += videoId
-                releaseAudioHold(videoId)
-                return@launch
             } catch (e: Exception) {
                 TrackLog.w(TAG, "video: couldn't resolve the picture: ${e.message}", about = videoId)
                 if (loadedId == videoId) loadedId = null
@@ -603,8 +582,9 @@ object MusicVideoEngine {
                 return@launch
             }
             val exo = player ?: return@launch
-            val upstream = OkHttpDataSource.Factory(Http.client)
-                .setDefaultRequestProperties(stream.headers)
+            val upstream = SabrDataSource.Factory(
+                OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers),
+            )
             val source = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
                 .createMediaSource(MediaItem.fromUri(stream.url))
             if (stream.aspect > 0f) _aspect.value = stream.aspect
@@ -640,7 +620,7 @@ object MusicVideoEngine {
         }
     }
 
-    private fun cachedStream(videoId: String, cap: Int): InnerTubeXResolver.VideoStream? {
+    private fun cachedStream(videoId: String, cap: Int): MorpheStreamResolver.VideoStream? {
         val (stream, askedFor, at) = streams[videoId] ?: return null
         if (askedFor != cap || System.currentTimeMillis() - at > STREAM_TTL_MS) {
             streams.remove(videoId)
@@ -762,18 +742,8 @@ object MusicVideoEngine {
     /** The same as the audio's: googlevideo's ways of refusing a URL. */
     private val REFUSAL_CODES = setOf(403, 404, 410)
 
-    /** Allow stepping through all Morphe + InnerTubeX clients before giving up picture playback. */
+    /** Allow stepping through all Morphe clients before giving up picture playback. */
     private const val MAX_REFUSED_CLIENTS = 8
-
-    /**
-     * What the plain ask fails with when the age gate is why: InnerTubeX names
-     * the gate only when no client answered at all, and otherwise reports the
-     * clients that answered without a picture as no playable stream.
-     */
-    private val ESCALATED_REASONS = setOf(
-        StreamResolveException.Reason.AGE_RESTRICTED,
-        StreamResolveException.Reason.NO_PLAYABLE_STREAM,
-    )
 }
 
 /**

@@ -1591,4 +1591,8 @@
     <string name="replay_year_summary_minutes">再生時間（分）</string>
     <string name="replay_year_mute">ストーリーをミュート</string>
     <string name="replay_year_unmute">ストーリーのミュートを解除</string>
+    <string name="morphe_spoof_streams_title">動画ストリームの偽装</string>
+    <string name="morphe_spoof_streams_subtitle">ストリーム制限を回避するため Morphe クライアント偽装を使用します</string>
+    <string name="morphe_spoof_client_title">既定の偽装クライアント</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) が推奨されます。動画がメインクライアントを拒否した場合は自動的にフォールバックします。</string>
 </resources>

@@ -165,10 +165,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _shorts = MutableStateFlow<UiState<List<ShortVideo>>>(UiState.Loading)
     val shorts: StateFlow<UiState<List<ShortVideo>>> = _shorts.asStateFlow()
+    private val _shortsInitialPage = MutableStateFlow(0)
+    val shortsInitialPage: StateFlow<Int> = _shortsInitialPage.asStateFlow()
+    private val _shortsFeedVersion = MutableStateFlow(0)
+    val shortsFeedVersion: StateFlow<Int> = _shortsFeedVersion.asStateFlow()
     private var shortsContinuation: String? = null
     private var shortsRequested = false
     private val _shortsLoadingMore = MutableStateFlow(false)
     val shortsLoadingMore: StateFlow<Boolean> = _shortsLoadingMore.asStateFlow()
+    private val watchedShortIds = LinkedHashSet<String>()
+    private var mainShortsItems: List<ShortVideo> = emptyList()
+    private var mainShortsContinuation: String? = null
+    private var mainShortsPage: Int = 0
+    private var viewingChannelShorts = false
+
+    private val _likedVideos = MutableStateFlow<UiState<List<Song>>>(UiState.Loading)
+    val likedVideos: StateFlow<UiState<List<Song>>> = _likedVideos.asStateFlow()
+    private var likedVideosLoadedFor: String? = null
 
     private val _subscriptions = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val subscriptions: StateFlow<UiState<List<HomeShelf>>> = _subscriptions.asStateFlow()
@@ -752,6 +765,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onSuccess = {
                     // Liked Music is now out of date either way.
                     libraryStale = true
+                    likedVideosLoadedFor = null
                     if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
                     // Clearing the heart means forgetting the song, not
                     // demoting it — see [forgetFromLibrary].
@@ -879,14 +893,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun toggleSubscription(browseId: String) {
         if (!requireSignIn()) return
-        val current = _detailStack.value
-            .firstOrNull { it.browseId == browseId }?.subscription ?: return
+        val pageSnapshot = _detailStack.value.firstOrNull { it.browseId == browseId }
+        val current = pageSnapshot?.subscription ?: return
         val target = !current.subscribed
         setSubscribedOnPage(browseId, target)
         viewModelScope.launch {
             if (YtMusicRepository.setSubscribed(current.channelId, target).isSuccess) {
-                // The Library tab's Subscriptions shelf is now out of date.
                 libraryStale = true
+                _subscribedChannels.value = if (target) {
+                    val existing = _subscribedChannels.value
+                    if (existing.any { it.channelId == current.channelId }) existing
+                    else listOf(
+                        SubscribedChannel(
+                            channelId = current.channelId,
+                            title = pageSnapshot.title.ifBlank { "Channel" },
+                            thumbnailUrl = pageSnapshot.thumbnailUrl,
+                        ),
+                    ) + existing
+                } else {
+                    _subscribedChannels.value.filterNot { it.channelId == current.channelId }
+                }
             } else {
                 setSubscribedOnPage(browseId, current.subscribed)
             }
@@ -1779,10 +1805,60 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!shortsRequested) loadShorts()
     }
 
+    fun onShortsTabSelected() {
+        if (viewingChannelShorts) {
+            viewingChannelShorts = false
+            if (mainShortsItems.isNotEmpty()) {
+                shortsContinuation = mainShortsContinuation
+                _shortsInitialPage.value = mainShortsPage.coerceIn(0, mainShortsItems.lastIndex)
+                _shortsFeedVersion.update { it + 1 }
+                _shorts.value = UiState.Success(mainShortsItems)
+            } else {
+                loadShorts()
+            }
+            return
+        }
+        if (!shortsRequested) {
+            loadShorts()
+        } else {
+            val items = (_shorts.value as? UiState.Success)?.data
+            if (items != null && items.isNotEmpty()) {
+                _shortsInitialPage.value = mainShortsPage.coerceIn(0, items.lastIndex)
+            }
+        }
+    }
+
+    fun onShortWatched(index: Int, videoId: String) {
+        if (watchedShortIds.size >= 400) {
+            watchedShortIds.iterator().let { it.next(); it.remove() }
+        }
+        watchedShortIds += videoId
+        if (!viewingChannelShorts) {
+            mainShortsPage = index.coerceAtLeast(0)
+            _shortsInitialPage.value = mainShortsPage
+        }
+    }
+
+    fun openChannelShort(channelShorts: List<ShortVideo>, startIndex: Int) {
+        if (channelShorts.isEmpty()) return
+        shortsRequested = true
+        viewingChannelShorts = true
+        shortsContinuation = null
+        _shortsLoadingMore.value = false
+        _shortsInitialPage.value = startIndex.coerceIn(0, channelShorts.lastIndex)
+        _shortsFeedVersion.update { it + 1 }
+        _shorts.value = UiState.Success(channelShorts)
+    }
+
     fun loadShorts() {
         shortsRequested = true
+        viewingChannelShorts = false
+        mainShortsPage = 0
         _shorts.value = UiState.Loading
         shortsContinuation = null
+        mainShortsContinuation = null
+        _shortsInitialPage.value = 0
+        _shortsFeedVersion.update { it + 1 }
         _shortsLoadingMore.value = false
         viewModelScope.launch { fetchShorts(refresh = false) }
     }
@@ -1793,8 +1869,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
             .onSuccess { feed ->
                 val unique = feed.items.distinctBy { it.videoId }
+                val unseen = unique.filterNot { it.videoId in watchedShortIds }
+                val ordered = if (unseen.isNotEmpty()) unseen else unique
                 shortsContinuation = feed.continuation
-                _shorts.value = UiState.Success(unique)
+                if (!viewingChannelShorts) {
+                    mainShortsItems = ordered
+                    mainShortsContinuation = feed.continuation
+                    mainShortsPage = 0
+                    _shortsInitialPage.value = 0
+                }
+                _shorts.value = UiState.Success(ordered)
             }
             .onFailure { failure ->
                 if (!refresh || _shorts.value !is UiState.Success) {
@@ -1813,7 +1897,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val existingIds = existing.mapTo(HashSet()) { it.videoId }
                 val added = feed.items.filter { existingIds.add(it.videoId) }
                 shortsContinuation = feed.continuation.takeIf { added.isNotEmpty() }
-                if (added.isNotEmpty()) _shorts.value = UiState.Success(existing + added)
+                if (added.isNotEmpty()) {
+                    val updated = existing + added
+                    if (!viewingChannelShorts) {
+                        mainShortsItems = updated
+                        mainShortsContinuation = shortsContinuation
+                    }
+                    _shorts.value = UiState.Success(updated)
+                }
             }
             _shortsLoadingMore.value = false
         }
@@ -2251,6 +2342,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onFailure = { UiState.Error(it.friendly()) },
             )
             if (identity == listenerKey()) _history.value = next
+        }
+    }
+
+    fun loadLikedVideos(force: Boolean = false) {
+        if (!_signedIn.value) {
+            _likedVideos.value = UiState.Error(text(R.string.history_sign_in_required))
+            return
+        }
+        val identity = listenerKey()
+        if (!force && likedVideosLoadedFor == identity && _likedVideos.value is UiState.Success) return
+        if (_likedVideos.value !is UiState.Success) {
+            _likedVideos.value = UiState.Loading
+        }
+        viewModelScope.launch {
+            val next = YtMusicRepository.youtubeLikedVideos().fold(
+                onSuccess = { page ->
+                    likedVideosLoadedFor = identity
+                    if (page.songs.isEmpty()) UiState.Error("No liked videos yet")
+                    else UiState.Success(page.songs)
+                },
+                onFailure = { UiState.Error(it.friendly()) },
+            )
+            if (identity == listenerKey()) _likedVideos.value = next
         }
     }
 
@@ -3035,6 +3149,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var channelHandle: String? = null
             var videoCountText: String? = null
             var channelPlaylists: List<ShelfItem> = emptyList()
+            var channelShorts: List<ShortVideo> = emptyList()
             /** Whether this artist is subscribed to — see [DetailPage.subscription]. */
             var subscription: SubscriptionState? = null
             val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
@@ -3088,9 +3203,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             channelHandle = page.channelHandle
                             videoCountText = page.videoCountText
                             channelPlaylists = page.channelPlaylists
+                            channelShorts = page.shorts
                             more = page.moreSongsContinuation
-                            subscription = page.subscription
-                            if (page.songs.isEmpty() && page.sections.isEmpty() && page.channelPlaylists.isEmpty()) {
+                            val inLocalSubs = _subscribedChannels.value.any { it.channelId == browseId }
+                            subscription = if (inLocalSubs) {
+                                (page.subscription ?: SubscriptionState(browseId, true)).copy(subscribed = true)
+                            } else {
+                                page.subscription
+                            }
+                            if (page.songs.isEmpty() && page.sections.isEmpty() &&
+                                page.channelPlaylists.isEmpty() && page.shorts.isEmpty()
+                            ) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
                                 UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
@@ -3160,6 +3283,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         channelHandle = channelHandle,
                         videoCountText = videoCountText,
                         channelPlaylists = channelPlaylists,
+                        channelShorts = channelShorts,
                         subscription = subscription,
                     )
                 } else {

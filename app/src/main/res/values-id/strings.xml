@@ -1590,4 +1590,8 @@
     <string name="replay_year_summary_minutes">Menit didengarkan</string>
     <string name="replay_year_mute">Bisukan cerita</string>
     <string name="replay_year_unmute">Bunyikan cerita</string>
+    <string name="morphe_spoof_streams_title">Spoof streaming video</string>
+    <string name="morphe_spoof_streams_subtitle">Gunakan spoofing klien Morphe untuk menghindari pemblokiran streaming</string>
+    <string name="morphe_spoof_client_title">Klien spoofing bawaan</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) direkomendasikan dan otomatis beralih ke cadangan jika video menolak klien utama.</string>
 </resources>

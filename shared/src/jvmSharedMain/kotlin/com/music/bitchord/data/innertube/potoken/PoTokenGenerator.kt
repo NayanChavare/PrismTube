@@ -1,8 +1,5 @@
 package com.music.bitchord.data.innertube.potoken
 
-import com.metrolist.innertubex.extraction.TokenProvider
-import com.metrolist.innertubex.extraction.TokenProviderCapabilities
-import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -145,30 +142,5 @@ class PoTokenGenerator(
             playerRequestPoToken = streamingPot,
             streamingDataPoToken = playerPot,
         )
-    }
-
-    /** This generator as InnerTubeX's token provider, for WEB_REMIX and the other BotGuard clients. */
-    fun asTokenProvider(): TokenProvider = object : TokenProvider {
-        override val capabilities = TokenProviderCapabilities(
-            providers = setOf(PoTokenProviderKind.WEB_BOTGUARD),
-            usesWebView = true,
-        )
-
-        override suspend fun getPoToken(
-            videoId: String,
-            visitorData: String,
-            cookie: String?,
-        ): com.metrolist.innertubex.extraction.PoTokenResult? =
-            getWebClientPoToken(videoId, visitorData)?.let { token ->
-                com.metrolist.innertubex.extraction.PoTokenResult(
-                    playerRequestToken = token.playerRequestPoToken,
-                    streamingDataToken = token.streamingDataPoToken,
-                    visitorData = visitorData,
-                )
-            }
-
-        override suspend fun close() {
-            this@PoTokenGenerator.close()
-        }
     }
 }

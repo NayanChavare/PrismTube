@@ -169,7 +169,11 @@ internal fun YouTubeWatchLayout(
 
     LaunchedEffect(song.videoId) {
         watchInfo = null
-        watchInfo = YtMusicRepository.youtubeWatchInfo(song.videoId).getOrNull()
+        val info = YtMusicRepository.youtubeWatchInfo(song.videoId).getOrNull()
+        info?.likeStatus?.let { status ->
+            com.music.bitchord.data.LikeState.rememberStated(song.videoId, status)
+        }
+        watchInfo = info
     }
 
     LaunchedEffect(controlsVisible, isPlaying) {
@@ -672,10 +676,12 @@ internal fun YouTubeWatchLayout(
                             items = upNext,
                             key = { "upnext:${it.videoId}" },
                         ) { video ->
+                            val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
                             UpNextVideoCard(
                                 video = video,
                                 horizontalPadding = 8.dp,
                                 onClick = { onPlayRelated(video) },
+                                onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
                             )
                         }
                     }
@@ -780,7 +786,12 @@ internal fun YouTubeWatchLayout(
                     items = upNext,
                     key = { "upnext:${it.videoId}" },
                 ) { video ->
-                    UpNextVideoCard(video = video, onClick = { onPlayRelated(video) })
+                    val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
+                    UpNextVideoCard(
+                        video = video,
+                        onClick = { onPlayRelated(video) },
+                        onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
+                    )
                 }
             }
         }
@@ -826,6 +837,7 @@ private fun UpNextVideoCard(
     video: Song,
     horizontalPadding: Dp = 16.dp,
     onClick: () -> Unit,
+    onChannelClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -833,6 +845,12 @@ private fun UpNextVideoCard(
             .clickable(onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 10.dp),
     ) {
+        var useFallbackThumb by remember(video.videoId, video.thumbnailUrl) { mutableStateOf(false) }
+        val thumbModel = if (useFallbackThumb) {
+            "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg"
+        } else {
+            video.thumbnailUrl ?: "https://i.ytimg.com/vi/${video.videoId}/hq720.jpg"
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -841,9 +859,14 @@ private fun UpNextVideoCard(
                 .background(Color.White.copy(alpha = 0.08f)),
         ) {
             AsyncImage(
-                model = video.thumbnailUrl,
+                model = thumbModel,
                 contentDescription = video.title,
                 contentScale = ContentScale.Crop,
+                onError = {
+                    if (!useFallbackThumb && thumbModel != "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg") {
+                        useFallbackThumb = true
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             video.durationText?.takeIf { it.isNotBlank() }?.let { duration ->
@@ -857,29 +880,63 @@ private fun UpNextVideoCard(
                 ) {
                     Text(
                         text = duration,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                     )
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(
-            text = video.title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (video.artist.isNotBlank()) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = video.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.68f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            val channelLabel = video.artists.firstOrNull()?.name
+                ?: video.artist.substringBefore(" • ").trim()
+            val avatarModifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .let { if (onChannelClick != null) it.clickable(onClick = onChannelClick) else it }
+            if (!video.channelAvatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = video.channelAvatarUrl,
+                    contentDescription = channelLabel,
+                    contentScale = ContentScale.Crop,
+                    modifier = avatarModifier.background(Color.White.copy(alpha = 0.12f)),
+                )
+                Spacer(Modifier.width(12.dp))
+            } else if (channelLabel.isNotBlank()) {
+                Box(
+                    modifier = avatarModifier.background(Color.White.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = channelLabel.first().uppercaseChar().toString(),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (video.artist.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = video.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.68f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

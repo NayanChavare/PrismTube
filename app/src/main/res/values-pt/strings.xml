@@ -1629,4 +1629,8 @@
     <string name="replay_year_summary_minutes">Minutos ouvidos</string>
     <string name="replay_year_mute">Silenciar a história</string>
     <string name="replay_year_unmute">Ativar o som da história</string>
+    <string name="morphe_spoof_streams_title">Simular fluxos de vídeo</string>
+    <string name="morphe_spoof_streams_subtitle">Usar simulação de cliente Morphe para evitar bloqueios de transmissão</string>
+    <string name="morphe_spoof_client_title">Cliente de simulação padrão</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) é recomendado e alterna automaticamente se um vídeo recusar o cliente principal.</string>
 </resources>

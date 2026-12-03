@@ -269,6 +269,10 @@
     <string name="storage">Storage</string>
     <string name="your_data">Backup and Restore</string>
     <string name="miscellaneous">Miscellaneous</string>
+    <string name="morphe_spoof_streams_title">Spoof video streams</string>
+    <string name="morphe_spoof_streams_subtitle">Use Morphe client spoofing to avoid stream blocks</string>
+    <string name="morphe_spoof_client_title">Default spoofing client</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) is recommended and falls back automatically if a video refuses the primary client.</string>
     <string name="lossless_hq_audio">Lossless / HQ Audio</string>
     <string name="on_wifi">On Wi-Fi</string>
     <string name="on_mobile_data">On mobile data</string>

@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.Brush
+import com.music.bitchord.data.model.ShortVideo
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -96,7 +98,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -347,6 +348,7 @@ fun DetailScreen(
      * page whose header never offered the button.
      */
     onToggleSubscription: (() -> Unit)? = null,
+    onShortClick: ((List<ShortVideo>, Int) -> Unit)? = null,
     /** Library state of releases shown as cards on this page, by browse id. */
     releaseLibrary: Map<String, LibraryState> = emptyMap(),
     onLoadReleaseLibrary: ((String) -> Unit)? = null,
@@ -575,6 +577,7 @@ fun DetailScreen(
                         onSectionItemClick = onSectionItemClick,
                         onSectionItemLongPress = onSectionItemLongPress,
                         onToggleSubscription = onToggleSubscription,
+                        onShortClick = onShortClick,
                     )
                     return@BoxWithConstraints
                 }
@@ -1648,6 +1651,7 @@ private fun ActionRow(
     /** The artist header's subscribe state, or null where it isn't offered. */
     subscription: SubscriptionState? = null,
     onToggleSubscription: (() -> Unit)? = null,
+    onShortClick: ((List<ShortVideo>, Int) -> Unit)? = null,
     /** Apple's fill for the Play circle; null leaves it white. */
     playColor: Color? = null,
 ) {
@@ -2532,6 +2536,7 @@ private fun DetailPage.placeholderIcon(): ImageVector = deviceFolderIcon(browseI
 private enum class ChannelTab(val label: String) {
     HOME("Home"),
     VIDEOS("Videos"),
+    SHORTS("Shorts"),
     PLAYLISTS("Playlists"),
     ABOUT("About"),
 }
@@ -2554,12 +2559,14 @@ private fun YouTubeChannelContent(
     onSectionItemClick: (ShelfItem) -> Unit,
     onSectionItemLongPress: ((ShelfItem) -> Unit)?,
     onToggleSubscription: (() -> Unit)?,
+    onShortClick: ((List<ShortVideo>, Int) -> Unit)? = null,
 ) {
     var selectedTab by rememberSaveable(page.browseId) { mutableIntStateOf(0) }
-    val tabs = remember(page.channelPlaylists, page.description) {
+    val tabs = remember(page.channelShorts, page.channelPlaylists, page.description) {
         buildList {
             add(ChannelTab.HOME)
             add(ChannelTab.VIDEOS)
+            if (page.channelShorts.isNotEmpty()) add(ChannelTab.SHORTS)
             if (page.channelPlaylists.isNotEmpty()) add(ChannelTab.PLAYLISTS)
             if (!page.description.isNullOrBlank()) add(ChannelTab.ABOUT)
         }
@@ -2849,7 +2856,11 @@ private fun YouTubeChannelContent(
                             ) {
                                 items(shelf.items) { item ->
                                     SectionCard(
-                                        item = item,
+                                        item = if (item.isVideo && item.channelAvatarUrl.isNullOrBlank()) {
+                                            item.copy(channelAvatarUrl = page.thumbnailUrl)
+                                        } else {
+                                            item
+                                        },
                                         palette = palette,
                                         onClick = { onSectionItemClick(item) },
                                         onLongPress = onSectionItemLongPress?.let { { it(item) } },
@@ -2919,6 +2930,71 @@ private fun YouTubeChannelContent(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ChannelTab.SHORTS -> {
+                val cols = if (maxWidth >= 600.dp) 4 else 3
+                val shortRows = page.channelShorts.chunked(cols)
+                val shortSongs = page.channelShorts.map { it.toSong() }
+                itemsIndexed(shortRows) { rIdx, row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER)
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        for (col in 0 until cols) {
+                            val short = row.getOrNull(col)
+                            if (short != null) {
+                                val absIndex = rIdx * cols + col
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(9f / 16f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.elevated)
+                                        .clickable {
+                                            if (onShortClick != null) {
+                                                onShortClick(page.channelShorts, absIndex)
+                                            } else {
+                                                onSongClick(shortSongs, absIndex)
+                                            }
+                                        },
+                                ) {
+                                    AsyncImage(
+                                        model = short.thumbnailUrl,
+                                        contentDescription = short.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0.45f to Color.Transparent,
+                                                    1f to Color.Black.copy(alpha = 0.78f),
+                                                ),
+                                            ),
+                                    )
+                                    Text(
+                                        text = short.title,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(8.dp),
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }

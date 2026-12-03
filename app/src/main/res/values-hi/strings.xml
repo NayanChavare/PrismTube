@@ -1619,4 +1619,8 @@
     <string name="replay_year_summary_minutes">सुने गए मिनट</string>
     <string name="replay_year_mute">स्टोरी म्यूट करें</string>
     <string name="replay_year_unmute">स्टोरी अनम्यूट करें</string>
+    <string name="morphe_spoof_streams_title">वीडियो स्ट्रीम स्पूफ करें</string>
+    <string name="morphe_spoof_streams_subtitle">स्ट्रीम ब्लॉक से बचने के लिए Morphe क्लाइंट स्पूफिंग का उपयोग करें</string>
+    <string name="morphe_spoof_client_title">डिफ़ॉल्ट स्पूफिंग क्लाइंट</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) अनुशंसित है और यदि कोई वीडियो मुख्य क्लाइंट को अस्वीकार करता है तो अपने आप फ़ॉलबैक पर जाता है।</string>
 </resources>

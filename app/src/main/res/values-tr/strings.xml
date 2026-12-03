@@ -1576,4 +1576,8 @@
     <string name="replay_year_summary_minutes">Dinlenen dakika</string>
     <string name="replay_year_mute">Hikâyenin sesini kapat</string>
     <string name="replay_year_unmute">Hikâyenin sesini aç</string>
+    <string name="morphe_spoof_streams_title">Video akışlarını taklit et</string>
+    <string name="morphe_spoof_streams_subtitle">Akış engellerini önlemek için Morphe istemci taklidi kullan</string>
+    <string name="morphe_spoof_client_title">Varsayılan taklit istemcisi</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) önerilir ve bir video birincil istemciyi reddederse otomatik olarak yedeğe geçer.</string>
 </resources>

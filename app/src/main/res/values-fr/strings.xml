@@ -1625,4 +1625,8 @@
     <string name="replay_year_summary_minutes">Minutes écoutées</string>
     <string name="replay_year_mute">Couper le son de la story</string>
     <string name="replay_year_unmute">Réactiver le son de la story</string>
+    <string name="morphe_spoof_streams_title">Usurper les flux vidéo</string>
+    <string name="morphe_spoof_streams_subtitle">Utiliser l’usurpation de client Morphe pour éviter le blocage des flux</string>
+    <string name="morphe_spoof_client_title">Client d’usurpation par défaut</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) est recommandé et bascule automatiquement si une vidéo refuse le client principal.</string>
 </resources>

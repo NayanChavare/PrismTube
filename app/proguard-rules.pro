@@ -27,14 +27,7 @@
 }
 
 # ---- Script engines and extractors ------------------------------------------
-# Rhino compiles and runs YouTube's player JavaScript and binds Java classes into
-# it reflectively; NewPipe and InnerTubeX drive it and parse with nanojson/jsoup.
--keep class org.mozilla.javascript.** { *; }
--keep class org.mozilla.classfile.** { *; }
--keep class org.schabi.newpipe.** { *; }
--keep class com.grack.nanojson.** { *; }
 -keep class org.jsoup.** { *; }
--keep class com.metrolist.** { *; }
 -keep class com.dokar.quickjs.** { *; }
 
 # ---- Native and crypto --------------------------------------------------------

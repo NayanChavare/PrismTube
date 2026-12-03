@@ -646,7 +646,10 @@ private fun BitChordApp(
         when (selectedTab) {
             TAB_SHORTS -> viewModel.onShortsShown()
             TAB_SUBSCRIPTIONS -> viewModel.onSubscriptionsShown()
-            TAB_YOU -> viewModel.loadHistory()
+            TAB_YOU -> {
+                viewModel.loadHistory()
+                viewModel.loadLikedVideos()
+            }
         }
     }
     /**
@@ -945,6 +948,8 @@ private fun BitChordApp(
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val homeRecentlyPlayedLoading by viewModel.homeRecentlyPlayedLoading.collectAsStateWithLifecycle()
     val shortsState by viewModel.shorts.collectAsStateWithLifecycle()
+    val shortsInitialPage by viewModel.shortsInitialPage.collectAsStateWithLifecycle()
+    val shortsFeedVersion by viewModel.shortsFeedVersion.collectAsStateWithLifecycle()
     val shortsLoadingMore by viewModel.shortsLoadingMore.collectAsStateWithLifecycle()
     val subscriptionsState by viewModel.subscriptions.collectAsStateWithLifecycle()
     val subscriptionsLoadingMore by viewModel.subscriptionsLoadingMore.collectAsStateWithLifecycle()
@@ -1023,6 +1028,7 @@ private fun BitChordApp(
     val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val historyState by viewModel.history.collectAsStateWithLifecycle()
+    val likedVideosState by viewModel.likedVideos.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsChecked by viewModel.lyricsChecked.collectAsStateWithLifecycle()
@@ -1271,7 +1277,7 @@ private fun BitChordApp(
     // control taken away — see [ListenTogether.State.controlsLocked].
     val hostOnlyMessage = stringResource(R.string.listen_together_host_only_notice)
     val showHostOnlyNotice: () -> Unit = { showQueueNotice(hostOnlyMessage) }
-    val botBlocked by com.music.bitchord.data.innertube.InnerTubeXResolver.lastBotBlocked.collectAsStateWithLifecycle()
+    val botBlocked by com.music.bitchord.data.innertube.MorpheStreamResolver.lastBotBlocked.collectAsStateWithLifecycle()
     LaunchedEffect(botBlocked, signedIn) {
         if (botBlocked && !signedIn) {
             showQueueNotice("YouTube blocked anonymous playback — sign in with Google")
@@ -1375,6 +1381,7 @@ private fun BitChordApp(
     val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
+    val likedVideosListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
     val moodsGridState = rememberLazyGridState()
     val searchListState = rememberLazyListState()
@@ -2294,7 +2301,10 @@ private fun BitChordApp(
                 title = item.title,
                 artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                 thumbnailUrl = item.thumbnailUrl,
+                durationText = item.durationText,
+                artistId = item.channelId,
                 isVideo = item.isVideo,
+                channelAvatarUrl = item.channelAvatarUrl,
             )
         }
     }
@@ -3308,6 +3318,20 @@ private fun BitChordApp(
                                 onRetry = viewModel::loadHistory,
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.LikedVideos) {
+                            HistoryScreen(
+                                state = likedVideosState,
+                                listState = likedVideosListState,
+                                currentSong = player.song,
+                                isPlaying = player.isPlaying,
+                                onSongClick = { songs, index ->
+                                    playFrom(songs, index, QueueSource("Liked videos", PlaybackSourceType.BROWSE, "VLLL"))
+                                },
+                                onSongLongPress = { song -> openSongMenu(song) },
+                                onSongSwipe = onSongSwipe,
+                                onRetry = { viewModel.loadLikedVideos(force = true) },
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
                                 LibraryGridPage(
@@ -3732,6 +3756,11 @@ private fun BitChordApp(
                                 } else {
                                     null
                                 },
+                                onShortClick = { shortList, idx ->
+                                    viewModel.openChannelShort(shortList, idx)
+                                    navigator.clear()
+                                    selectedTab = TAB_SHORTS
+                                },
                                 releaseLibrary = releaseLibrary,
                                 onLoadReleaseLibrary = viewModel::loadReleaseLibrary,
                                 onToggleReleaseLibrary = if (signedIn) {
@@ -3841,7 +3870,10 @@ private fun BitChordApp(
                                 onSave = { short -> saveSheetTarget = short.toSong() },
                                 onRetry = viewModel::loadShorts,
                                 contentPadding = listPadding,
+                                initialPage = shortsInitialPage,
+                                feedVersion = shortsFeedVersion,
                                 onLoadMore = viewModel::loadMoreShorts,
+                                onPageChanged = { idx, short -> viewModel.onShortWatched(idx, short.videoId) },
                             )
                             TAB_SUBSCRIPTIONS -> SubscriptionsScreen(
                                 signedIn = signedIn,
@@ -3900,6 +3932,7 @@ private fun BitChordApp(
                                 signedIn = signedIn,
                                 account = account,
                                 recentHistory = (historyState as? UiState.Success)?.data.orEmpty(),
+                                likedVideos = (likedVideosState as? UiState.Success)?.data.orEmpty(),
                                 downloadCount = savedDownloads.size,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onSwitchAccount = {
@@ -3909,6 +3942,10 @@ private fun BitChordApp(
                                 onOpenHistory = {
                                     navigator.push(AppRoute.History)
                                     viewModel.loadHistory()
+                                },
+                                onOpenLikedVideos = {
+                                    navigator.push(AppRoute.LikedVideos)
+                                    viewModel.loadLikedVideos(force = true)
                                 },
                                 onOpenDownloads = { navigator.push(AppRoute.Downloads) },
                                 onPlayVideo = { song ->
@@ -4005,6 +4042,7 @@ private fun BitChordApp(
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
                         AppRoute.History -> stringResource(R.string.history)
+                        AppRoute.LikedVideos -> "Liked videos"
                         AppRoute.Search -> stringResource(R.string.search)
                         is AppRoute.LibraryShowAll -> route.shelf.title
                         is AppRoute.ArtistShelf -> route.shelf.title
@@ -4383,6 +4421,9 @@ private fun BitChordApp(
                     if (showNowPlaying) dismissPlayer()
                     navigator.clear()
                     viewModel.closeMoodGenre()
+                    if (index == TAB_SHORTS && selectedTab != TAB_SHORTS) {
+                        viewModel.onShortsTabSelected()
+                    }
                     selectedTab = index
                 }
 
@@ -4438,15 +4479,12 @@ private fun BitChordApp(
                 LaunchedEffect(player.song == null) {
                     if (player.song == null) navBarScroll.expand()
                 }
-                LaunchedEffect(inShortsPlayer, appForeground) {
+                LaunchedEffect(inShortsPlayer) {
                     if (!inShortsPlayer) {
                         com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
                     } else {
                         MusicVideoEngine.pauseForExternalMedia()
                         controller?.pause()
-                        if (!appForeground) {
-                            com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
-                        }
                     }
                 }
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)

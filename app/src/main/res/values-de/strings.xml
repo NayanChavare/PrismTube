@@ -1619,4 +1619,8 @@
     <string name="replay_year_summary_minutes">Gehörte Minuten</string>
     <string name="replay_year_mute">Story stummschalten</string>
     <string name="replay_year_unmute">Story-Ton einschalten</string>
+    <string name="morphe_spoof_streams_title">Videostreams spoofen</string>
+    <string name="morphe_spoof_streams_subtitle">Morphe-Client-Spoofing verwenden, um Streamsperren zu vermeiden</string>
+    <string name="morphe_spoof_client_title">Standard-Spoofing-Client</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) wird empfohlen und fällt automatisch zurück, wenn ein Video den primären Client ablehnt.</string>
 </resources>

@@ -1590,4 +1590,8 @@
     <string name="replay_year_summary_minutes">收听分钟数</string>
     <string name="replay_year_mute">将故事静音</string>
     <string name="replay_year_unmute">取消故事静音</string>
+    <string name="morphe_spoof_streams_title">伪装视频流</string>
+    <string name="morphe_spoof_streams_subtitle">使用 Morphe 客户端伪装以避免播放流被拦截</string>
+    <string name="morphe_spoof_client_title">默认伪装客户端</string>
+    <string name="morphe_spoof_client_footer">推荐使用 TV (SABR)，若视频拒绝主客户端将自动回退到备用客户端。</string>
 </resources>

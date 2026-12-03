@@ -1563,4 +1563,8 @@
     <string name="replay_year_summary_minutes">Minuti ascoltati</string>
     <string name="replay_year_mute">Disattiva l’audio della storia</string>
     <string name="replay_year_unmute">Riattiva l’audio della storia</string>
+    <string name="morphe_spoof_streams_title">Maschera flussi video</string>
+    <string name="morphe_spoof_streams_subtitle">Usa lo spoofing client Morphe per evitare blocchi dello streaming</string>
+    <string name="morphe_spoof_client_title">Client di spoofing predefinito</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) è consigliato e passa automaticamente a un fallback se un video rifiuta il client principale.</string>
 </resources>

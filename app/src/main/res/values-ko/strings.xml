@@ -1466,4 +1466,8 @@
     <string name="replay_year_summary_minutes">감상한 시간(분)</string>
     <string name="replay_year_mute">스토리 음소거</string>
     <string name="replay_year_unmute">스토리 음소거 해제</string>
+    <string name="morphe_spoof_streams_title">동영상 스트림 스푸핑</string>
+    <string name="morphe_spoof_streams_subtitle">스트림 차단을 피하기 위해 Morphe 클라이언트 스푸핑을 사용합니다</string>
+    <string name="morphe_spoof_client_title">기본 스푸핑 클라이언트</string>
+    <string name="morphe_spoof_client_footer">TV (SABR)를 권장하며 동영상이 기본 클라이언트를 거부하면 자동으로 대체 클라이언트로 전환됩니다.</string>
 </resources>

@@ -37,12 +37,13 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
-import com.music.bitchord.data.innertube.InnerTubeXResolver
+import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.data.innertube.PlaybackTracker
+import com.music.bitchord.data.innertube.SabrProtocol
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
+import com.music.bitchord.playback.SabrDataSource
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -68,7 +69,7 @@ import kotlin.math.roundToInt
 object ShortsPlayerEngine {
 
     private data class CachedShortStream(
-        val video: InnerTubeXResolver.VideoStream,
+        val video: MorpheStreamResolver.VideoStream,
         val audioUrl: String?,
         val fetchedAtMs: Long,
     )
@@ -104,6 +105,9 @@ object ShortsPlayerEngine {
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val _userPaused = MutableStateFlow(false)
+    val userPaused: StateFlow<Boolean> = _userPaused.asStateFlow()
 
     private val _renderedVideoId = MutableStateFlow<String?>(null)
     val renderedVideoId: StateFlow<String?> = _renderedVideoId.asStateFlow()
@@ -150,7 +154,9 @@ object ShortsPlayerEngine {
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            _isPlaying.value = isPlaying
+            if (isPlaying || player?.playWhenReady == false) {
+                _isPlaying.value = isPlaying
+            }
             if (isPlaying) {
                 onPlaybackRequested?.invoke()
                 startPositionTicker()
@@ -229,17 +235,9 @@ object ShortsPlayerEngine {
             scope.async(Dispatchers.IO) {
                 try {
                     val cap = currentCap()
-                    val stream = try {
-                        InnerTubeXResolver.extractVideo(videoId, cap)
-                    } catch (e: StreamResolveException) {
-                        if (e.reason == StreamResolveException.Reason.AGE_RESTRICTED) {
-                            runCatching { InnerTubeXResolver.extractVideo(videoId, cap, ageRestricted = true) }.getOrNull()
-                        } else {
-                            null
-                        }
-                    } ?: return@async null
+                    val stream = MorpheStreamResolver.extractVideo(videoId, cap) ?: return@async null
                     val audioUrl = stream.audioUrl
-                        ?: runCatching { InnerTubeXResolver.extract(videoId, maxKbps = 160)?.url }.getOrNull()
+                        ?: runCatching { MorpheStreamResolver.extractAudio(videoId, maxKbps = 160)?.url }.getOrNull()
                     CachedShortStream(
                         video = stream,
                         audioUrl = audioUrl,
@@ -247,8 +245,6 @@ object ShortsPlayerEngine {
                     ).also { streamCache[videoId] = it }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: StreamResolveException) {
-                    null
                 } catch (_: Exception) {
                     null
                 } finally {
@@ -289,6 +285,10 @@ object ShortsPlayerEngine {
         headJobs.computeIfAbsent(url) {
             scope.launch(Dispatchers.IO) {
                 try {
+                    if (SabrProtocol.isSabrUri(url)) {
+                        SabrProtocol.handleForUri(url)?.warmInit()
+                        return@launch
+                    }
                     val reqBuilder = okhttp3.Request.Builder()
                         .url(url)
                         .header("Range", "bytes=0-${bytes - 1}")
@@ -321,7 +321,9 @@ object ShortsPlayerEngine {
 
     fun play(context: Context, videoId: String) {
         onPlaybackRequested?.invoke()
+        _userPaused.value = false
         if (loadedId == videoId && player != null && _errorVideoId.value != videoId) {
+            _isPlaying.value = true
             player?.playWhenReady = true
             return
         }
@@ -330,6 +332,7 @@ object ShortsPlayerEngine {
         _errorVideoId.value = null
         _errorMessage.value = null
         _renderedVideoId.value = null
+        _isPlaying.value = true
         _videoAspect.value = cachedFor(videoId)?.video?.aspect?.takeIf { it > 0f } ?: DEFAULT_SHORTS_ASPECT
         val exo = ensurePlayer(context)
         exo.stop()
@@ -341,7 +344,7 @@ object ShortsPlayerEngine {
             if (loadedId != videoId) return@launch
             if (resolved == null) {
                 _errorVideoId.value = videoId
-                _errorMessage.value = if (InnerTubeXResolver.lastBotBlocked.value) {
+                _errorMessage.value = if (MorpheStreamResolver.lastBotBlocked.value) {
                     "YouTube blocked anonymous playback on this network. Sign in with Google or retry."
                 } else {
                     "Couldn't load this Short right now."
@@ -354,8 +357,9 @@ object ShortsPlayerEngine {
             }
             val audioUrl = resolved.audioUrl
 
-            val okFactory = OkHttpDataSource.Factory(Http.client)
-                .setDefaultRequestProperties(stream.headers)
+            val okFactory = SabrDataSource.Factory(
+                OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers),
+            )
             val prefixFactory = DataSource.Factory { PrefixDataSource(okFactory.createDataSource()) }
             val factory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(prefixFactory, 8L * 1024 * 1024))
             val videoSource = factory.createMediaSource(MediaItem.fromUri(stream.url))
@@ -400,11 +404,15 @@ object ShortsPlayerEngine {
     fun togglePlayPause() {
         val exo = player ?: return
         val nextPlay = !exo.playWhenReady
+        _userPaused.value = !nextPlay
+        _isPlaying.value = nextPlay
         if (nextPlay) onPlaybackRequested?.invoke()
         exo.playWhenReady = nextPlay
     }
 
     fun pause() {
+        _userPaused.value = true
+        _isPlaying.value = false
         player?.playWhenReady = false
     }
 

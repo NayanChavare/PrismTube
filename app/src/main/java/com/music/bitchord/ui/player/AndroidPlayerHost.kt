@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
-import com.music.bitchord.data.innertube.InnerTubeXResolver
+import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsTranslation
@@ -153,11 +153,11 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
 
-    override suspend fun fetchVideoAudioTracks(videoId: String) =
-        InnerTubeXResolver.fetchAudioTrackOptions(videoId)
+        override suspend fun fetchVideoAudioTracks(videoId: String) =
+        MorpheStreamResolver.fetchAudioTrackOptions(videoId)
 
     override fun selectedVideoAudioTrack(videoId: String): String? =
-        InnerTubeXResolver.preferredAudioTrack(videoId)
+        MorpheStreamResolver.preferredAudioTrack(videoId)
 
     override val pipSupported: Boolean get() = PipController.isSupported()
 

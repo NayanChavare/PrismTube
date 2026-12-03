@@ -1663,4 +1663,8 @@
     <string name="replay_year_summary_minutes">Минут прослушано</string>
     <string name="replay_year_mute">Выключить звук истории</string>
     <string name="replay_year_unmute">Включить звук истории</string>
+    <string name="morphe_spoof_streams_title">Подмена видеопотоков</string>
+    <string name="morphe_spoof_streams_subtitle">Использовать подмену клиента Morphe во избежание блокировки потоков</string>
+    <string name="morphe_spoof_client_title">Клиент подмены по умолчанию</string>
+    <string name="morphe_spoof_client_footer">Рекомендуется TV (SABR); при отказе основного клиента автоматически используется резервный.</string>
 </resources>

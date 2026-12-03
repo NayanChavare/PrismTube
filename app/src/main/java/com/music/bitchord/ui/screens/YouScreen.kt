@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -57,10 +58,12 @@ fun YouScreen(
     signedIn: Boolean,
     account: Account?,
     recentHistory: List<Song>,
+    likedVideos: List<Song>,
     downloadCount: Int,
     onSignIn: () -> Unit,
     onSwitchAccount: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenLikedVideos: () -> Unit,
     onOpenDownloads: () -> Unit,
     onPlayVideo: (Song) -> Unit,
     contentPadding: PaddingValues,
@@ -113,6 +116,35 @@ fun YouScreen(
                     items(
                         items = recentHistory.take(10),
                         key = { "you-hist:${it.videoId}" },
+                    ) { song ->
+                        HistoryMiniCard(song = song, onClick = { onPlayVideo(song) })
+                    }
+                }
+            }
+        }
+
+        item(key = "you-liked") {
+            YouSectionTile(
+                icon = Icons.Rounded.ThumbUp,
+                title = "Liked videos",
+                subtitle = when {
+                    !signedIn -> "Sign in to view liked videos"
+                    likedVideos.isEmpty() -> "Videos you like appear here"
+                    else -> "${likedVideos.size} videos"
+                },
+                onClick = onOpenLikedVideos,
+            )
+        }
+
+        if (likedVideos.isNotEmpty()) {
+            item(key = "you-liked-strip") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(
+                        items = likedVideos.take(10),
+                        key = { "you-liked:${it.videoId}" },
                     ) { song ->
                         HistoryMiniCard(song = song, onClick = { onPlayVideo(song) })
                     }

@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.data.innertube.MorpheClientType
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.wear.WatchInstaller
 import android.content.Context
@@ -297,6 +298,8 @@ fun SettingsScreen(
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val downloadLikedSongs by AppSettings.downloadLikedSongs.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
+    val morpheSpoofEnabled by AppSettings.morpheSpoofEnabled.collectAsStateWithLifecycle()
+    val morpheSpoofClient by AppSettings.morpheSpoofClient.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
@@ -764,6 +767,31 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val spoofTitle = stringResource(R.string.morphe_spoof_streams_title)
+            row(spoofTitle, "spoof", "morphe", "client", "sabr", "stream") {
+                SettingsRow(
+                    icon = SfIcons.PlayCircle,
+                    title = spoofTitle,
+                    subtitle = stringResource(R.string.morphe_spoof_streams_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = morpheSpoofEnabled,
+                            onCheckedChange = AppSettings::setMorpheSpoofEnabled,
+                        )
+                    },
+                    onClick = { AppSettings.setMorpheSpoofEnabled(!morpheSpoofEnabled) },
+                )
+            }
+            val spoofClientTitle = stringResource(R.string.morphe_spoof_client_title)
+            row(spoofClientTitle, "spoof", "morphe", "client", "tv", "sabr", "visionos", "vr") {
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = spoofClientTitle,
+                    value = morpheSpoofClient.displayName,
+                    enabled = morpheSpoofEnabled,
+                    onClick = { onOpenChoice(SettingsChoiceKind.SPOOF_CLIENT) },
+                )
+            }
             val stopPlaybackOnCloseTitle = stringResource(R.string.stop_music_on_close)
             row(stopPlaybackOnCloseTitle, "notification", "background", "playback") {
                 SettingsRow(
@@ -1898,6 +1926,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     AUTOMIX_PERFORMANCE(R.string.automix_performance),
     BIT_PERFECT(R.string.bit_perfect_output),
     FONT(R.string.font),
+    SPOOF_CLIENT(R.string.morphe_spoof_client_title),
 }
 
 /** The main page's list of categories: a glyph and a name each, and a chevron into it. */
@@ -2045,6 +2074,27 @@ fun SettingsChoicePage(
                     footer = stringResource(R.string.font_footer),
                 ) { font ->
                     AppSettings.setAppFont(font)
+                    onChosen()
+                }
+            }
+
+            SettingsChoiceKind.SPOOF_CLIENT -> {
+                val selected by AppSettings.morpheSpoofClient.collectAsStateWithLifecycle()
+                ChoiceGroup(
+                    options = MorpheClientType.SELECTABLE_CLIENTS,
+                    selected = selected,
+                    label = { it.displayName },
+                    detail = {
+                        when {
+                            it == MorpheClientType.TV_SABR -> "SABR protocol (Morphe default)"
+                            it.requireSABR -> "SABR web stream"
+                            it.requireJS -> "Direct stream (JS deciphered)"
+                            else -> "Direct adaptive stream"
+                        }
+                    },
+                    footer = stringResource(R.string.morphe_spoof_client_footer),
+                ) { client ->
+                    AppSettings.setMorpheSpoofClient(client)
                     onChosen()
                 }
             }

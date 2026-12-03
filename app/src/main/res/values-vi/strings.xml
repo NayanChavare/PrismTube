@@ -1530,4 +1530,8 @@
     <string name="replay_year_summary_minutes">Số phút đã nghe</string>
     <string name="replay_year_mute">Tắt tiếng câu chuyện</string>
     <string name="replay_year_unmute">Bật tiếng câu chuyện</string>
+    <string name="morphe_spoof_streams_title">Giả mạo luồng video</string>
+    <string name="morphe_spoof_streams_subtitle">Sử dụng giả mạo ứng dụng khách Morphe để tránh chặn phát trực tuyến</string>
+    <string name="morphe_spoof_client_title">Ứng dụng khách giả mạo mặc định</string>
+    <string name="morphe_spoof_client_footer">Khuyên dùng TV (SABR) và tự động chuyển dự phòng nếu video từ chối ứng dụng khách chính.</string>
 </resources>

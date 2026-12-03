@@ -1596,4 +1596,8 @@
     <string name="replay_year_summary_minutes">จำนวนนาทีที่ฟัง</string>
     <string name="replay_year_mute">ปิดเสียงสตอรี่</string>
     <string name="replay_year_unmute">เปิดเสียงสตอรี่</string>
+    <string name="morphe_spoof_streams_title">ปลอมแปลงสตรีมวิดีโอ</string>
+    <string name="morphe_spoof_streams_subtitle">ใช้การปลอมแปลงไคลเอ็นต์ Morphe เพื่อหลีกเลี่ยงการบล็อกสตรีม</string>
+    <string name="morphe_spoof_client_title">ไคลเอ็นต์ปลอมแปลงเริ่มต้น</string>
+    <string name="morphe_spoof_client_footer">แนะนำ TV (SABR) และจะสลับไปใช้ไคลเอ็นต์สำรองอัตโนมัติหากวิดีโอปฏิเสธไคลเอ็นต์หลัก</string>
 </resources>

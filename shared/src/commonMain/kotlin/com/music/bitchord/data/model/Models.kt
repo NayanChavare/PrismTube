@@ -149,6 +149,7 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
+    val channelAvatarUrl: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -207,6 +208,7 @@ data class Song(
         playbackSource = playbackSource,
         playbackSourceType = playbackSourceType,
         playbackSourceId = playbackSourceId,
+        channelAvatarUrl = null,
     )
 }
 
@@ -519,6 +521,7 @@ data class ShortVideo(
     val playerParams: String? = null,
     val description: String? = null,
     val commentsContinuation: String? = null,
+    val likeStatus: LikeStatus = LikeStatus.INDIFFERENT,
 ) {
     /** Convert this Short into a playable [Song] entry. */
     fun toSong(): Song = Song(
@@ -573,6 +576,7 @@ data class VideoWatchInfo(
     val subscriberCountText: String? = null,
     val commentsContinuation: String? = null,
     val relatedVideos: List<Song> = emptyList(),
+    val likeStatus: LikeStatus? = null,
 )
 
 /** Selectable audio track (original or dubbed language) for a multi-audio YouTube video. */
@@ -780,6 +784,7 @@ data class DetailPage(
     val channelHandle: String? = null,
     val videoCountText: String? = null,
     val channelPlaylists: List<ShelfItem> = emptyList(),
+    val channelShorts: List<ShortVideo> = emptyList(),
     /**
      * Whether this artist's channel can be subscribed to and whether it already
      * is — null when the page doesn't offer it. Only ever set for an artist page
@@ -842,6 +847,8 @@ data class ArtistPage(
     val moreSongsContinuation: String? = null,
     /** Playlists published on this YouTube channel. */
     val channelPlaylists: List<ShelfItem> = emptyList(),
+    /** Shorts published on this YouTube channel. */
+    val shorts: List<ShortVideo> = emptyList(),
     /** The header's subscribe button, when the page carries one. */
     val subscription: SubscriptionState? = null,
     /** The header's Mix button: the artist's radio, them and the artists around them. */

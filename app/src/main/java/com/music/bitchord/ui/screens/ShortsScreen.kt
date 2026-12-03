@@ -98,10 +98,14 @@ fun ShortsScreen(
     onSave: (ShortVideo) -> Unit,
     onRetry: () -> Unit,
     contentPadding: PaddingValues,
+    initialPage: Int = 0,
+    feedVersion: Int = 0,
     onLoadMore: (() -> Unit)? = null,
+    onPageChanged: ((Int, ShortVideo) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isPlaying by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
+    val userPaused by ShortsPlayerEngine.userPaused.collectAsStateWithLifecycle()
     val renderedVideoId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
     val errorVideoId by ShortsPlayerEngine.errorVideoId.collectAsStateWithLifecycle()
     val errorMessage by ShortsPlayerEngine.errorMessage.collectAsStateWithLifecycle()
@@ -161,13 +165,20 @@ fun ShortsScreen(
                 return
             }
 
-            val pagerState = rememberPagerState(pageCount = { shorts.size })
+            val clampedInitial = initialPage.coerceIn(0, (shorts.size - 1).coerceAtLeast(0))
+            val pagerState = androidx.compose.runtime.key(feedVersion) {
+                rememberPagerState(initialPage = clampedInitial, pageCount = { shorts.size })
+            }
             val latestOnActive by rememberUpdatedState(onActiveShortChanged)
             val latestLoadMore by rememberUpdatedState(onLoadMore)
+            val latestOnPageChanged by rememberUpdatedState(onPageChanged)
 
-            LaunchedEffect(pagerState.settledPage, shorts.size) {
-                val idx = pagerState.settledPage
-                shorts.getOrNull(idx)?.let(latestOnActive)
+            LaunchedEffect(pagerState.currentPage, shorts.size, feedVersion) {
+                val idx = pagerState.currentPage
+                shorts.getOrNull(idx)?.let { current ->
+                    latestOnPageChanged?.invoke(idx, current)
+                    latestOnActive(current)
+                }
                 ShortsPlayerEngine.preload(
                     listOfNotNull(
                         shorts.getOrNull(idx + 1)?.videoId,
@@ -183,13 +194,13 @@ fun ShortsScreen(
             VerticalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                key = { index -> "${shorts[index].videoId}#$index" },
+                key = { index -> "${feedVersion}:${shorts[index].videoId}#$index" },
                 modifier = modifier
                     .fillMaxSize()
                     .background(Color.Black),
             ) { page ->
                 val short = shorts[page]
-                val isActive = page == pagerState.settledPage
+                val isActive = page == pagerState.currentPage
                 var captionTracks by remember(short.videoId) {
                     mutableStateOf<List<VideoCaptionTrack>>(emptyList())
                 }
@@ -222,6 +233,7 @@ fun ShortsScreen(
                     short = short,
                     isActive = isActive,
                     isPlaying = isPlaying,
+                    userPaused = userPaused,
                     videoRendered = renderedVideoId == short.videoId,
                     playbackError = if (isActive && errorVideoId == short.videoId) errorMessage else null,
                     onRetryPlayback = { ShortsPlayerEngine.retry(context, short.videoId) },
@@ -440,6 +452,7 @@ private fun ShortVideoPage(
     short: ShortVideo,
     isActive: Boolean,
     isPlaying: Boolean,
+    userPaused: Boolean,
     videoRendered: Boolean,
     playbackError: String?,
     onRetryPlayback: () -> Unit,
@@ -483,14 +496,12 @@ private fun ShortVideoPage(
                     onClick = onTogglePlayPause,
                 ),
         ) {
-            if (!videoRendered || !isActive) {
-                AsyncImage(
-                    model = short.thumbnailUrl,
-                    contentDescription = short.title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            AsyncImage(
+                model = short.thumbnailUrl,
+                contentDescription = short.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
             if (isActive) {
                 ShortsVideoSurface(
                     videoId = short.videoId,
@@ -559,7 +570,7 @@ private fun ShortVideoPage(
         )
 
         AnimatedVisibility(
-            visible = isActive && !isPlaying && videoRendered,
+            visible = isActive && userPaused && !isPlaying,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),

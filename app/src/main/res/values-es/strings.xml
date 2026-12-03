@@ -1596,4 +1596,8 @@
     <string name="replay_year_summary_minutes">Minutos escuchados</string>
     <string name="replay_year_mute">Silenciar la historia</string>
     <string name="replay_year_unmute">Activar el sonido de la historia</string>
+    <string name="morphe_spoof_streams_title">Suplantar transmisiones de video</string>
+    <string name="morphe_spoof_streams_subtitle">Usar suplantación de cliente de Morphe para evitar bloqueos de transmisión</string>
+    <string name="morphe_spoof_client_title">Cliente de suplantación predeterminado</string>
+    <string name="morphe_spoof_client_footer">Se recomienda TV (SABR) y cambia automáticamente de respaldo si un video rechaza el cliente principal.</string>
 </resources>

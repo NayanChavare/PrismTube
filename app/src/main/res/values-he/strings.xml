@@ -1629,4 +1629,8 @@
     <string name="replay_year_summary_minutes">דקות האזנה</string>
     <string name="replay_year_mute">השתקת הסיפור</string>
     <string name="replay_year_unmute">ביטול השתקת הסיפור</string>
+    <string name="morphe_spoof_streams_title">זיוף הזרמות וידאו</string>
+    <string name="morphe_spoof_streams_subtitle">שימוש בזיוף לקוח של Morphe למניעת חסימות הזרמה</string>
+    <string name="morphe_spoof_client_title">לקוח זיוף ברירת מחדל</string>
+    <string name="morphe_spoof_client_footer">TV (SABR) מומלץ ועובר אוטומטית לחלופה אם סרטון דוחה את הלקוח הראשי.</string>
 </resources>

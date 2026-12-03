@@ -1671,4 +1671,8 @@
     <string name="replay_year_summary_minutes">Przesłuchane minuty</string>
     <string name="replay_year_mute">Wycisz historię</string>
     <string name="replay_year_unmute">Włącz dźwięk historii</string>
+    <string name="morphe_spoof_streams_title">Podszywanie strumieni wideo</string>
+    <string name="morphe_spoof_streams_subtitle">Używaj podszywania klienta Morphe, aby uniknąć blokad strumieni</string>
+    <string name="morphe_spoof_client_title">Domyślny klient podszywania</string>
+    <string name="morphe_spoof_client_footer">Zalecany jest TV (SABR); jeśli wideo odrzuci główny klient, nastąpi automatyczne przełączenie awaryjne.</string>
 </resources>

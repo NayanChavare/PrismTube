@@ -108,7 +108,9 @@ object YtMusicRepository {
      */
     /** Fetches watch metadata, channel info, comments token, and related videos (`next` `WEB`). */
     suspend fun youtubeWatchInfo(videoId: String): Result<VideoWatchInfo> = call("youtube:watch:$videoId") {
-        InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId))
+        InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId)).also { info ->
+            info.likeStatus?.let { LikeState.rememberStated(videoId, it) }
+        }
     }
 
     /** Fetches paginated YouTube comments using a `next` continuation token. */
@@ -179,6 +181,22 @@ object YtMusicRepository {
         InnertubeParser.parseWebSubscribedChannels(Innertube.webBrowse("FEchannels"))
     }
 
+    /** Signed-in user's liked YouTube videos playlist (`VLLL` / `LL`) via `WEB`. */
+    suspend fun youtubeLikedVideos(continuation: String? = null): Result<SongPage> = call("youtube:liked") {
+        if (Innertube.cookie == null) return@call SongPage(emptyList(), null)
+        val response = if (continuation.isNullOrBlank()) {
+            Innertube.webBrowse("VLLL")
+        } else {
+            Innertube.webBrowseContinuation(continuation)
+        }
+        val songs = InnertubeParser.parseWebPlaylistSongs(response)
+        if (songs.isNotEmpty()) {
+            LikeState.seedLiked(songs.mapTo(HashSet()) { it.videoId })
+        }
+        val token = InnertubeParser.continuationToken(response)?.also { webContinuationTokens += it }
+        SongPage(songs = songs, continuation = token)
+    }
+
     suspend fun youtubeCaptions(videoId: String): Result<List<VideoCaptionTrack>> =
         call("youtube:captions:$videoId") { Innertube.youtubeCaptionTracks(videoId) }
 
@@ -220,6 +238,7 @@ object YtMusicRepository {
                     }
                 }
             }.awaitAll()
+            items.forEach { LikeState.rememberStated(it.videoId, it.likeStatus) }
             ShortsFeed(items = items, continuation = nextToken)
         }
     }
@@ -1364,24 +1383,54 @@ object YtMusicRepository {
                     )
                 }.getOrDefault(emptyList())
             }
+            val shortsDeferred = async {
+                runCatching {
+                    InnertubeParser.parseWebChannelShorts(
+                        Innertube.webBrowse(browseId, params = "EgZzaG9ydHPyBgUKA5oBAA%3D%3D"),
+                        channelId = browseId,
+                    )
+                }.getOrDefault(emptyList())
+            }
             val videosPage = videosDeferred.await()
             val landingPage = landingDeferred.await()
             val playlists = playlistsDeferred.await()
+            val rawShorts = shortsDeferred.await()
+            val chName = videosPage?.name ?: landingPage?.name
+            val chAvatar = videosPage?.thumbnailUrl ?: landingPage?.thumbnailUrl
+            val shorts = rawShorts.map { s ->
+                s.copy(
+                    channelName = chName?.takeIf { it.isNotBlank() }?.let { n ->
+                        if (s.channelName.isNotBlank() && s.channelName != "Shorts") "$n • ${s.channelName}" else n
+                    } ?: s.channelName,
+                    channelId = browseId,
+                    channelAvatarUrl = s.channelAvatarUrl ?: chAvatar,
+                )
+            }
+            val combinedSub = (landingPage?.subscription ?: videosPage?.subscription)?.let { base ->
+                val isSub = (landingPage?.subscription?.subscribed == true) ||
+                    (videosPage?.subscription?.subscribed == true)
+                base.copy(subscribed = isSub)
+            }
             val merged = if (videosPage != null && videosPage.songs.isNotEmpty()) {
                 videosPage.copy(
-                    name = videosPage.name ?: landingPage?.name,
-                    thumbnailUrl = videosPage.thumbnailUrl ?: landingPage?.thumbnailUrl,
+                    name = chName,
+                    thumbnailUrl = chAvatar,
                     bannerUrl = videosPage.bannerUrl ?: landingPage?.bannerUrl,
                     channelHandle = videosPage.channelHandle ?: landingPage?.channelHandle,
                     videoCountText = videosPage.videoCountText ?: landingPage?.videoCountText,
                     description = videosPage.description ?: landingPage?.description,
                     subscriberCountText = videosPage.subscriberCountText ?: landingPage?.subscriberCountText,
-                    subscription = videosPage.subscription ?: landingPage?.subscription,
+                    subscription = combinedSub,
                     sections = landingPage?.sections.orEmpty(),
                     channelPlaylists = playlists,
+                    shorts = shorts,
                 )
-            } else if (landingPage != null && (landingPage.songs.isNotEmpty() || landingPage.name != null)) {
-                landingPage.copy(channelPlaylists = playlists)
+            } else if (landingPage != null && (landingPage.songs.isNotEmpty() || landingPage.name != null || shorts.isNotEmpty())) {
+                landingPage.copy(
+                    subscription = combinedSub,
+                    channelPlaylists = playlists,
+                    shorts = shorts,
+                )
             } else {
                 InnertubeParser.parseArtistPage(Innertube.browse(browseId))
             }

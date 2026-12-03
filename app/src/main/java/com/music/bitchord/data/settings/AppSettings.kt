@@ -12,6 +12,8 @@ import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
+import com.music.bitchord.data.innertube.MorpheClientType
+import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.sources.SourceKind
@@ -489,6 +491,10 @@ object AppSettings {
 
     /** Stop playback when the app is swiped away from the recent apps screen. */
     val stopOnTaskRemoved = MutableStateFlow(true)
+
+    /** Morphe spoof video streams toggle and default client selector (Settings > Miscellaneous). */
+    val morpheSpoofEnabled = MutableStateFlow(true)
+    val morpheSpoofClient = MutableStateFlow(MorpheClientType.TV_SABR)
 
     /** Hides the volume slider on the main player, leaving the rest of the layout to reflow. */
     val hideVolumeBar = MutableStateFlow(false)
@@ -1109,6 +1115,10 @@ object AppSettings {
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
         )
         stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
+        morpheSpoofEnabled.value = prefs.getBoolean(KEY_MORPHE_SPOOF_ENABLED, true)
+        morpheSpoofClient.value = MorpheClientType.fromStorageKey(
+            prefs.getString(KEY_MORPHE_SPOOF_CLIENT, null),
+        )
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -1579,6 +1589,20 @@ object AppSettings {
     fun setStopOnTaskRemoved(value: Boolean) {
         stopOnTaskRemoved.value = value
         prefs.edit().putBoolean(KEY_STOP_ON_TASK_REMOVED, value).apply()
+    }
+
+    fun setMorpheSpoofEnabled(value: Boolean) {
+        morpheSpoofEnabled.value = value
+        prefs.edit().putBoolean(KEY_MORPHE_SPOOF_ENABLED, value).apply()
+        StreamResolver.forgetResolved()
+        MorpheStreamResolver.onSessionChanged()
+    }
+
+    fun setMorpheSpoofClient(value: MorpheClientType) {
+        morpheSpoofClient.value = value
+        prefs.edit().putString(KEY_MORPHE_SPOOF_CLIENT, value.name).apply()
+        StreamResolver.forgetResolved()
+        MorpheStreamResolver.onSessionChanged()
     }
 
     fun setHideVolumeBar(value: Boolean) {
@@ -2463,6 +2487,8 @@ object AppSettings {
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
+    private const val KEY_MORPHE_SPOOF_ENABLED = "morphe_spoof_enabled"
+    private const val KEY_MORPHE_SPOOF_CLIENT = "morphe_spoof_client"
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
