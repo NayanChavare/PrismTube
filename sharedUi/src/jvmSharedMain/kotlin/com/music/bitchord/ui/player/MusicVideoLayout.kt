@@ -113,6 +113,7 @@ internal fun FullscreenVideoPlayer(
     onOpenCaptions: () -> Unit = {},
     audioTracksAvailable: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
+    isLive: Boolean = false,
 ) {
     HideSystemBars(true)
     var controlsShown by remember { mutableStateOf(true) }
@@ -152,11 +153,13 @@ internal fun FullscreenVideoPlayer(
                 enabled = true,
                 onTap = { controlsShown = !controlsShown },
                 onDoubleTapSeek = { forward ->
-                    onSeekBy(if (forward) 10_000L else -10_000L)
-                    seekFeedback = VideoSeekFeedback(
-                        id = (seekFeedback?.id ?: 0) + 1,
-                        forward = forward,
-                    )
+                    if (!isLive) {
+                        onSeekBy(if (forward) 10_000L else -10_000L)
+                        seekFeedback = VideoSeekFeedback(
+                            id = (seekFeedback?.id ?: 0) + 1,
+                            forward = forward,
+                        )
+                    }
                 },
                 onHoldChanged = { holding ->
                     holding2x = holding

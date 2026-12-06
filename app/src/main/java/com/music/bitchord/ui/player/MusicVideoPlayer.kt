@@ -35,6 +35,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.music.bitchord.data.Http
@@ -83,18 +84,20 @@ object MusicVideoEngine {
 
     private const val TAG = "MusicVideo"
 
-    /** Past this the picture jumps to the audio; under it, its rate is nudged. */
-    private const val SEEK_DRIFT_MS = 850L
-    private const val HARD_RESEEK_DRIFT_MS = 2_000L
+    /** Past this the picture jumps to the audio; smaller drift is corrected smoothly by rate nudge. */
+    private const val SEEK_DRIFT_MS = 3_000L
+    private const val HARD_RESEEK_DRIFT_MS = 5_000L
     // Binder IPC + AudioTrack latency jitters normally; avoid speed-nudging on noise so
     // hardware decoders maintain steady 60fps pacing without dropping frames.
     private const val IGNORE_DRIFT_MS = 120L
-    private const val SYNC_EVERY_MS = 300L
-    private const val IDLE_SYNC_MS = 750L
+    private const val SYNC_EVERY_MS = 400L
+    private const val IDLE_SYNC_MS = 1_500L
+    private const val LIVE_SYNC_MS = 2_500L
 
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
-    private const val BUFFER_STALL_RELOAD_MS = 6_000L
+    private const val BUFFERING_SEEK_GRACE_MS = 3_500L
+    private const val BUFFER_STALL_RELOAD_MS = 8_000L
     private const val MAX_TRANSIENT_RETRIES = 2
 
     /** How long the picture outlives its last surface: a rotation, a sheet reopened. */
@@ -450,8 +453,8 @@ object MusicVideoEngine {
     private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                // Start playback after 250ms buffered while keeping 15-30s cushion ahead against stalls.
-                .setBufferDurationsMs(15_000, 30_000, 250, 750)
+                // Start fast (250ms) while building a 25-50s cushion so CDN hiccups don't stall playback.
+                .setBufferDurationsMs(25_000, 50_000, 250, 1_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
@@ -630,25 +633,31 @@ object MusicVideoEngine {
             }
             val exo = player ?: return@launch
             top()?.let { bindSurface(exo, it) }
-            val isHls = stream.isLive ||
+            val isDash = stream.mimeType.contains("dash", ignoreCase = true) ||
+                ".mpd" in stream.url ||
+                "/api/manifest/dash" in stream.url
+            val isHls = !isDash && (stream.isLive ||
                 stream.mimeType.contains("mpegURL", ignoreCase = true) ||
-                ".m3u8" in stream.url
+                ".m3u8" in stream.url)
             val httpFactory = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers)
-            val source = if (isHls) {
-                HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(stream.url))
-            } else {
-                val upstream = SabrDataSource.Factory(httpFactory)
-                ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
-                    .createMediaSource(MediaItem.fromUri(stream.url))
+            val dataFactory = SabrDataSource.Factory(httpFactory)
+            val source = when {
+                isDash -> DashMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
+                isHls -> HlsMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
+                else -> {
+                    ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(dataFactory, CHUNK_BYTES))
+                        .createMediaSource(MediaItem.fromUri(stream.url))
+                }
             }
+            val isLiveStream = stream.isLive || isHls || isDash
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
-            loadedIsLive = isHls
+            loadedIsLive = isLiveStream
             val audioPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
             val start = if (awaitingFirstFrameForId == videoId && audioPos < 1_000L) 0L else audioPos
             bufferingSinceMs = 0L
-            if (isHls) {
+            if (isLiveStream) {
                 exo.setMediaSource(source)
             } else {
                 exo.setMediaSource(source, start)
@@ -668,7 +677,7 @@ object MusicVideoEngine {
         val audio = controller ?: return
         val exo = player ?: return
         val pos = audio.currentPosition.coerceAtLeast(0L)
-        if (abs(exo.currentPosition - pos) > 150L) {
+        if (!loadedIsLive && abs(exo.currentPosition - pos) > 150L) {
             exo.seekTo(pos)
         }
         exo.playWhenReady = true
@@ -737,7 +746,7 @@ object MusicVideoEngine {
         if (exo.playbackState == Player.STATE_IDLE) return IDLE_SYNC_MS
         if (loadedIsLive) {
             exo.playWhenReady = audio.isPlaying || audio.playWhenReady
-            return IDLE_SYNC_MS
+            return LIVE_SYNC_MS
         }
         if (awaitingFirstFrameForId == id) return SYNC_EVERY_MS
         val speed = audio.playbackParameters.speed
@@ -769,9 +778,12 @@ object MusicVideoEngine {
         }
         if (exo.playbackState == Player.STATE_BUFFERING) {
             val bufferingDrift = abs(exo.currentPosition - audioPos)
-            if ((forceSeek || bufferingDrift > HARD_RESEEK_DRIFT_MS) && (forceSeek || now - lastSeekAt > 400L)) {
+            val bufferingElapsed = if (bufferingSinceMs > 0L) now - bufferingSinceMs else 0L
+            if ((forceSeek || (bufferingElapsed > BUFFERING_SEEK_GRACE_MS && bufferingDrift > HARD_RESEEK_DRIFT_MS)) &&
+                (forceSeek || now - lastSeekAt > 400L)
+            ) {
                 seek(exo, audioPos)
-            } else if (bufferingSinceMs > 0L && now - bufferingSinceMs > BUFFER_STALL_RELOAD_MS) {
+            } else if (bufferingSinceMs > 0L && bufferingElapsed > BUFFER_STALL_RELOAD_MS) {
                 TrackLog.w(TAG, "video: buffer stalled after seek; reloading stream", about = id)
                 streams.remove(id)
                 load(id)
@@ -783,8 +795,8 @@ object MusicVideoEngine {
             if (forceSeek || now - lastSeekAt > SEEK_COOLDOWN_MS) seek(exo, audioPos)
             return SYNC_EVERY_MS
         }
-        // Catch up gently over ~2s when real drift > 120ms; stay at exact speed otherwise.
-        val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 2_000f).coerceIn(-0.04f, 0.04f) else 0f
+        // Catch up smoothly via playback rate instead of flushing the decoder with exo.seekTo().
+        val nudge = if (abs(drift) > IGNORE_DRIFT_MS) (-drift / 2_500f).coerceIn(-0.08f, 0.08f) else 0f
         setSpeed(exo, speed * (1f + nudge))
         return if (abs(drift) > IGNORE_DRIFT_MS) SYNC_EVERY_MS else IDLE_SYNC_MS
     }
@@ -864,18 +876,25 @@ internal fun AndroidMusicVideo(
         label = "musicVideoAlpha",
     )
 
+    val lastPipBounds = remember { IntArray(4) { Int.MIN_VALUE } }
+
     Box(
         modifier
             .clipToBounds()
             .onGloballyPositioned { coords ->
                 if (priority >= 1 && coords.isAttached) {
                     val b = coords.boundsInWindow()
-                    PipController.updateBounds(
-                        b.left.roundToInt(),
-                        b.top.roundToInt(),
-                        b.right.roundToInt(),
-                        b.bottom.roundToInt(),
-                    )
+                    val l = b.left.roundToInt()
+                    val t = b.top.roundToInt()
+                    val r = b.right.roundToInt()
+                    val bt = b.bottom.roundToInt()
+                    if (lastPipBounds[0] != l || lastPipBounds[1] != t || lastPipBounds[2] != r || lastPipBounds[3] != bt) {
+                        lastPipBounds[0] = l
+                        lastPipBounds[1] = t
+                        lastPipBounds[2] = r
+                        lastPipBounds[3] = bt
+                        PipController.updateBounds(l, t, r, bt)
+                    }
                 }
             },
         contentAlignment = Alignment.Center,

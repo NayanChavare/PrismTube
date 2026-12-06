@@ -88,7 +88,7 @@ enum class MorpheClientType(
         osVersion = "",
         clientPlatform = "GAME_CONSOLE",
         userAgent = "Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 Firefox/65.0 LeanbackShell/01.00.01.75 Sony PS4/ (PS4, , no, CH)",
-        canLogin = true,
+        canLogin = false,
         supportsMultiAudioTracks = true,
         requireJS = true,
         requirePoToken = true,
@@ -141,7 +141,6 @@ enum class MorpheClientType(
         osVersion = "10",
         androidSdkVersion = 29,
         userAgent = "com.google.android.apps.youtube.vr.pico/1.64.34 (Linux; U; Android 10; en_US; A8110 Build/5.13.7) gzip",
-        canLogin = true,
         usePlayerEndpoint = false,
     ),
     ANDROID_XR_DASH(
@@ -155,7 +154,6 @@ enum class MorpheClientType(
         osVersion = "14",
         androidSdkVersion = 34,
         userAgent = "com.google.android.apps.youtube.xr/1.69.27 (Linux; U; Android 14; en_US; SM-I610 Build/UML1.250710.002.A1) gzip",
-        canLogin = true,
         usePlayerEndpoint = false,
         userSelectable = false,
     ),
@@ -170,18 +168,19 @@ enum class MorpheClientType(
         osVersion = "16",
         androidSdkVersion = 36,
         userAgent = "com.google.android.apps.youtube.creator/26.10.000 (Linux; U; Android 16; en_US; Pixel 10 Pro XL Build/BD3A.251005.003.W3) gzip",
-        canLogin = true,
+        canLogin = false,
         requireLogin = true,
     ),
     MWEB(
         id = 2,
         clientName = "MWEB",
         displayName = "Mobile Web (SABR)",
-        clientVersion = "2.20260708.00.00",
+        clientVersion = "2.20261110.07.00",
         deviceMake = "Google",
         deviceModel = "K",
         osName = "Android",
         osVersion = "10",
+        clientPlatform = "MOBILE",
         userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
         canLogin = true,
         supportsMultiAudioTracks = true,
@@ -193,7 +192,7 @@ enum class MorpheClientType(
         id = 1,
         clientName = "WEB",
         displayName = "Desktop Web (SABR)",
-        clientVersion = "2.20260708.00.00",
+        clientVersion = "2.20261110.07.00",
         deviceMake = "",
         deviceModel = "",
         osName = "",
@@ -222,14 +221,35 @@ enum class MorpheClientType(
 
         /**
          * Morphe fallback chain starting at [preferred].
-         * When [preferred] is [TV_SABR], [TV_SABR_WII_U] immediately follows before
-         * non-SABR TV/visionOS/Creator/VR fallbacks.
+         * When [signedIn] is true, clients supporting Google WebView cookie auth ([MWEB], [WEB],
+         * and TV clients unless rejected) are prioritized before anonymous-only clients to avoid
+         * unauthenticated bot-checks and waterfall latency.
          */
-        fun fallbackOrder(preferred: MorpheClientType): List<MorpheClientType> {
+        fun fallbackOrder(
+            preferred: MorpheClientType,
+            signedIn: Boolean = false,
+            tvCookieRejected: Boolean = false,
+        ): List<MorpheClientType> {
             val ordered = LinkedHashSet<MorpheClientType>()
-            ordered += preferred
-            if (preferred == TV_SABR) {
-                ordered += TV_SABR_WII_U
+            if (signedIn) {
+                if (!tvCookieRejected) {
+                    ordered += TV_DASH
+                }
+                if (preferred.canLogin && !(tvCookieRejected && preferred.clientName.startsWith("TVHTML5"))) {
+                    ordered += preferred
+                }
+                ordered += MWEB
+                ordered += WEB
+                if (!tvCookieRejected) {
+                    ordered += TV_SABR
+                    ordered += TV_SABR_WII_U
+                }
+                ordered += preferred
+            } else {
+                ordered += preferred
+                if (preferred == TV_SABR) {
+                    ordered += TV_SABR_WII_U
+                }
             }
             ordered += TV_SABR
             ordered += TV_SABR_WII_U
@@ -241,6 +261,8 @@ enum class MorpheClientType(
             ordered += ANDROID_VR_DASH
             ordered += ANDROID_XR_DASH
             ordered += VISIONOS_1_03
+            ordered += MWEB
+            ordered += WEB
             return ordered.toList()
         }
     }

@@ -209,6 +209,84 @@ internal fun PlaybackOriginCaption(
 internal val SCRUBBER_LABEL_LIFT = 9.dp
 
 /**
+ * Shown in place of [PlayerScrubber] for live broadcasts so the user sees `"Live"` instead of
+ * a non-seekable progress bar.
+ */
+@Composable
+internal fun LiveStreamIndicator(
+    highContrastVideo: Boolean = false,
+    modifier: Modifier = Modifier,
+    centerLabel: @Composable BoxScope.() -> Unit = {},
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .clip(RoundedCornerShape(6.dp))
+                .background(
+                    if (highContrastVideo) Color(0xFFD92B2B).copy(alpha = 0.92f)
+                    else Color(0xFFD92B2B).copy(alpha = 0.85f),
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
+            Text(
+                text = "Live",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+        }
+        Box(modifier = Modifier.matchParentSize()) {
+            centerLabel()
+        }
+    }
+}
+
+/**
+ * Renders [LiveStreamIndicator] for live streams or [PlayerScrubber] for VOD/audio tracks.
+ */
+@Composable
+internal fun PlayerTimelineSlot(
+    isLive: Boolean,
+    shown: () -> Float,
+    durationMs: Long,
+    loading: Boolean,
+    mixing: Boolean,
+    transitionWindow: ClosedFloatingPointRange<Float>?,
+    onScrub: (Float) -> Unit,
+    onScrubFinished: () -> Unit,
+    highContrastVideo: Boolean = false,
+    centerLabel: @Composable BoxScope.() -> Unit = {},
+) {
+    if (isLive) {
+        LiveStreamIndicator(highContrastVideo = highContrastVideo, centerLabel = centerLabel)
+    } else {
+        PlayerScrubber(
+            shown = shown,
+            durationMs = durationMs,
+            loading = loading,
+            mixing = mixing,
+            transitionWindow = transitionWindow,
+            onScrub = onScrub,
+            onScrubFinished = onScrubFinished,
+            highContrastVideo = highContrastVideo,
+            centerLabel = centerLabel,
+        )
+    }
+}
+
+/**
  * The seek bar, with elapsed and remaining either side under it and
  * [centerLabel] — the quality badge — between them.
  */

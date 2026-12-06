@@ -160,7 +160,6 @@ import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.ui.player.discardBlockedAutoMixAmbient
 import com.music.bitchord.ui.player.prefetchAutoMixArtwork
-import com.music.bitchord.widget.MediaWidget
 import com.music.bitchord.widget.MediaWidgetSnapshot
 import com.music.bitchord.wear.WearBridge
 import kotlinx.coroutines.CompletableDeferred
@@ -1608,7 +1607,22 @@ class PlaybackService : MediaLibraryService() {
                     .build()
             }
             val videoId = dataSpec.uri.getQueryParameter("v")
-                ?: return@Resolver dataSpec
+                ?: run {
+                    val scheme = dataSpec.uri.scheme
+                    val host = dataSpec.uri.host
+                    if ((scheme == "http" || scheme == "https") &&
+                        host?.endsWith("googlevideo.com") == true &&
+                        "User-Agent" !in dataSpec.httpRequestHeaders
+                    ) {
+                        val headers = StreamResolver.mediaHeadersFor(dataSpec.uri.toString())
+                        if (headers.isNotEmpty()) {
+                            return@Resolver dataSpec.buildUpon()
+                                .setHttpRequestHeaders(dataSpec.httpRequestHeaders + headers)
+                                .build()
+                        }
+                    }
+                    return@Resolver dataSpec
+                }
             // Direct Source Stream holds every playback open of a track that
             // is neither playing nor next inside the window: read-ahead and
             // ExoPlayer's own early preparation of the next item alike. Not
@@ -1960,7 +1974,6 @@ class PlaybackService : MediaLibraryService() {
             publishWidgetState()
         } else {
             MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
-            MediaWidget.refresh(this)
         }
         // History pings fire once a track is actually audible — both when
         // playback starts and when the queue moves on while already playing.
@@ -2306,19 +2319,32 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Favorite and Shuffle: the only actions shown on the phone notification. */
+    /** Video: Like (thumb-up) only. Music: Favorite (star) and Shuffle. */
     private fun notificationButtons(): List<CommandButton> {
-        val liked = isLiked(player?.currentMediaItem)
-        // The icon constant tells controllers like Android Auto what the button
-        // means; the custom drawable swaps Material's sharp star for the
-        // player's rounded one on the notification itself.
-        val favorite = if (!canLike(player?.currentMediaItem)) null else CommandButton.Builder(
-            if (liked) CommandButton.ICON_STAR_FILLED else CommandButton.ICON_STAR_UNFILLED,
-        )
-            .setCustomIconResId(if (liked) R.drawable.ic_notification_star_filled else R.drawable.ic_notification_star)
-            .setSessionCommand(favoriteCommand)
-            .setDisplayName("Favorite")
-            .build()
+        val currentItem = player?.currentMediaItem
+        val song = currentItem?.toSong()
+        val isVideo = song?.isVideo == true || song?.isVideoOrigin == true
+        val liked = isLiked(currentItem)
+        val favorite = if (!canLike(currentItem)) null else if (isVideo) {
+            CommandButton.Builder(
+                if (liked) CommandButton.ICON_THUMB_UP_FILLED else CommandButton.ICON_THUMB_UP_UNFILLED,
+            )
+                .setCustomIconResId(
+                    if (liked) R.drawable.ic_notification_thumb_up_filled else R.drawable.ic_notification_thumb_up,
+                )
+                .setSessionCommand(favoriteCommand)
+                .setDisplayName(if (liked) "Liked" else "Like")
+                .build()
+        } else {
+            CommandButton.Builder(
+                if (liked) CommandButton.ICON_STAR_FILLED else CommandButton.ICON_STAR_UNFILLED,
+            )
+                .setCustomIconResId(if (liked) R.drawable.ic_notification_star_filled else R.drawable.ic_notification_star)
+                .setSessionCommand(favoriteCommand)
+                .setDisplayName("Favorite")
+                .build()
+        }
+        if (isVideo) return listOfNotNull(favorite)
         val shuffleEnabled = QueueShuffle.enabled.value
         val shuffle = CommandButton.Builder(
             if (shuffleEnabled) {
@@ -4246,9 +4272,14 @@ class PlaybackService : MediaLibraryService() {
         // suspends mid-track and the stream underruns.
         .setWakeMode(C.WAKE_MODE_LOCAL)
         // Back restarts the track once you're this far into it; only a
-        // press before that steps to the previous one.
+        // Press before that steps to the previous one.
         .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
         .build()
+        .apply {
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .build()
+        }
 
     /**
      * Moves the session onto the player the crossfade has just started the
@@ -4909,29 +4940,23 @@ class PlaybackService : MediaLibraryService() {
                 // just recovered to land on the same refusal.
                 QualityUpgrade.refuseUpgrades(videoId)
             }
-        uri?.getQueryParameter("v")?.let(StreamChoice::forget)
+        uri?.getQueryParameter("v")?.let { vid ->
+            StreamChoice.forget(vid)
+            if (!isNetworkFault(error)) {
+                StreamResolver.forgetResolved(vid)
+            }
+        }
         // Read now, not after the delay: it describes the failure, and the
         // connection may be back by then.
         val networkFault = isNetworkFault(error)
+        val mime = item.localConfiguration?.mimeType
+        val isManifestItem = mime == MimeTypes.APPLICATION_M3U8 || mime == MimeTypes.APPLICATION_MPD
         scope.launch(TrackLog.about(mediaId)) {
             // Long enough for the released source to let go of the cache keys
             // about to be removed, short enough to read as a stutter.
             delay(RECOVERY_DELAY_MS)
             uri?.let { withContext(Dispatchers.IO) { AudioCache.discard(it, keepComplete = networkFault) } }
-            // The bytes go even when nothing is going to be prepared after
-            // them. A half-filled entry whose owner has just been forgotten is
-            // the seam this file's [StreamChoice] note is about: the next play
-            // resolves freely, lands on a different source, and streams it into
-            // the middle of the last one. Releasing the choice without dropping
-            // the bytes would trade one stuck track for a corrupt one.
             if (givingUp) {
-                // A track nobody can play must not leave the player parked in
-                // IDLE on it. Nothing else in this service calls prepare() again,
-                // so before this the queue simply stopped: the notification kept
-                // showing the song, the play button kept doing nothing, and from
-                // the outside that is indistinguishable from a hung app — which
-                // is what the report describes and what "it was stuck on my
-                // phone too" means. Moving on is the only honest answer.
                 skipReason(verdict, error, neverStarted, attempts)?.let { reason ->
                     withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, reason) }
                 }
@@ -4941,11 +4966,12 @@ class PlaybackService : MediaLibraryService() {
                 val player = this@PlaybackService.player ?: return@withContext
                 if (player.currentMediaItem?.mediaId != mediaId) return@withContext
                 TrackLog.d("BitChord", "retrying $mediaId from ${position}ms")
-                // Claimed before the seek, so the transition it may fire is
-                // recognised as this retry rather than read as a fresh start and
-                // handed a fresh attempt budget.
                 retryingMediaId = mediaId
-                player.seekTo(player.currentMediaItemIndex, position)
+                if (isManifestItem) {
+                    player.seekToDefaultPosition(player.currentMediaItemIndex)
+                } else {
+                    player.seekTo(player.currentMediaItemIndex, position)
+                }
                 player.prepare()
             }
         }
@@ -5166,7 +5192,11 @@ class PlaybackService : MediaLibraryService() {
                 // to instead.
                 if (live.currentMediaItem?.mediaId != mediaId) return@withContext
                 live.replaceMediaItem(live.currentMediaItemIndex, declared)
-                live.seekTo(live.currentMediaItemIndex, position)
+                if (position > 0L) {
+                    live.seekTo(live.currentMediaItemIndex, position)
+                } else {
+                    live.seekToDefaultPosition(live.currentMediaItemIndex)
+                }
                 live.prepare()
             }
         }
@@ -7100,8 +7130,7 @@ class PlaybackService : MediaLibraryService() {
             shuffleEnabled = QueueShuffle.enabled.value,
         )
         MediaWidgetSnapshot.save(this, snapshot)
-        MediaWidget.refresh(this)
-        // The watch app follows the widget — same moments, same snapshot.
+        // The watch app follows the playback snapshot — same moments, same snapshot.
         WearBridge.publish(this, snapshot, reported, playing)
     }
 
@@ -7390,12 +7419,11 @@ class PlaybackService : MediaLibraryService() {
     /** When the listener last seeked, so [driveDirectWindow] can tell a scrub from playback. */
     private var lastSeekAt = 0L
 
-    /** Ticks [driveDirectWindow] for as long as the service runs. */
+    /** Ticks [driveDirectWindow] adaptively so paused/mid-track playback spares the main thread. */
     private fun watchDirectWindow() {
         scope.launch {
             while (isActive) {
-                driveDirectWindow()
-                delay(DIRECT_WINDOW_STEP_MS)
+                delay(driveDirectWindow())
             }
         }
     }
@@ -7413,28 +7441,30 @@ class PlaybackService : MediaLibraryService() {
      * [SEEK_SETTLE_MS] since the last seek, so scrubbing toward the end of a
      * track or skipping through a queue never fetches anything ahead.
      */
-    private fun driveDirectWindow() {
-        val exoPlayer = player ?: return
+    private fun driveDirectWindow(): Long {
+        val exoPlayer = player ?: return 4_000L
         checkSubstituteLength(exoPlayer)
         val audible = buildSet {
             exoPlayer.currentMediaItem?.mediaId?.let(::add)
             if (crossfade?.isTransitioning() == true) spare?.currentMediaItem?.mediaId?.let(::add)
         }
         if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
-        if (!DirectSourceGate.isActive() || !exoPlayer.isPlaying) return
-        if (SystemClock.elapsedRealtime() - lastSeekAt < SEEK_SETTLE_MS) return
-        val current = exoPlayer.currentMediaItem ?: return
+        if (!exoPlayer.isPlaying) return 3_000L
+        if (!DirectSourceGate.isActive()) return 2_500L
+        if (SystemClock.elapsedRealtime() - lastSeekAt < SEEK_SETTLE_MS) return 1_000L
+        val current = exoPlayer.currentMediaItem ?: return 2_000L
         val nextIndex = exoPlayer.nextMediaItemIndex
-        if (nextIndex == C.INDEX_UNSET) return
+        if (nextIndex == C.INDEX_UNSET) return 2_500L
         val next = exoPlayer.getMediaItemAt(nextIndex)
-        if (MusicOnlyPlayback.wants(next)) return
+        if (MusicOnlyPlayback.wants(next)) return 2_500L
         val duration = exoPlayer.duration
-        if (duration == C.TIME_UNSET || duration <= 0L) return
+        if (duration == C.TIME_UNSET || duration <= 0L) return 2_000L
         val boundary = crossfade?.plannedTransitionFor(current.mediaId) ?: duration
         val speed = exoPlayer.playbackParameters.speed.coerceAtLeast(MIN_WINDOW_SPEED)
         val remaining = ((boundary - exoPlayer.currentPosition) / speed).toLong()
-        if (remaining > DirectSourceGate.WINDOW_MS) return
-        if (!DirectSourceGate.openNext(next.mediaId)) return
+        if (remaining > DirectSourceGate.WINDOW_MS + 10_000L) return 2_000L
+        if (remaining > DirectSourceGate.WINDOW_MS) return DIRECT_WINDOW_STEP_MS
+        if (!DirectSourceGate.openNext(next.mediaId)) return DIRECT_WINDOW_STEP_MS
         TrackLog.d(
             "BitChord",
             "direct window open: ${next.mediaId} with ${remaining}ms to the transition",
@@ -7443,6 +7473,7 @@ class PlaybackService : MediaLibraryService() {
         val song = next.toSong()
         AudioCache.noteSongs(listOf(song))
         AudioCache.prefetchDirect(AudioCache.Upcoming(song.videoId, TrackMatcher.targetOf(song)))
+        return DIRECT_WINDOW_STEP_MS
     }
 
     /** Stops both rendition selection and byte read-ahead, and makes resume retry. */
@@ -7516,7 +7547,8 @@ class PlaybackService : MediaLibraryService() {
                     remoteSampling = false
                     ListeningRecorder.onStopped()
                 }
-                delay(PROGRESS_SAMPLE_MS)
+                val activeSampling = player?.isPlaying == true || speakers.active
+                delay(if (activeSampling) PROGRESS_SAMPLE_MS else PROGRESS_SAMPLE_MS * 2)
             }
         }
     }

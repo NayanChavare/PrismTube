@@ -1008,3 +1008,50 @@ fun PillTextField(
         )
     }
 }
+
+/**
+ * Thumbnail corner badge showing video duration (`12:34`) or a red-accented `"Live"` pill for live streams.
+ */
+@Composable
+fun VideoDurationBadge(
+    durationText: String?,
+    modifier: Modifier = Modifier,
+    cornerDp: androidx.compose.ui.unit.Dp = 6.dp,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 6.dp,
+    verticalPadding: androidx.compose.ui.unit.Dp = 2.dp,
+) {
+    val label = durationText?.trim()?.takeIf { it.isNotBlank() } ?: return
+    val isLive = label.equals("LIVE", ignoreCase = true)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerDp))
+            .background(
+                if (isLive) Color(0xFFD92B2B).copy(alpha = 0.92f)
+                else Color.Black.copy(alpha = 0.78f),
+            )
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+    ) {
+        if (isLive) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Live",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+            }
+        } else {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+            )
+        }
+    }
+}

@@ -645,7 +645,7 @@ object AppSettings {
     val fullBleedDetailArtwork = MutableStateFlow(false)
 
     /** Shows the track's total duration at the end of the player scrubber. */
-    val showTotalDuration = MutableStateFlow(false)
+    val showTotalDuration = MutableStateFlow(true)
 
     /**
      * What the main player stands on below the artwork.
@@ -1158,7 +1158,7 @@ object AppSettings {
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
-        showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
+        showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, true)
         // The old legacy mesh switch answers until a theme has been picked.
         playerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())

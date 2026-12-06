@@ -986,7 +986,6 @@ private fun BitChordApp(
     val mixesState by viewModel.mixes.collectAsStateWithLifecycle()
     val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
-    val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     val libraryResults by viewModel.libraryResults.collectAsStateWithLifecycle()
@@ -1030,6 +1029,8 @@ private fun BitChordApp(
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val historyState by viewModel.history.collectAsStateWithLifecycle()
     val likedVideosState by viewModel.likedVideos.collectAsStateWithLifecycle()
+    val likedVideosTotalCount by viewModel.likedVideosTotalCount.collectAsStateWithLifecycle()
+    val likedVideosLoadingMore by viewModel.likedVideosLoadingMore.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsChecked by viewModel.lyricsChecked.collectAsStateWithLifecycle()
@@ -1408,7 +1409,6 @@ private fun BitChordApp(
         else -> null
     }
     LaunchedEffect(currentFeed) {
-        if (currentFeed == MainViewModel.Feed.HOME) viewModel.onHomeShown()
         if (currentFeed == MainViewModel.Feed.SHORTS) viewModel.onShortsShown()
         if (currentFeed == MainViewModel.Feed.SUBSCRIPTIONS) viewModel.onSubscriptionsShown()
     }
@@ -2196,7 +2196,10 @@ private fun BitChordApp(
         val session = controller ?: return@LaunchedEffect
         when (request) {
             is LinkRequest.Track -> {
-                val song = YtMusicRepository.trackLinks(request.videoId).getOrNull()
+                val song = YtMusicRepository.resolvePlayableLink(
+                    request.videoId,
+                    preferVideo = request.isVideoHost || request.isShort,
+                ).getOrNull()
                 if (song == null) {
                     Toast.makeText(
                         context,
@@ -2204,20 +2207,34 @@ private fun BitChordApp(
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
-                    // A link is one song named on purpose, which is exactly the
-                    // case [playRadio] exists for: play it and let AutoPlay
-                    // carry on, rather than queueing something around it.
+                    // A link is one song or video named on purpose, which is
+                    // exactly the case [playRadio] exists for: play it and let
+                    // AutoPlay carry on, rather than queueing around it.
+                    val playable = if (request.isVideoHost || request.isShort) song.copy(isVideo = true) else song
                     playRadio(
-                        song,
-                        QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK, song.videoId),
+                        playable,
+                        QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK, playable.videoId),
                     )
                 }
             }
             is LinkRequest.Page -> {
-                dismissPlayer()
-                // Titled by the page itself once it lands — a link carries a
-                // browse id and nothing else. See MainViewModel.openDetail.
-                viewModel.openDetail(request.browseId, title = "")
+                val resolvedId = if (request.browseId.startsWith("/")) {
+                    YtMusicRepository.resolveBrowseId(request.browseId).getOrNull()
+                } else {
+                    request.browseId
+                }
+                if (resolvedId.isNullOrBlank()) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.couldnt_open_link),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    dismissPlayer()
+                    // Titled by the page itself once it lands — a link carries a
+                    // browse id and nothing else. See MainViewModel.openDetail.
+                    viewModel.openDetail(resolvedId, title = "")
+                }
             }
             is LinkRequest.Search -> {
                 val songs = if (!request.play) null else {
@@ -2730,6 +2747,7 @@ private fun BitChordApp(
         linksLoading = false
         if (!playerShowing) return@LaunchedEffect
         val current = player.song ?: return@LaunchedEffect
+        if (current.isVideo) return@LaunchedEffect
         if (current.albumId != null && current.artistId != null) return@LaunchedEffect
         linksLoading = true
         links = YtMusicRepository.trackLinks(current.videoId).getOrNull()
@@ -2810,6 +2828,7 @@ private fun BitChordApp(
             durationMs = player.durationMs,
             audioVersionSwitching = switchingAudioVersion,
             qualityUpgraded = player.isQualityUpgraded,
+            isLive = player.isLive,
             onPlayPause = {
                 togglePlayPause()
             },
@@ -3006,7 +3025,7 @@ private fun BitChordApp(
                         null,
                         BrowseType.ARTIST,
                     )
-                } else {
+                } else if (!displayedSong.isVideo) {
                     scope.launch {
                         val found = YtMusicRepository.findArtistPageId(name).getOrNull()
                         if (found != null) {
@@ -3025,6 +3044,12 @@ private fun BitChordApp(
                             ).show()
                         }
                     }
+                } else {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.couldnt_find, name),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             },
             onOpenPlaybackSource = openSource@{
@@ -3067,7 +3092,7 @@ private fun BitChordApp(
                         context.startActivity(
                             Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://music.youtube.com/watch?v=$id"),
+                                Uri.parse("https://www.youtube.com/watch?v=$id"),
                             ),
                         )
                     }
@@ -3189,8 +3214,12 @@ private fun BitChordApp(
         }
 
         val inShortsTab = selectedTab == TAB_SHORTS && visibleEntry == null && detail == null
-        val watchOpaqueCover = watchFullscreen ||
-            (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
+        val watchOpaqueCover by remember(watchFullscreen, watchInActivity, activeWatchSong, reducePlayerMotion, playerDock) {
+            derivedStateOf {
+                watchFullscreen ||
+                    (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
+            }
+        }
         // Keep appBackdrop/hazeState active in portrait Watch so the persistent Liquid Glass bottom bar blurs Watch content.
         val captureAppBackdrop = glassSamplesBackdrop && !watchFullscreen
         val captureFeedLayers = !watchOpaqueCover && !inShortsTab
@@ -3331,6 +3360,8 @@ private fun BitChordApp(
                                 onSongLongPress = { song -> openSongMenu(song) },
                                 onSongSwipe = onSongSwipe,
                                 onRetry = { viewModel.loadLikedVideos(force = true) },
+                                onLoadMore = viewModel::loadMoreLikedVideos,
+                                loadingMore = likedVideosLoadingMore,
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
@@ -3967,6 +3998,7 @@ private fun BitChordApp(
                                 account = account,
                                 recentHistory = (historyState as? UiState.Success)?.data.orEmpty(),
                                 likedVideos = (likedVideosState as? UiState.Success)?.data.orEmpty(),
+                                likedVideosTotalCount = likedVideosTotalCount,
                                 downloadCount = savedDownloads.size,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onSwitchAccount = {
@@ -4370,7 +4402,7 @@ private fun BitChordApp(
                                             type = "text/plain"
                                             putExtra(
                                                 Intent.EXTRA_TEXT,
-                                                "https://music.youtube.com/channel/${detail.browseId}",
+                                                "https://www.youtube.com/channel/${detail.browseId}",
                                             )
                                         }
                                         context.startActivity(Intent.createChooser(sendIntent, detail.title))
@@ -4612,7 +4644,8 @@ private fun BitChordApp(
             // way to get there. Ask as the menu opens, the way the player
             // backfills its own track — the player's copy is already kept in
             // sync above, so it is left alone here.
-            val needsLinks = (!fromPlayer || fromQueue) && heldSong.localUri == null &&
+            val needsLinks = (!fromPlayer || fromQueue) && !heldSong.isVideo &&
+                heldSong.localUri == null &&
                 heldSong.videoId.isNotBlank() &&
                 (heldSong.albumId == null || heldSong.artistId == null)
             var menuLinks by remember(heldSong.videoId) { mutableStateOf<Song?>(null) }
@@ -4633,7 +4666,7 @@ private fun BitChordApp(
             val share: () -> Unit = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                    putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=${song.videoId}")
                 }
                 context.startActivity(Intent.createChooser(sendIntent, song.title))
                 songActions = null
@@ -5465,7 +5498,7 @@ private fun BitChordApp(
                     ?.let { id ->
                         {
                             val url = if (target.type == BrowseType.PLAYLIST) {
-                                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                                "https://www.youtube.com/playlist?list=${id.removePrefix("VL")}"
                             } else {
                                 "https://music.youtube.com/browse/$id"
                             }
@@ -6830,6 +6863,13 @@ private fun WebSessionOverlay(
                 initialCookie = initialCookie,
                 captureRequest = captureRequest,
                 onPageReady = { pageReady = it },
+                onAutoCaptureStarted = {
+                    captureFailed = false
+                    confirmingProfile = true
+                },
+                onAutoCaptureCancelled = {
+                    confirmingProfile = false
+                },
                 onCaptureUnavailable = {
                     confirmingProfile = false
                     captureFailed = true

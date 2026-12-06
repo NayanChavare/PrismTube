@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -377,14 +379,18 @@ object ShortsPlayerEngine {
             val audioUrl = resolved.audioUrl
 
             val okHttpFactory = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers)
-            val isHls = stream.isLive ||
+            val dataFactory = SabrDataSource.Factory(okHttpFactory)
+            val isDash = stream.mimeType.contains("dash", ignoreCase = true) ||
+                ".mpd" in stream.url ||
+                "/api/manifest/dash" in stream.url
+            val isHls = !isDash && (stream.isLive ||
                 stream.mimeType.contains("mpegURL", ignoreCase = true) ||
-                ".m3u8" in stream.url
-            val finalSource = if (isHls) {
-                HlsMediaSource.Factory(okHttpFactory).createMediaSource(MediaItem.fromUri(stream.url))
-            } else {
-                val okFactory = SabrDataSource.Factory(okHttpFactory)
-                val prefixFactory = DataSource.Factory { PrefixDataSource(okFactory.createDataSource()) }
+                ".m3u8" in stream.url)
+            val finalSource = when {
+                isDash -> DashMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
+                isHls -> HlsMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
+                else -> {
+                val prefixFactory = DataSource.Factory { PrefixDataSource(dataFactory.createDataSource()) }
                 val factory = ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(prefixFactory, 1024L * 1024))
                 val videoSource = factory.createMediaSource(MediaItem.fromUri(stream.url))
                 if (!audioUrl.isNullOrBlank()) {
@@ -393,6 +399,7 @@ object ShortsPlayerEngine {
                 } else {
                     videoSource
                 }
+            }
             }
             val currentExo = player ?: return@launch
             currentExo.setMediaSource(finalSource)
@@ -564,7 +571,12 @@ fun ShortsVideoSurface(
     var textureView by remember(videoId) { mutableStateOf<TextureView?>(null) }
     val videoAspect by ShortsPlayerEngine.videoAspect.collectAsStateWithLifecycle()
     val renderedId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
+    val playing by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
     val rendered = renderedId == videoId
+    val awake = rendered && playing
+    LaunchedEffect(textureView, awake) {
+        textureView?.keepScreenOn = awake
+    }
     val alpha by animateFloatAsState(
         targetValue = if (rendered) 1f else 0f,
         animationSpec = tween(durationMillis = 180),
@@ -575,7 +587,10 @@ fun ShortsVideoSurface(
     DisposableEffect(textureView, videoId) {
         val view = textureView ?: return@DisposableEffect onDispose {}
         val detach = ShortsPlayerEngine.attachSurface(view, videoId)
-        onDispose { detach() }
+        onDispose {
+            view.keepScreenOn = false
+            detach()
+        }
     }
 
     Box(

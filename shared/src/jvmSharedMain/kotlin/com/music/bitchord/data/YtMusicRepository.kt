@@ -58,6 +58,11 @@ object YtMusicRepository {
     private val audioVersionCache = ConcurrentHashMap<String, Song>()
     // Cache for video version lookups from audio tracks (null means no video found).
     private val videoVersionCache = ConcurrentHashMap<String, Song?>()
+    private val watchInfoCache = ConcurrentHashMap<String, Pair<VideoWatchInfo, Long>>()
+    private val channelAvatarCache = ConcurrentHashMap<String, String>()
+    private const val WATCH_INFO_TTL_MS = 10 * 60 * 1000L
+    private const val MAX_WATCH_INFO_CACHE = 32
+    private const val MAX_CHANNEL_AVATAR_CACHE = 128
 
     // (from, to) -> YouTube's own alignment between two versions, kept for
     // both directions so switching back lines up without asking again.
@@ -65,6 +70,44 @@ object YtMusicRepository {
 
     fun cachedAudioVersion(videoId: String): Song? = audioVersionCache[videoId]
     fun cachedVideoVersion(videoId: String): Song? = videoVersionCache[videoId]
+
+    fun rememberChannelAvatar(channelId: String?, avatarUrl: String?) {
+        val cid = channelId?.takeIf { it.isNotBlank() } ?: return
+        val url = avatarUrl?.takeIf { it.isNotBlank() } ?: return
+        if (channelAvatarCache.size >= MAX_CHANNEL_AVATAR_CACHE) channelAvatarCache.clear()
+        channelAvatarCache[cid] = url
+    }
+
+    fun cachedChannelAvatar(channelId: String?): String? =
+        channelId?.takeIf { it.isNotBlank() }?.let(channelAvatarCache::get)
+
+    fun clearWatchInfoCache() {
+        watchInfoCache.clear()
+    }
+
+    fun cachedWatchInfo(videoId: String): VideoWatchInfo? {
+        val entry = watchInfoCache[videoId] ?: return null
+        if (com.music.bitchord.data.MonotonicClock.nowMs() - entry.second > WATCH_INFO_TTL_MS) {
+            watchInfoCache.remove(videoId, entry)
+            return null
+        }
+        return entry.first
+    }
+
+    private fun warmWatchAvatars(info: VideoWatchInfo) {
+        rememberChannelAvatar(info.channelId, info.channelAvatarUrl)
+        info.relatedVideos.forEach { video ->
+            rememberChannelAvatar(video.artistId, video.channelAvatarUrl)
+        }
+    }
+
+    private fun warmShelfAvatars(shelves: List<HomeShelf>) {
+        shelves.forEach { shelf ->
+            shelf.items.forEach { item ->
+                rememberChannelAvatar(item.channelId, item.channelAvatarUrl)
+            }
+        }
+    }
 
     /** Switching [audioId] back to video returns to [video], the row it was converted from. */
     fun rememberVideoVersion(audioId: String, video: Song) {
@@ -107,9 +150,24 @@ object YtMusicRepository {
      * video destinations when anonymous or sparse so Home always shows videos).
      */
     /** Fetches watch metadata, channel info, comments token, and related videos (`next` `WEB`). */
-    suspend fun youtubeWatchInfo(videoId: String): Result<VideoWatchInfo> = call("youtube:watch:$videoId") {
-        InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId, anonymous = false)).also { info ->
-            info.likeStatus?.let { LikeState.rememberStated(videoId, it) }
+    suspend fun youtubeWatchInfo(
+        videoId: String,
+        forceRefresh: Boolean = false,
+    ): Result<VideoWatchInfo> {
+        if (!forceRefresh) {
+            cachedWatchInfo(videoId)?.let { cached ->
+                warmWatchAvatars(cached)
+                cached.likeStatus?.let { LikeState.rememberStated(videoId, it) }
+                return Result.success(cached)
+            }
+        }
+        return call("youtube:watch:$videoId") {
+            InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId, anonymous = false)).also { info ->
+                info.likeStatus?.let { LikeState.rememberStated(videoId, it) }
+                warmWatchAvatars(info)
+                if (watchInfoCache.size >= MAX_WATCH_INFO_CACHE) watchInfoCache.clear()
+                watchInfoCache[videoId] = info to com.music.bitchord.data.MonotonicClock.nowMs()
+            }
         }
     }
 
@@ -163,6 +221,7 @@ object YtMusicRepository {
             }.awaitAll().flatten()
 
             val combined = (primaryShelves + destinationShelves).filter { it.items.isNotEmpty() }
+            warmShelfAvatars(combined)
             HomeFeed(combined, continuation)
         }
     }
@@ -170,8 +229,10 @@ object YtMusicRepository {
     /** Loads the next page of YouTube `WEB` Home videos. */
     suspend fun youtubeMoreHome(token: String): Result<HomeFeed> = call("youtube:home:more") {
         val response = Innertube.webBrowseContinuation(token)
+        val shelves = InnertubeParser.parseWebHome(response, defaultTitle = "Recommended")
+        warmShelfAvatars(shelves)
         HomeFeed(
-            shelves = InnertubeParser.parseWebHome(response, defaultTitle = "Recommended"),
+            shelves = shelves,
             continuation = InnertubeParser.continuationToken(response),
         )
     }
@@ -209,7 +270,12 @@ object YtMusicRepository {
             LikeState.seedLiked(songs.mapTo(HashSet()) { it.videoId })
         }
         val token = InnertubeParser.continuationToken(response)?.also { webContinuationTokens += it }
-        SongPage(songs = songs, continuation = token)
+        val totalCount = if (continuation.isNullOrBlank()) {
+            InnertubeParser.parseWebPlaylistTotalCount(response)
+        } else {
+            null
+        }
+        SongPage(songs = songs, continuation = token, totalCount = totalCount)
     }
 
     suspend fun youtubeCaptions(videoId: String): Result<List<VideoCaptionTrack>> =
@@ -268,7 +334,7 @@ object YtMusicRepository {
                 posterUrl = short.thumbnailUrl,
             ),
             overlayJson,
-        )
+        ).also { LikeState.rememberStated(it.videoId, it.likeStatus) }
     }
 
     /** Recently played is rendered independently, at the top of the Play page. */
@@ -352,25 +418,10 @@ object YtMusicRepository {
         // instead of sending the same request again.
         val remote = historyMemo?.takeIf { it.cookie == cookie && System.currentTimeMillis() - it.at < HISTORY_SHARE_MS }
             ?.songs
-            ?: coroutineScope {
-                val webHistoryDeferred = async {
-                    runCatching { InnertubeParser.parseWebHistory(Innertube.webBrowse(WEB_HISTORY)) }
-                        .getOrDefault(emptyList())
-                }
-                val musicHistoryDeferred = async {
-                    runCatching { InnertubeParser.collectSongsDeep(Innertube.browse(HISTORY)) }
-                        .getOrDefault(emptyList())
-                }
-                val webVideos = webHistoryDeferred.await()
-                val musicSongs = musicHistoryDeferred.await()
-                val merged = LinkedHashMap<String, Song>(webVideos.size + musicSongs.size)
-                webVideos.forEach { merged[it.videoId] = it }
-                musicSongs.forEach { song ->
-                    merged.putIfAbsent(song.videoId, song)
-                }
-                merged.values.toList().also {
-                    historyMemo = HistoryMemo(cookie, System.currentTimeMillis(), it)
-                }
+            ?: runCatching {
+                InnertubeParser.parseWebHistory(Innertube.webBrowse(WEB_HISTORY))
+            }.getOrDefault(emptyList()).also {
+                historyMemo = HistoryMemo(cookie, System.currentTimeMillis(), it)
             }
         LocalWatchHistory.mergeWithRemote(remote)
     }
@@ -745,11 +796,11 @@ object YtMusicRepository {
 
     /** Signed-in profile for the settings header. Null when signed out. */
     suspend fun account(): Result<Account> = call("account") {
-        val viaMusic = runCatching {
-            InnertubeParser.parseAccount(Innertube.accountMenu())
+        val viaWeb = runCatching {
+            InnertubeParser.parseAccount(Innertube.webAccountMenu())
         }.getOrNull()
-        viaMusic
-            ?: InnertubeParser.parseAccount(Innertube.webAccountMenu())
+        viaWeb
+            ?: runCatching { InnertubeParser.parseAccount(Innertube.accountMenu()) }.getOrNull()
             ?: error("No account details")
     }
 
@@ -860,16 +911,24 @@ object YtMusicRepository {
      */
     suspend fun radio(videoId: String, preferVideo: Boolean = false): Result<List<Song>> =
         call("radio:$videoId:$preferVideo") {
-            val musicQueue = runCatching {
-                InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = preferVideo)
-            }.getOrDefault(emptyList())
-            if (musicQueue.isNotEmpty() && !preferVideo) {
-                musicQueue
-            } else {
+            if (preferVideo) {
                 val related = runCatching {
                     InnertubeParser.parseWebNextRelated(Innertube.webNext(videoId, anonymous = false))
                 }.getOrDefault(emptyList())
-                related.ifEmpty { musicQueue }
+                related.ifEmpty {
+                    runCatching {
+                        InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = true)
+                    }.getOrDefault(emptyList())
+                }
+            } else {
+                val musicQueue = runCatching {
+                    InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = false)
+                }.getOrDefault(emptyList())
+                musicQueue.ifEmpty {
+                    runCatching {
+                        InnertubeParser.parseWebNextRelated(Innertube.webNext(videoId, anonymous = false))
+                    }.getOrDefault(emptyList())
+                }
             }
         }
 
@@ -913,6 +972,42 @@ object YtMusicRepository {
     }
 
     /**
+     * Resolves any YouTube or YouTube Music video link into a playable [Song].
+     * Regular YouTube links (`youtube.com`, `youtu.be`, `/shorts/`, `/live/`) query
+     * YouTube's `WEB` `next` endpoint first so non-music videos never fail with
+     * "Couldn't open that link", falling back to [trackLinks] and vice-versa.
+     */
+    suspend fun resolvePlayableLink(videoId: String, preferVideo: Boolean = false): Result<Song> =
+        call("resolveLink:$videoId:$preferVideo") {
+            if (!preferVideo) {
+                runCatching { trackLinks(videoId).getOrThrow() }.getOrNull()?.let { return@call it }
+            }
+            val watchInfo = runCatching { youtubeWatchInfo(videoId).getOrThrow() }.getOrNull()
+            if (watchInfo != null && (watchInfo.title != null || watchInfo.channelName != null || watchInfo.relatedVideos.isNotEmpty())) {
+                return@call Song(
+                    videoId = videoId,
+                    title = watchInfo.title ?: "YouTube Video",
+                    artist = watchInfo.channelName ?: "YouTube",
+                    thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                    artistId = watchInfo.channelId,
+                    isVideo = true,
+                )
+            }
+            if (preferVideo) {
+                runCatching { trackLinks(videoId).getOrThrow() }.getOrNull()?.let { song ->
+                    return@call song.copy(isVideo = true)
+                }
+            }
+            error("unable to resolve $videoId")
+        }
+
+    /** Resolves a `/@handle`, `/c/...`, or `/user/...` URL path to a YouTube channel browseId. */
+    suspend fun resolveBrowseId(urlPath: String): Result<String?> = call("resolveBrowse:$urlPath") {
+        val fullUrl = if (urlPath.startsWith("http")) urlPath else "https://www.youtube.com$urlPath"
+        Innertube.webResolveBrowseId(fullUrl)
+    }
+
+    /**
      * One page of a browse feed's tracks, and the token for the page after
      * it — null once there is nothing more. [suggested] is only ever
      * non-empty for a playlist page — see [InnertubeParser.parsePlaylistShelf].
@@ -940,12 +1035,9 @@ object YtMusicRepository {
          * continuation, which carries rows and no header.
          */
         val header: InnertubeParser.BrowseHeader? = null,
-        /**
-         * The editorial blurb YouTube Music writes for the release, when it
-         * has one — see [InnertubeParser.parseDescription]. Null from a
-         * continuation, same as [header].
-         */
         val description: String? = null,
+        /** Exact server-reported playlist total when available on page 1 (e.g. `VLLL`). */
+        val totalCount: Int? = null,
     )
 
     /**

@@ -87,6 +87,7 @@ data class PlayerState(
     val error: String? = null,
     /** True while ExoPlayer is buffering — including our own stream-URL resolution. */
     val isLoading: Boolean = false,
+    val isLive: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queue: List<Song> = emptyList(),
     val queueIndex: Int = 0,
@@ -484,6 +485,7 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                 durationMs = player.duration.coerceAtLeast(0L),
                 error = error,
                 isLoading = player.playbackState == Player.STATE_BUFFERING,
+                isLive = player.isCurrentMediaItemLive,
                 repeatMode = player.repeatMode,
                 queue = queueSnapshot,
                 queueIndex = player.currentMediaItemIndex,
@@ -568,7 +570,7 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
             position.report(controller.currentPosition.coerceAtLeast(0L), isPlaying = controller.isPlaying)
             val duration = controller.duration.coerceAtLeast(0L)
             if (duration != state.durationMs) state = state.copy(durationMs = duration)
-            delay(500)
+            delay(if (state.isLive) 2_000L else 500L)
         }
     }
     return state
@@ -858,7 +860,7 @@ fun Song.toMediaItem(): MediaItem {
             // without it. It is also what the Replay's album chart is counted
             // on: read back off the player, a track with no album here is a
             // track that cannot be filed under one.
-            .setAlbumTitle(albumName)
+            .setAlbumTitle(if (isVideo) null else albumName)
             // Sized here rather than left as stored: this is what the lock
             // screen, the notification and Android Auto draw, all of them
             // large, and none of them go back for a better copy later.
@@ -871,7 +873,7 @@ fun Song.toMediaItem(): MediaItem {
             // System media surfaces (One UI's Now Bar, Android Auto, Assistant)
             // classify a session by its media type; untyped sessions get treated
             // as generic audio and lose the music-specific card.
-            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setMediaType(if (isVideo) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC)
             .setIsPlayable(true)
             .setIsBrowsable(false)
             // What a queue entry has to carry about itself: which section of

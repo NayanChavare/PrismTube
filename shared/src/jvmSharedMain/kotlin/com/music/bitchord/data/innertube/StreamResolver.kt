@@ -27,8 +27,8 @@ object StreamResolver {
     @Volatile
     var premiumAudio: () -> Boolean = { false }
 
-    fun forgetResolved() {
-        recent.clear()
+    fun forgetResolved(videoId: String? = null) {
+        if (videoId == null) recent.clear() else recent.remove(videoId)
     }
 
     private const val TAG = "BitChord"
@@ -70,6 +70,7 @@ object StreamResolver {
 
     fun onSessionChanged() {
         MorpheStreamResolver.onSessionChanged()
+        com.music.bitchord.data.YtMusicRepository.clearWatchInfoCache()
         recent.clear()
         unplayable.clear()
         UploadedTracks.clear()
@@ -116,9 +117,14 @@ object StreamResolver {
         }
 
         if (found == null) {
-            val hls = MorpheStreamResolver.resolveLiveHlsUrl(videoId)
+            val hls = MorpheStreamResolver.resolveLiveHlsStream(videoId)
             if (hls != null) {
-                return Stream(url = hls, kbps = 0, mimeType = "application/x-mpegURL")
+                return Stream(
+                    url = hls.url,
+                    kbps = 0,
+                    mimeType = hls.mimeType,
+                    loudnessDb = hls.loudnessDb,
+                )
             }
             if (MorpheStreamResolver.lastBotBlocked.value) {
                 throw IOException("YouTube blocked anonymous playback. Sign in or switch client in Settings.")
@@ -131,7 +137,20 @@ object StreamResolver {
     }
 
     fun mediaHeadersFor(url: String): Map<String, String> =
-        MorpheStreamResolver.headersFor(url) ?: PlayerClient.forStreamUrl(url).mediaHeaders()
+        MorpheStreamResolver.headersFor(url)
+            ?: extractVideoIdFromGoogleVideoUrl(url)?.let { MorpheStreamResolver.liveHeadersFor(it) }
+            ?: PlayerClient.forStreamUrl(url).mediaHeaders()
+
+    private fun extractVideoIdFromGoogleVideoUrl(url: String): String? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        if (parsed.host.endsWith("googlevideo.com") != true) return null
+        val segments = parsed.pathSegments
+        val idIdx = segments.indexOf("id")
+        if (idIdx >= 0 && idIdx + 1 < segments.size) {
+            return segments[idIdx + 1].substringBefore('.').takeIf { it.isNotBlank() }
+        }
+        return parsed.queryParameter("id")?.substringBefore('.')?.takeIf { it.isNotBlank() }
+    }
 
     class Stream(val url: String, val kbps: Int, val mimeType: String, val loudnessDb: Double? = null) {
         val downloadExtension: String
@@ -183,6 +202,81 @@ object StreamResolver {
         return probe(url, sentHeaders = headers, expectedContentPrefix = "audio/") == Probe.OK
     }
 
+    internal fun probeDashManifest(url: String, headers: Map<String, String>): Boolean {
+        val builder = okhttp3.Request.Builder().url(url)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return try {
+            prober.newCall(builder.build()).execute().use { response ->
+                if (response.code !in 200..299) {
+                    TrackLog.w(TAG, "DASH probe HTTP ${response.code} for ${url.toHttpUrlOrNull()?.host}")
+                    return false
+                }
+                val preview = response.body.source().let { src ->
+                    src.request(4096)
+                    src.buffer.clone().readUtf8(minOf(src.buffer.size, 4096L))
+                }
+                "<MPD" in preview
+            }
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "DASH probe error: ${e.message}")
+            false
+        }
+    }
+
+    internal fun probeHlsManifest(url: String, headers: Map<String, String>): Boolean {
+        val master = fetchHlsPreview(url, headers, "master") ?: return false
+        val variants = master.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .toList()
+        if (variants.isEmpty()) return true
+        val variantText = fetchHlsPreview(variants.last(), headers, "variant") ?: return false
+        val lastSeg = variantText.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .lastOrNull()
+            ?: return true
+        return probeHlsSegment(lastSeg, headers)
+    }
+
+    private fun fetchHlsPreview(url: String, headers: Map<String, String>, stage: String): String? {
+        val builder = okhttp3.Request.Builder().url(url)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return try {
+            prober.newCall(builder.build()).execute().use { response ->
+                if (response.code !in 200..299) {
+                    TrackLog.w(TAG, "HLS $stage probe HTTP ${response.code} for ${url.toHttpUrlOrNull()?.host}")
+                    return null
+                }
+                val preview = response.body.source().let { src ->
+                    src.request(16_384)
+                    src.buffer.clone().readUtf8(minOf(src.buffer.size, 16_384L))
+                }
+                preview.takeIf { "#EXTM3U" in it }
+            }
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "HLS $stage probe error: ${e.message}")
+            null
+        }
+    }
+
+    private fun probeHlsSegment(url: String, headers: Map<String, String>): Boolean {
+        val builder = okhttp3.Request.Builder().url(url)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        return try {
+            prober.newCall(builder.build()).execute().use { response ->
+                val ok = response.code in 200..299 && response.body.source().request(1)
+                if (!ok) {
+                    TrackLog.w(TAG, "HLS segment probe HTTP ${response.code} for ${url.toHttpUrlOrNull()?.host}")
+                }
+                ok
+            }
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "HLS segment probe error: ${e.message}")
+            false
+        }
+    }
+
     private fun probe(
         url: String,
         sentHeaders: Map<String, String> = mediaHeadersFor(url),
@@ -232,6 +326,7 @@ object StreamResolver {
         if (!SabrProtocol.isSabrUri(url) && host?.endsWith("googlevideo.com") != true) return
         val videoId = MorpheStreamResolver.onRefused(url)
             ?: recent.entries.firstOrNull { it.value.url == url }?.key
+            ?: extractVideoIdFromGoogleVideoUrl(url)?.also { MorpheStreamResolver.onRefusedLiveVideo(it) }
             ?: return
         recent.remove(videoId)
     }

@@ -42,6 +42,8 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
     private var quickJs: QuickJs? = null
     private var quickLibsLoaded = false
     private var quickLoadedHash: String? = null
+    @Volatile
+    private var v8UnsupportedPlayerHash: String? = null
 
     private fun readAsset(name: String): String =
         app.assets.open("nsigsolver/$name").bufferedReader().use { it.readText() }
@@ -63,10 +65,13 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
 
         val hasN = nParams.isNotEmpty()
         val hasSig = sParams.isNotEmpty()
-        if (supportsV8) {
+        if (supportsV8 && v8UnsupportedPlayerHash != playerHash) {
             runCatching { solveWithV8(playerJs, playerHash, stdinJson, hasN, hasSig) }
                 .onSuccess { return@withContext it }
-                .onFailure { TrackLog.w(TAG, "V8 JavaScriptSandbox solve failed, trying QuickJS: ${it.message}") }
+                .onFailure {
+                    v8UnsupportedPlayerHash = playerHash
+                    TrackLog.w(TAG, "V8 JavaScriptSandbox solve failed for $playerHash, using QuickJS: ${it.message}")
+                }
         }
         runCatching { solveWithQuickJs(playerJs, playerHash, stdinJson, hasN, hasSig) }
             .onFailure { TrackLog.w(TAG, "QuickJS solve failed: ${it.message}") }

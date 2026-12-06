@@ -89,6 +89,7 @@ import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
+import com.music.bitchord.ui.components.VideoDurationBadge
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.songListSkeleton
 import java.util.Locale
@@ -1141,22 +1142,15 @@ private fun YouTubeSearchVideoRow(
                         if (isCurrent && isPlaying) {
                             SearchPlayingBars(Modifier.align(Alignment.Center))
                         }
-                        song.durationText?.takeIf { it.isNotBlank() }?.let { duration ->
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(Color.Black.copy(alpha = 0.78f))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                            ) {
-                                Text(
-                                    text = duration,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White,
-                                )
-                            }
-                        }
+                        VideoDurationBadge(
+                            durationText = song.durationText,
+                            cornerDp = 5.dp,
+                            horizontalPadding = 5.dp,
+                            verticalPadding = 1.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp),
+                        )
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {

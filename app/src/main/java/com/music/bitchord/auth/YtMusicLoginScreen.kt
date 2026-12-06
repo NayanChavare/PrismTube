@@ -29,7 +29,7 @@ private const val MUSIC_ORIGIN = "https://music.youtube.com"
 private const val LOGIN_URL =
     "https://accounts.google.com/ServiceLogin" +
         "?service=youtube&prompt=select_account" +
-        "&continue=https%3A%2F%2Fwww.youtube.com%2F"
+        "&continue=https%3A%2F%2Fm.youtube.com%2F"
 
 private const val TAG = "BitChord"
 
@@ -73,19 +73,29 @@ fun YtMusicLoginScreen(
     onCaptureUnavailable: () -> Unit = {},
     /** True once a signed-in YouTube Music page is available for confirmation. */
     onPageReady: (Boolean) -> Unit = {},
+    /** Called automatically when [mode] is [WebSessionMode.SIGN_IN] and login completes on redirect. */
+    onAutoCaptureStarted: () -> Unit = {},
+    /** Called if silent auto-capture wasn't ready yet so confirmation button re-enables cleanly. */
+    onAutoCaptureCancelled: () -> Unit = {},
     /** For a host that needs the WebView set up differently — the TV app, for its remote. */
     configureWebView: (WebView) -> Unit = {},
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var autoCaptureSubmitted by remember(mode) { mutableStateOf(false) }
     val currentOnCaptured by rememberUpdatedState(onCaptured)
     val currentOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
     val currentOnPageReady by rememberUpdatedState(onPageReady)
+    val currentOnAutoCaptureStarted by rememberUpdatedState(onAutoCaptureStarted)
+    val currentOnAutoCaptureCancelled by rememberUpdatedState(onAutoCaptureCancelled)
 
     LaunchedEffect(captureRequest) {
         if (captureRequest == 0) return@LaunchedEffect
         val view = webView
         if (view == null) currentOnUnavailable()
-        else captureFrom(view, currentOnCaptured, currentOnUnavailable)
+        else captureFrom(view, currentOnCaptured) {
+            autoCaptureSubmitted = false
+            currentOnUnavailable()
+        }
     }
 
     AndroidView(
@@ -102,6 +112,13 @@ fun YtMusicLoginScreen(
                 }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                // Remove embedded WebView marker (`; wv)`) so Google Login allows modern 2FA/passkeys.
+                settings.userAgentString = settings.userAgentString
+                    .replace("; wv)", ")")
+                    .replace("Version/4.0 ", "")
                 val viewInstance = this
                 runCatching {
                     val cm = CookieManager.getInstance()
@@ -112,17 +129,52 @@ fun YtMusicLoginScreen(
                 configureWebView(this)
 
                 webViewClient = object : WebViewClient() {
-                    private fun updateReady(url: String?) {
-                        val ready = url?.startsWith(YOUTUBE_ORIGIN) == true ||
+                    private fun isYouTubeHostUrl(url: String?): Boolean =
+                        url?.startsWith(YOUTUBE_ORIGIN) == true ||
                             url?.startsWith(MOBILE_YOUTUBE_ORIGIN) == true ||
                             url?.startsWith(MUSIC_ORIGIN) == true
+
+                    private fun isInteractiveSwitcherPage(url: String?): Boolean =
+                        url != null && (
+                            url.contains("channel_switcher") ||
+                                url.contains("select_site") ||
+                                url.contains("accounts.google.com") ||
+                                url.contains("/signin")
+                            )
+
+                    private fun updateReady(view: WebView?, url: String?, finished: Boolean) {
+                        val ready = isYouTubeHostUrl(url)
                         currentOnPageReady(ready)
+                        if (mode == WebSessionMode.SIGN_IN &&
+                            finished &&
+                            ready &&
+                            !autoCaptureSubmitted &&
+                            !isInteractiveSwitcherPage(url) &&
+                            view != null
+                        ) {
+                            val hasSid = runCatching {
+                                val cm = CookieManager.getInstance()
+                                listOfNotNull(url, YOUTUBE_ORIGIN, MOBILE_YOUTUBE_ORIGIN, MUSIC_ORIGIN)
+                                    .mapNotNull { cm.getCookie(it) }
+                                    .any { AuthStore.hasApiSid(it) }
+                            }.getOrDefault(false)
+                            if (hasSid) {
+                                autoCaptureSubmitted = true
+                                currentOnAutoCaptureStarted()
+                                captureFrom(view, currentOnCaptured) {
+                                    // Not ready yet (e.g. brand picker or delayed ytcfg); stay interactive.
+                                    autoCaptureSubmitted = false
+                                    currentOnAutoCaptureCancelled()
+                                }
+                            }
+                        }
                     }
 
-                    override fun onPageFinished(view: WebView?, url: String?) = updateReady(url)
+                    override fun onPageFinished(view: WebView?, url: String?) =
+                        updateReady(view, url, finished = true)
 
                     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) =
-                        updateReady(url)
+                        updateReady(view, url, finished = false)
                 }
 
                 webView = this

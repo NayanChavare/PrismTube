@@ -518,6 +518,7 @@ data class ShortVideo(
     val channelAvatarUrl: String? = null,
     val thumbnailUrl: String,
     val likeCountText: String? = null,
+    val likedCountText: String? = null,
     val playerParams: String? = null,
     val description: String? = null,
     val commentsContinuation: String? = null,
@@ -565,6 +566,7 @@ data class VideoCommentsResult(
 
 /** Watch-page metadata, channel info, comments token, and Up Next videos for a video. */
 data class VideoWatchInfo(
+    val title: String? = null,
     val description: String = "",
     val likeCountText: String? = null,
     val commentCountText: String? = null,
