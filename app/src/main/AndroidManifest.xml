@@ -198,37 +198,33 @@
               Schemes and paths still multiply out: every scheme × every path
               prefix listed here is one accepted shape.
             -->
-            <intent-filter>
+            <!--
+              Matches the official YouTube app's App Link hosts (excluding
+              music.youtube.com) plus `vnd.youtube` / `vnd.youtube.launch`
+              custom schemes, with `autoVerify="true"` so Android's Open by
+              default settings list every YouTube domain cleanly.
+            -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="http" />
                 <data android:scheme="https" />
-                <data android:host="music.youtube.com" />
                 <data android:host="youtube.com" />
                 <data android:host="www.youtube.com" />
                 <data android:host="m.youtube.com" />
-                <data android:pathPrefix="/watch" />
-                <data android:pathPrefix="/shorts" />
-                <data android:pathPrefix="/playlist" />
-                <data android:pathPrefix="/browse" />
-                <data android:pathPrefix="/channel" />
-                <data android:pathPrefix="/@" />
-                <data android:pathPrefix="/search" />
-                <data android:pathPrefix="/results" />
+                <data android:host="youtu.be" />
+                <data android:pathPattern=".*" />
             </intent-filter>
-            <!--
-              youtu.be short links, which are a bare video id and nothing else.
-              Kept in their own filter because the path there *is* the id, so it
-              can't share the path prefixes above.
-            -->
+
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="youtu.be" />
+                <data android:scheme="vnd.youtube" />
+                <data android:scheme="vnd.youtube.launch" />
             </intent-filter>
 
             <!-- Custom scheme for Listen Together invites on custom server deployments. -->
@@ -360,53 +356,6 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
-
-        <!--
-          Home-screen widgets. Two providers so the picker lists a 2×2 and a 4×2,
-          both of which are the same widget resized — see MediaWidget.
-
-          Not exported, which is correct for a widget provider despite the
-          launcher being the one that talks to it: the system delivers
-          APPWIDGET_UPDATE to providers regardless, and the button PendingIntents
-          are sent with this app's own identity. Exporting them would only make
-          the update broadcast reachable by anything on the device.
-        -->
-        <receiver
-            android:name=".widget.MediaWidgetSquare"
-            android:exported="false"
-            android:label="@string/widget_square_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_media_square" />
-        </receiver>
-
-        <receiver
-            android:name=".widget.MediaWidgetWide"
-            android:exported="false"
-            android:label="@string/widget_wide_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_media_wide" />
-        </receiver>
-
-        <!-- The 4×1 capsule. Its own provider and layout; see MediaWidgetPill. -->
-        <receiver
-            android:name=".widget.MediaWidgetPill"
-            android:exported="false"
-            android:label="@string/widget_pill_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_media_pill" />
-        </receiver>
 
         <!-- Quick Settings tile: play or pause the last queue. See PlaybackTile. -->
         <service

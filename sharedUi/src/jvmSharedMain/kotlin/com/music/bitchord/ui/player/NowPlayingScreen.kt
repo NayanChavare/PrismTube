@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.Constraints
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
+import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.sharedui.resources.*
 
@@ -986,6 +987,7 @@ fun NowPlayingScreen(
     onDragDown: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
     onVideoFullscreenChanged: (Boolean) -> Unit = {},
+    isLive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -1243,6 +1245,11 @@ fun NowPlayingScreen(
     // How often those colours are re-read — see CanvasArtworkPlayer's
     // refreshFrameEveryMs.
     val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
+
+    val liveVideoIds by MorpheStreamResolver.liveVideoIds.collectAsStateWithLifecycle()
+    val isLiveStream = isLive ||
+        (song.videoId in liveVideoIds) ||
+        song.durationText.equals("LIVE", ignoreCase = true)
 
     val scrub = rememberPlayerScrub(song.videoId, position, durationMs)
     // Read by the scrubber itself — see [PlayerScrubber.shown].
@@ -2452,8 +2459,10 @@ fun NowPlayingScreen(
                     onOpenCaptions = { showCaptionsSheet = true },
                     audioTracksAvailable = audioTracks.size > 1,
                     onOpenAudioTrack = { showAudioTrackSheet = true },
+                    isLive = isLiveStream,
                     scrubber = {
-                        PlayerScrubber(
+                        PlayerTimelineSlot(
+                            isLive = isLiveStream,
                             shown = shown,
                             durationMs = durationMs,
                             loading = versionAligning || audioVersionSwitching,
@@ -2515,8 +2524,10 @@ fun NowPlayingScreen(
                 onOpenSpeed = { showVideoSpeed = true },
                 onSeekBy = onSeekBy,
                 onHoldSpeed2x = onHoldSpeed2x,
+                isLive = isLiveStream,
                 scrubber = {
-                    PlayerScrubber(
+                    PlayerTimelineSlot(
+                        isLive = isLiveStream,
                         shown = shown,
                         durationMs = durationMs,
                         loading = versionAligning || audioVersionSwitching,
@@ -2805,7 +2816,8 @@ fun NowPlayingScreen(
                                 null
                             },
                             scrubber = {
-                                PlayerScrubber(
+                                PlayerTimelineSlot(
+                                    isLive = isLiveStream,
                                     shown = shown,
                                     durationMs = durationMs,
                                     loading = versionAligning || audioVersionSwitching,
@@ -4860,7 +4872,8 @@ fun NowPlayingScreen(
                     }
                     }
                     val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
-                    PlayerScrubber(
+                    PlayerTimelineSlot(
+                        isLive = isLiveStream,
                         shown = shown,
                         durationMs = durationMs,
                         loading = versionSwitching,

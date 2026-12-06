@@ -565,7 +565,7 @@ object InnertubeParser {
                 if (!seen.add(videoId)) continue
                 val title = r.o("title").webText().takeIf { it.isNotBlank() } ?: continue
                 val channel = r.o("shortBylineText").webText()
-                val duration = r.o("lengthText").webText().takeIf { it.isNotBlank() }
+                val duration = extractWebDurationOrLive(r)
                 val thumb = r.o("thumbnail").a("thumbnails").best()
                     ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
                 add(
@@ -616,9 +616,45 @@ object InnertubeParser {
         }
     }
 
+    /** Extracts total item count from a `WEB` playlist header (`playlistHeaderRenderer` / `pageHeaderViewModel` / `playlistSidebarPrimaryInfoRenderer`). */
+    fun parseWebPlaylistTotalCount(response: JsonObject): Int? {
+        val candidates = buildList {
+            for (h in collectRenderers(response, "playlistHeaderRenderer")) {
+                add(h.o("numVideosText").webText())
+                h.a("briefStats")?.forEach { add(it.webText()) }
+                h.a("stats")?.forEach { add(it.webText()) }
+            }
+            for (s in collectRenderers(response, "playlistSidebarPrimaryInfoRenderer")) {
+                s.a("stats")?.forEach { add(it.webText()) }
+            }
+            for (p in collectRenderers(response, "pageHeaderViewModel")) {
+                p.o("metadata").o("contentMetadataViewModel").a("metadataRows")?.forEach { row ->
+                    row.a("metadataParts")?.forEach { part ->
+                        part.o("text").s("content")?.let(::add)
+                    }
+                }
+            }
+        }
+        val countRegex = Regex("""^\s*([\d,.\s]+)\s+(?:videos?|tracks?|items?|films?|vidéos?|videos)\b""", RegexOption.IGNORE_CASE)
+        for (raw in candidates) {
+            val match = countRegex.find(raw) ?: continue
+            val digits = match.groupValues[1].replace(Regex("[^0-9]"), "")
+            digits.toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
+        }
+        // Fallback: look for a standalone integer in sidebar stats ("342 videos" or "342").
+        for (s in collectRenderers(response, "playlistSidebarPrimaryInfoRenderer")) {
+            val firstStat = s.a("stats")?.firstOrNull()?.webText().orEmpty()
+            val numMatch = Regex("""(\d[\d,]*)""").find(firstStat)?.groupValues?.get(1)
+            val digits = numMatch?.replace(",", "")
+            digits?.toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+        }
+        return null
+    }
+
     /** Parses metadata, channel info, comments token, and Up Next videos from `next` (`WEB`). */
     fun parseWebWatchInfo(response: JsonObject): VideoWatchInfo {
         val primary = collectRenderers(response, "videoPrimaryInfoRenderer").firstOrNull()
+        val videoTitle = primary.o("title").webText().takeIf { it.isNotBlank() }
         val secondary = collectRenderers(response, "videoSecondaryInfoRenderer").firstOrNull()
         val owner = secondary.o("owner").o("videoOwnerRenderer")
         val viewCountText = primary.o("viewCount").o("videoViewCountRenderer").o("shortViewCount").webText()
@@ -682,6 +718,7 @@ object InnertubeParser {
                 }
             }
         return VideoWatchInfo(
+            title = videoTitle,
             description = description,
             likeCountText = likeCountText,
             commentCountText = commentCount,
@@ -906,10 +943,12 @@ object InnertubeParser {
             .o("decoratedAvatarViewModel").o("decoratedAvatarViewModel")
             .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
             ?: header.o("channelThumbnail").a("thumbnails").best()
-        val likeCountText = likeButton.o("defaultButtonViewModel").o("buttonViewModel").s("title")
-            ?: likeButton.o("toggledButtonViewModel").o("buttonViewModel").s("title")
-            ?: overlay.o("likeButton").o("likeButtonRenderer").o("likeCountText").webText()
-                .takeIf { it.isNotBlank() }
+        val defaultLikeCount = likeButton.o("defaultButtonViewModel").o("buttonViewModel").s("title")
+            ?.takeIf { it.isNotBlank() }
+        val toggledLikeCount = likeButton.o("toggledButtonViewModel").o("buttonViewModel").s("title")
+            ?.takeIf { it.isNotBlank() }
+        val rendererLikeCount = overlay.o("likeButton").o("likeButtonRenderer").o("likeCountText").webText()
+            .takeIf { it.isNotBlank() }
         val shortMutations = response.o("frameworkUpdates").o("entityBatchUpdate").a("mutations").orEmpty()
         val shortLikeStatus = when {
             (likeButton?.get("isToggled") as? JsonPrimitive)?.booleanOrNull == true -> LikeStatus.LIKE
@@ -919,6 +958,12 @@ object InnertubeParser {
             shortMutations.any { it.o("payload").o("likeStatusEntity").s("likeStatus") == "DISLIKE" } -> LikeStatus.DISLIKE
             else -> LikeStatus.INDIFFERENT
         }
+        val likeCountText = if (shortLikeStatus == LikeStatus.LIKE) {
+            toggledLikeCount ?: rendererLikeCount ?: defaultLikeCount
+        } else {
+            defaultLikeCount ?: rendererLikeCount ?: toggledLikeCount
+        }
+        val likedCountText = toggledLikeCount ?: defaultLikeCount ?: rendererLikeCount
         val poster = entry.posterUrl
             ?.takeIf { it.isNotBlank() }
             ?: "https://i.ytimg.com/vi/${entry.videoId}/frame0.jpg"
@@ -956,6 +1001,7 @@ object InnertubeParser {
             channelAvatarUrl = channelAvatar,
             thumbnailUrl = poster,
             likeCountText = likeCountText,
+            likedCountText = likedCountText,
             playerParams = entry.playerParams,
             description = desc,
             commentsContinuation = commentsToken,
@@ -1010,8 +1056,7 @@ object InnertubeParser {
             ?: metadata.o("image").o("decoratedAvatarViewModel")
                 .o("rendererContext").o("commandContext").o("onTap")
                 .o("innertubeCommand").o("browseEndpoint").s("browseId")
-        val duration = collectRenderers(renderer, "thumbnailBadgeViewModel")
-            .firstNotNullOfOrNull { it.s("text")?.takeIf { t -> t.isNotBlank() } }
+        val duration = extractWebDurationOrLive(renderer, subtitle)
         return ShelfItem(
             title = song.title,
             subtitle = subtitle,
@@ -1037,15 +1082,15 @@ object InnertubeParser {
         val artistId = byline?.firstNotNullOfOrNull {
             it.o("navigationEndpoint").o("browseEndpoint").s("browseId")
         }
-        val duration = renderer.o("lengthText").webText().takeIf { it.isNotBlank() }
-        val thumb = upgradeVideoThumb(videoId, renderer.o("thumbnail").a("thumbnails").best())
-        val avatar = renderer.o("channelThumbnailSupportedRenderers")
-            .o("channelThumbnailWithLinkRenderer").o("thumbnail").a("thumbnails").best()
-            ?: renderer.o("channelThumbnail").a("thumbnails").best()
         val views = renderer.o("shortViewCountText").webText().ifBlank {
             renderer.o("viewCountText").webText()
         }
         val published = renderer.o("publishedTimeText").webText()
+        val duration = extractWebDurationOrLive(renderer, "$views $published")
+        val thumb = upgradeVideoThumb(videoId, renderer.o("thumbnail").a("thumbnails").best())
+        val avatar = renderer.o("channelThumbnailSupportedRenderers")
+            .o("channelThumbnailWithLinkRenderer").o("thumbnail").a("thumbnails").best()
+            ?: renderer.o("channelThumbnail").a("thumbnails").best()
         val fullArtist = listOfNotNull(
             artistName.takeIf { it.isNotBlank() },
             views.takeIf { it.isNotBlank() },
@@ -1086,8 +1131,7 @@ object InnertubeParser {
         val rawThumb = renderer.o("contentImage").o("thumbnailViewModel")
             .o("image").a("sources")?.lastOrNull().s("url")
         val thumb = upgradeVideoThumb(videoId, rawThumb)
-        val duration = collectRenderers(renderer, "thumbnailBadgeViewModel")
-            .firstNotNullOfOrNull { it.s("text")?.takeIf { t -> t.isNotBlank() } }
+        val duration = extractWebDurationOrLive(renderer, fullArtist)
         return Song(
             videoId = videoId,
             title = title,
@@ -1115,6 +1159,48 @@ object InnertubeParser {
             return "https://i.ytimg.com/vi/$videoId/hq720.jpg"
         }
         return url
+    }
+
+    /**
+     * Resolves video duration text (`12:34`) or normalizes live indicators (`"Live"`) when YouTube
+     * omits `lengthText` on live broadcasts across Home, Search, and Watch Up-Next renderers.
+     */
+    internal fun extractWebDurationOrLive(renderer: JsonObject?, fallbackText: String = ""): String? {
+        if (renderer == null) return null
+        renderer.o("lengthText")?.webText()?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+
+        for (overlay in collectRenderers(renderer, "thumbnailOverlayTimeStatusRenderer")) {
+            val style = overlay.s("style")
+            if (style.equals("LIVE", ignoreCase = true)) return "Live"
+            val text = overlay.o("text")?.webText()?.trim()?.takeIf { it.isNotBlank() }
+            if (text != null) return if (text.equals("LIVE", ignoreCase = true)) "Live" else text
+        }
+
+        for (badge in collectRenderers(renderer, "thumbnailBadgeViewModel")) {
+            val badgeStyle = badge.s("badgeStyle")
+            val text = badge.s("text")?.trim()?.takeIf { it.isNotBlank() }
+            if (badgeStyle?.contains("LIVE", ignoreCase = true) == true || text.equals("LIVE", ignoreCase = true)) {
+                return "Live"
+            }
+            if (text != null) return text
+        }
+
+        for (badge in collectRenderers(renderer, "metadataBadgeRenderer")) {
+            val style = badge.s("style")
+            val label = badge.s("label")
+            val icon = badge.o("icon")?.s("iconType")
+            if (style.equals("BADGE_STYLE_TYPE_LIVE_NOW", ignoreCase = true) ||
+                label.equals("LIVE", ignoreCase = true) ||
+                icon.equals("LIVE", ignoreCase = true)
+            ) {
+                return "Live"
+            }
+        }
+
+        if (fallbackText.contains("watching", ignoreCase = true)) {
+            return "Live"
+        }
+        return null
     }
 
     private fun JsonElement?.webText(): String =

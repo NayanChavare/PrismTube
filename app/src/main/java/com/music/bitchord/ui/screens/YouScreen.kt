@@ -59,6 +59,7 @@ fun YouScreen(
     account: Account?,
     recentHistory: List<Song>,
     likedVideos: List<Song>,
+    likedVideosTotalCount: Int? = null,
     downloadCount: Int,
     onSignIn: () -> Unit,
     onSwitchAccount: () -> Unit,
@@ -124,13 +125,14 @@ fun YouScreen(
         }
 
         item(key = "you-liked") {
+            val likedDisplayCount = maxOf(likedVideosTotalCount ?: 0, likedVideos.size)
             YouSectionTile(
                 icon = Icons.Rounded.ThumbUp,
                 title = "Liked videos",
                 subtitle = when {
                     !signedIn -> "Sign in to view liked videos"
-                    likedVideos.isEmpty() -> "Videos you like appear here"
-                    else -> "${likedVideos.size} videos"
+                    likedDisplayCount == 0 -> "Videos you like appear here"
+                    else -> "$likedDisplayCount videos"
                 },
                 onClick = onOpenLikedVideos,
             )

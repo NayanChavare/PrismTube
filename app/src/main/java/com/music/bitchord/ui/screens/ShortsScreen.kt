@@ -3,7 +3,9 @@ package com.music.bitchord.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -468,7 +470,16 @@ private fun ShortVideoPage(
     onSave: () -> Unit,
 ) {
     val likeOverrides by LikeState.overrides.collectAsStateWithLifecycle()
-    val isLiked = likeOverrides[short.videoId] == LikeStatus.LIKE
+    val baseLiked = short.likeStatus == LikeStatus.LIKE
+    val isLiked = (likeOverrides[short.videoId] ?: short.likeStatus) == LikeStatus.LIKE
+    val likeLabel = remember(short.likeCountText, short.likedCountText, baseLiked, isLiked) {
+        adjustedShortLikeLabel(
+            baseCountText = short.likeCountText,
+            likedCountText = short.likedCountText,
+            baseLiked = baseLiked,
+            isLiked = isLiked,
+        )
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -616,8 +627,9 @@ private fun ShortVideoPage(
         ) {
             ShortGlassAction(
                 icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
-                label = short.likeCountText ?: "Like",
+                label = likeLabel,
                 highlighted = isLiked,
+                accentColor = Color(0xFFFF3B5C),
                 onClick = onToggleLike,
             )
             ShortGlassAction(
@@ -654,6 +666,7 @@ private fun ShortGlassAction(
     icon: ImageVector,
     label: String,
     highlighted: Boolean,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit,
 ) {
     Column(
@@ -671,24 +684,71 @@ private fun ShortGlassAction(
                 // recursively inside ShortsScreen triggers an HWUI RenderNode infinite loop.
                 .lightweightLiquidGlass(
                     shape = CircleShape,
-                    fallbackColor = Color(0x88141418),
+                    fallbackColor = if (highlighted) accentColor.copy(alpha = 0.24f) else Color(0x88141418),
+                )
+                .then(
+                    if (highlighted) {
+                        Modifier
+                            .background(accentColor.copy(alpha = 0.22f), CircleShape)
+                            .border(BorderStroke(1.2.dp, accentColor.copy(alpha = 0.72f)), CircleShape)
+                    } else {
+                        Modifier
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (highlighted) MaterialTheme.colorScheme.primary else Color.White,
+                tint = if (highlighted) accentColor else Color.White,
                 modifier = Modifier.size(23.dp),
             )
         }
         Spacer(Modifier.height(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-            color = Color.White,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = if (highlighted) accentColor else Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private fun adjustedShortLikeLabel(
+    baseCountText: String?,
+    likedCountText: String?,
+    baseLiked: Boolean,
+    isLiked: Boolean,
+): String {
+    val cleanBase = baseCountText?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanLiked = likedCountText?.trim()?.takeIf { it.isNotEmpty() }
+    if (isLiked == baseLiked) return cleanBase ?: if (isLiked) "1" else "Like"
+    if (isLiked && !baseLiked) {
+        if (cleanLiked != null && cleanLiked != cleanBase && !cleanLiked.equals("Like", ignoreCase = true)) {
+            return cleanLiked
+        }
+        if (cleanBase == null || cleanBase.equals("Like", ignoreCase = true)) return "1"
+        val parsed = cleanBase.replace(",", "").toLongOrNull()
+        if (parsed != null) {
+            val next = parsed + 1L
+            return if (cleanBase.contains(',')) java.text.NumberFormat.getIntegerInstance().format(next) else next.toString()
+        }
+        return cleanBase
+    }
+    // Unliked a Short that was originally fetched as liked.
+    if (cleanBase != null) {
+        val parsed = cleanBase.replace(",", "").toLongOrNull()
+        if (parsed != null) {
+            val prev = (parsed - 1L).coerceAtLeast(0L)
+            return if (prev == 0L) "Like" else if (cleanBase.contains(',')) {
+                java.text.NumberFormat.getIntegerInstance().format(prev)
+            } else {
+                prev.toString()
+            }
+        }
+    }
+    return cleanBase ?: "Like"
 }

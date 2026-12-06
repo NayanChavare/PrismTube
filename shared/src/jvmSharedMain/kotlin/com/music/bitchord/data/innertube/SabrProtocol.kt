@@ -201,7 +201,50 @@ object SabrProtocol {
             readCached(position, out, outOffset, targetLen)?.let { return it }
 
             fetchForPosition(position)
-            return readCached(position, out, outOffset, targetLen) ?: -1
+            return readCached(position, out, outOffset, targetLen) ?: run {
+                val firstMedia = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L)
+                if (position <= firstMedia) {
+                    TrackLog.w(TAG, "SABR readRange miss at pos=$position for $videoId itag=${format.itag} failed=$failed")
+                }
+                -1
+            }
+        }
+
+        fun probeInit(): Boolean {
+            if (failed) return false
+            val initHeader = ByteArray(16)
+            val initRead = runCatching { readRange(0L, 4, initHeader, 0) }.getOrDefault(-1)
+            if (initRead <= 0 || failed) return false
+            val firstMediaPos = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L)
+            if (firstMediaPos > 0L) {
+                val mediaProbe = ByteArray(4)
+                val mediaRead = runCatching { readRange(firstMediaPos, 1, mediaProbe, 0) }.getOrDefault(-1)
+                if (mediaRead <= 0 || failed) return false
+            }
+            return true
+        }
+
+        private fun markIndexUnavailableAndFillGap() {
+            indexUnavailable = true
+            val start = format.indexStart
+            val end = format.indexEnd
+            val gapLen = (end - start + 1).toInt()
+            if (start <= 0L || end < start || gapLen < 8 || gapLen > 256 * 1024) return
+            if (!format.mimeType.contains("mp4", ignoreCase = true)) return
+            val existing = readContiguousIfCached(start, gapLen)
+            if (existing != null) return
+            // Keep ISO BMFF byte offsets aligned when SABR omits `sidx`: a valid `free` box lets
+            // Media3 walk cleanly from `moov` right into the first `moof` at `indexEnd + 1`.
+            val placeholder = ByteArray(gapLen)
+            placeholder[0] = ((gapLen ushr 24) and 0xFF).toByte()
+            placeholder[1] = ((gapLen ushr 16) and 0xFF).toByte()
+            placeholder[2] = ((gapLen ushr 8) and 0xFF).toByte()
+            placeholder[3] = (gapLen and 0xFF).toByte()
+            placeholder[4] = 'f'.code.toByte()
+            placeholder[5] = 'r'.code.toByte()
+            placeholder[6] = 'e'.code.toByte()
+            placeholder[7] = 'e'.code.toByte()
+            putChunk(start, placeholder)
         }
 
         fun warmInit() {
@@ -322,7 +365,7 @@ object SabrProtocol {
                         if (inDeclaredIndex && live.eof && live.cursorHint > format.indexEnd &&
                             readCached(position, ByteArray(1), 0, 1) == null
                         ) {
-                            indexUnavailable = true
+                            markIndexUnavailableAndFillGap()
                             live.closeQuietly()
                             activeStream = null
                             return
@@ -372,8 +415,13 @@ object SabrProtocol {
                         .header("User-Agent", clientType.userAgent)
                         .apply {
                             if (clientType.isWebClient || clientType.clientName.startsWith("TVHTML5")) {
-                                header("Origin", "https://www.youtube.com")
-                                header("Referer", "https://www.youtube.com/")
+                                val origin = if (clientType == MorpheClientType.MWEB) {
+                                    "https://m.youtube.com"
+                                } else {
+                                    "https://www.youtube.com"
+                                }
+                                header("Origin", origin)
+                                header("Referer", "$origin/")
                             }
                         }
                         .build()
@@ -406,7 +454,7 @@ object SabrProtocol {
                     if (activeStream === opened) activeStream = null
                     if (failed) return
                     if (skippedDeclaredIndex) {
-                        indexUnavailable = true
+                        markIndexUnavailableAndFillGap()
                         return
                     }
                     val wait = backoffMs.coerceIn(0L, 400L)
@@ -414,7 +462,7 @@ object SabrProtocol {
                 }
 
                 if (inDeclaredIndex && readCached(position, ByteArray(1), 0, 1) == null) {
-                    indexUnavailable = true
+                    markIndexUnavailableAndFillGap()
                     TrackLog.d(TAG, "SABR indexRange [$position] missing after UMP response")
                 }
             }

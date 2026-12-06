@@ -362,6 +362,12 @@ object Innertube {
     private fun authUserFor(session: SessionScope?): String =
         channelOverride?.authUser ?: session?.authUser ?: "0"
 
+    fun currentAuthUser(): String = authUserFor(scope)
+
+    fun currentPageId(): String? = pageIdFor(scope)
+
+    fun currentDataSyncId(): String? = dataSyncIdFor(scope)
+
     /**
      * The WEB_REMIX version to claim, live if the shell has been read.
      *
@@ -863,6 +869,20 @@ object Innertube {
         postWeb("browse", query = mapOf("ctoken" to token, "continuation" to token)) {
             put("continuation", token)
         }
+
+    /** Resolves a YouTube URL path (e.g. `/@handle` or `/c/name`) to its canonical `browseId`. */
+    suspend fun webResolveBrowseId(url: String): String? {
+        val response = postWeb("navigation/resolve_url") {
+            put("url", url)
+        }
+        return response["endpoint"]
+            ?.let { it as? JsonObject }
+            ?.get("browseEndpoint")
+            ?.let { it as? JsonObject }
+            ?.get("browseId")
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+            ?.takeIf { it.isNotBlank() }
+    }
 
     /** Regular YouTube video search via the plain WEB client. */
     suspend fun webSearch(query: String, params: String? = null, anonymous: Boolean = false): JsonObject =

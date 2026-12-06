@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ThumbUp
@@ -93,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.ui.components.VideoDurationBadge
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.VideoComment
@@ -145,15 +147,20 @@ internal fun YouTubeWatchLayout(
     currentAudioLabel: String? = null,
     audioOverrideActive: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
+    isLive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    var watchInfo by remember(song.videoId) { mutableStateOf<VideoWatchInfo?>(null) }
+    var watchInfo by remember(song.videoId) {
+        mutableStateOf(YtMusicRepository.cachedWatchInfo(song.videoId))
+    }
+    var refreshingUpNext by remember(song.videoId) { mutableStateOf(false) }
     var descriptionExpanded by remember(song.videoId) { mutableStateOf(false) }
     var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var holding2x by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<VideoSeekFeedback?>(null) }
     val latestOnHoldSpeed2x by rememberUpdatedState(onHoldSpeed2x)
+    val watchScope = rememberCoroutineScope()
 
     DisposableEffect(Unit) {
         onDispose {
@@ -194,12 +201,33 @@ internal fun YouTubeWatchLayout(
     }
 
     LaunchedEffect(song.videoId) {
-        watchInfo = null
+        YtMusicRepository.rememberChannelAvatar(song.artistId, song.channelAvatarUrl)
+        val cached = YtMusicRepository.cachedWatchInfo(song.videoId)
+        if (cached != null) {
+            watchInfo = cached
+            return@LaunchedEffect
+        }
         val info = YtMusicRepository.youtubeWatchInfo(song.videoId).getOrNull()
         info?.likeStatus?.let { status ->
             com.music.bitchord.data.LikeState.rememberStated(song.videoId, status)
         }
         watchInfo = info
+    }
+
+    val refreshUpNextOnly: () -> Unit = {
+        if (!refreshingUpNext) {
+            refreshingUpNext = true
+            watchScope.launch {
+                try {
+                    val fresh = YtMusicRepository.youtubeWatchInfo(song.videoId, forceRefresh = true).getOrNull()
+                    if (fresh != null) {
+                        watchInfo = watchInfo?.copy(relatedVideos = fresh.relatedVideos) ?: fresh
+                    }
+                } finally {
+                    refreshingUpNext = false
+                }
+            }
+        }
     }
 
     LaunchedEffect(controlsVisible, isPlaying) {
@@ -255,11 +283,13 @@ internal fun YouTubeWatchLayout(
                     enabled = expandFraction > 0.7f,
                     onTap = { controlsVisible = !controlsVisible },
                     onDoubleTapSeek = { forward ->
-                        onSeekBy(if (forward) 10_000L else -10_000L)
-                        seekFeedback = VideoSeekFeedback(
-                            id = (seekFeedback?.id ?: 0) + 1,
-                            forward = forward,
-                        )
+                        if (!isLive) {
+                            onSeekBy(if (forward) 10_000L else -10_000L)
+                            seekFeedback = VideoSeekFeedback(
+                                id = (seekFeedback?.id ?: 0) + 1,
+                                forward = forward,
+                            )
+                        }
                     },
                     onHoldChanged = { holding ->
                         holding2x = holding
@@ -535,7 +565,11 @@ internal fun YouTubeWatchLayout(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val avatar = watchInfo?.channelAvatarUrl
+                val avatar = remember(song.videoId, song.channelAvatarUrl, channelId, watchInfo?.channelAvatarUrl) {
+                    watchInfo?.channelAvatarUrl?.takeIf { it.isNotBlank() }
+                        ?: song.channelAvatarUrl?.takeIf { it.isNotBlank() }
+                        ?: YtMusicRepository.cachedChannelAvatar(channelId)
+                }
                 if (!avatar.isNullOrBlank()) {
                     AsyncImage(
                         model = avatar,
@@ -743,11 +777,10 @@ internal fun YouTubeWatchLayout(
                 ) {
                     if (upNext.isNotEmpty()) {
                         item(key = "watch-upnext-tablet") {
-                            Text(
-                                text = "Up next",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            UpNextHeader(
+                                horizontalPadding = 8.dp,
+                                refreshing = refreshingUpNext,
+                                onRefresh = refreshUpNextOnly,
                             )
                         }
                         items(
@@ -854,11 +887,10 @@ internal fun YouTubeWatchLayout(
 
             if (upNext.isNotEmpty()) {
                 item(key = "watch-upnext-header") {
-                    Text(
-                        text = "Up next",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    UpNextHeader(
+                        horizontalPadding = 16.dp,
+                        refreshing = refreshingUpNext,
+                        onRefresh = refreshUpNextOnly,
                     )
                 }
                 items(
@@ -912,6 +944,47 @@ private fun WatchActionChip(
 }
 
 @Composable
+private fun UpNextHeader(
+    horizontalPadding: Dp,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = horizontalPadding, end = (horizontalPadding - 8.dp).coerceAtLeast(4.dp), top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Up next",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onRefresh,
+            enabled = !refreshing,
+            modifier = Modifier.size(36.dp),
+        ) {
+            if (refreshing) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.dp,
+                    color = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.size(16.dp),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Refresh recommendations",
+                    tint = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun UpNextVideoCard(
     video: Song,
     horizontalPadding: Dp = 16.dp,
@@ -948,22 +1021,12 @@ private fun UpNextVideoCard(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            video.durationText?.takeIf { it.isNotBlank() }?.let { duration ->
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.82f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = duration,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                    )
-                }
-            }
+            VideoDurationBadge(
+                durationText = video.durationText,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp),
+            )
         }
         Spacer(Modifier.height(10.dp))
         Row(
@@ -976,9 +1039,13 @@ private fun UpNextVideoCard(
                 .size(36.dp)
                 .clip(CircleShape)
                 .let { if (onChannelClick != null) it.clickable(onClick = onChannelClick) else it }
-            if (!video.channelAvatarUrl.isNullOrBlank()) {
+            val cachedAvatar = remember(video.videoId, video.channelAvatarUrl, video.artistId) {
+                video.channelAvatarUrl?.takeIf { it.isNotBlank() }
+                    ?: YtMusicRepository.cachedChannelAvatar(video.artistId)
+            }
+            if (!cachedAvatar.isNullOrBlank()) {
                 AsyncImage(
-                    model = video.channelAvatarUrl,
+                    model = cachedAvatar,
                     contentDescription = channelLabel,
                     contentScale = ContentScale.Crop,
                     modifier = avatarModifier.background(Color.White.copy(alpha = 0.12f)),

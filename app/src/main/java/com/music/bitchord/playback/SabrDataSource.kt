@@ -6,12 +6,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import com.music.bitchord.data.innertube.LiveDashProtocol
 import com.music.bitchord.data.innertube.SabrProtocol
 import java.io.IOException
 
 /**
- * Media3 [DataSource] that serves Morphe `sabr://` UMP streams seamlessly alongside ordinary
- * HTTP/file streams via [httpUpstream].
+ * Media3 [DataSource] that serves Morphe `sabr://` UMP streams and synthesized `live-dash:///`
+ * MPD manifests seamlessly alongside ordinary HTTP/file streams via [httpUpstream].
  */
 @UnstableApi
 class SabrDataSource(
@@ -19,6 +20,7 @@ class SabrDataSource(
 ) : DataSource {
 
     private var activeHandle: SabrProtocol.StreamHandle? = null
+    private var activeManifest: ByteArray? = null
     private var activeUri: Uri? = null
     private var position = 0L
     private var bytesRemaining = 0L
@@ -30,6 +32,19 @@ class SabrDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         val uriString = dataSpec.uri.toString()
+        val manifestBytes = LiveDashProtocol.manifestBytesForUri(uriString)
+        if (manifestBytes != null) {
+            activeManifest = manifestBytes
+            activeUri = dataSpec.uri
+            position = dataSpec.position.coerceIn(0L, manifestBytes.size.toLong())
+            val available = (manifestBytes.size.toLong() - position).coerceAtLeast(0L)
+            bytesRemaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+                available
+            } else {
+                minOf(available, dataSpec.length)
+            }
+            return bytesRemaining
+        }
         val handle = SabrProtocol.handleForUri(uriString)
         if (handle == null) {
             openedHttp = true
@@ -56,6 +71,15 @@ class SabrDataSource(
         if (openedHttp) return httpUpstream.read(buffer, offset, length)
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
+        val manifest = activeManifest
+        if (manifest != null) {
+            val wanted = minOf(length.toLong(), bytesRemaining).toInt()
+            if (wanted <= 0) return C.RESULT_END_OF_INPUT
+            System.arraycopy(manifest, position.toInt(), buffer, offset, wanted)
+            position += wanted
+            bytesRemaining -= wanted
+            return wanted
+        }
         val handle = activeHandle ?: return C.RESULT_END_OF_INPUT
 
         val wanted = if (bytesRemaining == C.LENGTH_UNSET.toLong()) {
@@ -86,6 +110,7 @@ class SabrDataSource(
     override fun close() {
         activeUri = null
         activeHandle = null
+        activeManifest = null
         if (openedHttp) {
             openedHttp = false
             httpUpstream.close()

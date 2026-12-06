@@ -2,14 +2,21 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.R
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -43,8 +50,22 @@ fun HistoryScreen(
     contentPadding: PaddingValues,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
+    onLoadMore: (() -> Unit)? = null,
+    loadingMore: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val currentSongs = (state as? UiState.Success)?.data
+    LaunchedEffect(listState, currentSongs?.size, onLoadMore, loadingMore) {
+        val loadMore = onLoadMore ?: return@LaunchedEffect
+        val size = currentSongs?.size ?: return@LaunchedEffect
+        if (size == 0 || loadingMore) return@LaunchedEffect
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { lastIndex ->
+                if (lastIndex >= (size - 5).coerceAtLeast(0)) {
+                    loadMore()
+                }
+            }
+    }
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -83,6 +104,18 @@ fun HistoryScreen(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         )
+                    }
+                }
+                if (loadingMore) {
+                    item(key = "history:loadingMore") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        }
                     }
                 }
             }

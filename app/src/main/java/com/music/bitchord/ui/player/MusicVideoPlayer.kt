@@ -35,6 +35,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.music.bitchord.data.Http
@@ -630,25 +631,31 @@ object MusicVideoEngine {
             }
             val exo = player ?: return@launch
             top()?.let { bindSurface(exo, it) }
-            val isHls = stream.isLive ||
+            val isDash = stream.mimeType.contains("dash", ignoreCase = true) ||
+                ".mpd" in stream.url ||
+                "/api/manifest/dash" in stream.url
+            val isHls = !isDash && (stream.isLive ||
                 stream.mimeType.contains("mpegURL", ignoreCase = true) ||
-                ".m3u8" in stream.url
+                ".m3u8" in stream.url)
             val httpFactory = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers)
-            val source = if (isHls) {
-                HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(stream.url))
-            } else {
-                val upstream = SabrDataSource.Factory(httpFactory)
-                ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(upstream, CHUNK_BYTES))
-                    .createMediaSource(MediaItem.fromUri(stream.url))
+            val dataFactory = SabrDataSource.Factory(httpFactory)
+            val source = when {
+                isDash -> DashMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
+                isHls -> HlsMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
+                else -> {
+                    ProgressiveMediaSource.Factory(ChunkedDataSource.Factory(dataFactory, CHUNK_BYTES))
+                        .createMediaSource(MediaItem.fromUri(stream.url))
+                }
             }
+            val isLiveStream = stream.isLive || isHls || isDash
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
-            loadedIsLive = isHls
+            loadedIsLive = isLiveStream
             val audioPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
             val start = if (awaitingFirstFrameForId == videoId && audioPos < 1_000L) 0L else audioPos
             bufferingSinceMs = 0L
-            if (isHls) {
+            if (isLiveStream) {
                 exo.setMediaSource(source)
             } else {
                 exo.setMediaSource(source, start)
@@ -668,7 +675,7 @@ object MusicVideoEngine {
         val audio = controller ?: return
         val exo = player ?: return
         val pos = audio.currentPosition.coerceAtLeast(0L)
-        if (abs(exo.currentPosition - pos) > 150L) {
+        if (!loadedIsLive && abs(exo.currentPosition - pos) > 150L) {
             exo.seekTo(pos)
         }
         exo.playWhenReady = true
