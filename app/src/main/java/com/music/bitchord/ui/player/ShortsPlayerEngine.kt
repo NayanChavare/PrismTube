@@ -169,6 +169,12 @@ object ShortsPlayerEngine {
     }
 
     private val listener = object : Player.Listener {
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                _isPlaying.value = false
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying || player?.playWhenReady == false) {
                 _isPlaying.value = isPlaying
@@ -221,6 +227,7 @@ object ShortsPlayerEngine {
                 .build(),
             true,
         )
+        .setHandleAudioBecomingNoisy(true)
         .build()
         .apply {
             repeatMode = Player.REPEAT_MODE_ONE

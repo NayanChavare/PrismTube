@@ -137,6 +137,10 @@ object MusicVideoEngine {
     private var holdHadPlayIntent: Boolean = false
     private var pendingHoldPauses: Int = 0
 
+    private fun canPlayWith(audio: Player): Boolean =
+        audio.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+            (audio.isPlaying || audio.playWhenReady)
+
     private fun pauseAudioForHold(audio: Player) {
         if (audio.isPlaying || audio.playWhenReady) {
             pendingHoldPauses++
@@ -251,6 +255,17 @@ object MusicVideoEngine {
                 pendingHoldPauses--
             }
         }
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                _playing.value = false
+            }
+            sync()
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                controller?.let(::canPlayWith) == true
+            ) {
+                startSync()
+            }
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val activeId = controller?.currentMediaItem?.mediaId
             if (isPlaying && activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
@@ -264,7 +279,7 @@ object MusicVideoEngine {
             val audio = controller ?: return
             val activeId = audio.currentMediaItem?.mediaId
             if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId &&
-                (audio.isPlaying || audio.playWhenReady)
+                canPlayWith(audio)
             ) {
                 holdHadPlayIntent = true
                 pauseAudioForHold(audio)
@@ -272,7 +287,7 @@ object MusicVideoEngine {
             }
             if (playbackState == Player.STATE_READY) {
                 sync()
-                if (audio.isPlaying || audio.playWhenReady) startSync()
+                if (canPlayWith(audio)) startSync()
             }
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -300,7 +315,7 @@ object MusicVideoEngine {
             bufferingSinceMs = 0L
             val targetMs = newPosition.positionMs.takeIf { isSeek }
             sync(forceSeek = isSeek, targetOverrideMs = targetMs)
-            if (controller?.isPlaying == true || controller?.playWhenReady == true) startSync()
+            if (controller?.let(::canPlayWith) == true) startSync()
         }
     }
 
@@ -332,7 +347,7 @@ object MusicVideoEngine {
             }
             bufferingSinceMs = 0L
             if (playbackState == Player.STATE_READY) {
-                if (loadedId != null && (controller?.isPlaying == true || controller?.playWhenReady == true)) {
+                if (loadedId != null && controller?.let(::canPlayWith) == true) {
                     sync()
                     startSync()
                 }
@@ -424,7 +439,7 @@ object MusicVideoEngine {
                 repaint()
             }
         }
-        if (loadedId == null) refresh() else if (controller?.isPlaying == true || awaitingFirstFrameForId == loadedId) startSync()
+        if (loadedId == null) refresh() else if (controller?.let(::canPlayWith) == true || awaitingFirstFrameForId == loadedId) startSync()
         return release@{
             val wasTop = top() === view
             surfaces.removeAll { it.view === view }
@@ -537,14 +552,20 @@ object MusicVideoEngine {
 
     private fun armAudioHold(videoId: String) {
         val audio = controller
-        val shouldPlay = audio?.let {
-            it.currentMediaItem?.mediaId == videoId && (it.isPlaying || it.playWhenReady)
-        } ?: true
+        if (audio != null && audio.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+            awaitingFirstFrameForId = null
+            holdHadPlayIntent = false
+            pendingHoldPauses = 0
+            holdTimeoutJob?.cancel()
+            holdTimeoutJob = null
+            return
+        }
+        val shouldPlay = audio?.let(::canPlayWith) ?: true
         val sameHold = awaitingFirstFrameForId == videoId
         awaitingFirstFrameForId = videoId
         val impliedIntent = shouldPlay || audio.currentMediaItem?.mediaId != videoId
         holdHadPlayIntent = if (sameHold) (holdHadPlayIntent || impliedIntent) else impliedIntent
-        if (audio != null && audio.currentMediaItem?.mediaId == videoId && (audio.isPlaying || audio.playWhenReady)) {
+        if (audio != null && audio.currentMediaItem?.mediaId == videoId && canPlayWith(audio)) {
             pauseAudioForHold(audio)
         }
         holdTimeoutJob?.cancel()
@@ -717,7 +738,9 @@ object MusicVideoEngine {
             exo.seekTo(pos)
         }
         exo.playWhenReady = true
-        if (resumePlay && ((loadedId == videoId && exo.playbackState != Player.STATE_IDLE) ||
+        if (resumePlay &&
+            audio.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+            ((loadedId == videoId && exo.playbackState != Player.STATE_IDLE) ||
                 videoId in noPicture || loadedId == null)
         ) {
             audio.play()
@@ -783,7 +806,12 @@ object MusicVideoEngine {
         val id = loadedId ?: return IDLE_SYNC_MS
         if (exo.playbackState == Player.STATE_IDLE) return IDLE_SYNC_MS
         if (loadedIsLive) {
-            exo.playWhenReady = audio.isPlaying || audio.playWhenReady
+            val shouldPlayLive = canPlayWith(audio)
+            exo.playWhenReady = shouldPlayLive
+            if (!shouldPlayLive) {
+                syncJob?.cancel()
+                syncJob = null
+            }
             return LIVE_SYNC_MS
         }
         if (awaitingFirstFrameForId == id) return SYNC_EVERY_MS
@@ -797,8 +825,8 @@ object MusicVideoEngine {
             if (forceSeek || (pausedDrift > 40L && now - lastSeekAt > 120L)) {
                 seek(exo, audioPos)
             }
-            if (!audio.playWhenReady) {
-                // Truly paused: align the exact frame once, then stop the polling loop to save battery.
+            if (!audio.playWhenReady || audio.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                // Truly paused or focus-suppressed (e.g. phone call): align once and stop polling to save battery.
                 syncJob?.cancel()
                 syncJob = null
                 return IDLE_SYNC_MS

@@ -11,6 +11,7 @@ import android.media.MediaMetadataRetriever
 import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.widget.Toast
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
@@ -616,6 +617,7 @@ class PlaybackService : MediaLibraryService() {
     private var currentAudioInputFormat: Format? = null
     private val outputDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+            if (addedDevices.none { isMediaAudioOutputDevice(it.type) }) return
             queueUndoRouteRevision++
             invalidateQueueUndo()
             // Plugging something in moves the music to it. Always — a choice
@@ -627,6 +629,7 @@ class PlaybackService : MediaLibraryService() {
             requestOutputReconfiguration()
         }
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            if (removedDevices.none { isMediaAudioOutputDevice(it.type) }) return
             queueUndoRouteRevision++
             invalidateQueueUndo()
             // A chosen output that has been unplugged is no longer a choice.
@@ -665,6 +668,9 @@ class PlaybackService : MediaLibraryService() {
      */
     private var configuredFloatOutput = false
     private var outputReconfigureJob: Job? = null
+    private var pendingOutputRebuild = false
+    private var deferredOutputReconfiguration = false
+    private var deferredOutputRebuild = false
 
     /**
      * One audio-processor set per player, because both carry per-sink state — a
@@ -1015,8 +1021,26 @@ class PlaybackService : MediaLibraryService() {
             checkQueueUndoValidity()
         }
 
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            notifyPlaybackSignal()
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                deferredOutputReconfiguration
+            ) {
+                val rebuild = deferredOutputRebuild
+                deferredOutputReconfiguration = false
+                deferredOutputRebuild = false
+                requestOutputReconfiguration(rebuild = rebuild)
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             notifyPlaybackSignal()
+            if (isPlaying && deferredOutputReconfiguration) {
+                val rebuild = deferredOutputRebuild
+                deferredOutputReconfiguration = false
+                deferredOutputRebuild = false
+                requestOutputReconfiguration(rebuild = rebuild)
+            }
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
@@ -8016,13 +8040,33 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun requestOutputReconfiguration(rebuild: Boolean = false) {
+        if (rebuild) pendingOutputRebuild = true
         outputReconfigureJob?.cancel()
         outputReconfigureJob = scope.launch {
+            delay(OUTPUT_RECONFIG_DEBOUNCE_MS)
             // Replacing two renderers during a blend would cut one half of it.
             // Wait for the short transition to settle, then swap the engine.
             while (crossfade?.isTransitioning() == true) delay(50)
+            var mode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+            var suppression = player?.playbackSuppressionReason ?: Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            if (suppression == Player.PLAYBACK_SUPPRESSION_REASON_NONE && isCallAudioMode(mode)) {
+                // Audio focus can return slightly before AudioManager finishes leaving call mode.
+                delay(OUTPUT_RECONFIG_DEBOUNCE_MS)
+                mode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+                suppression = player?.playbackSuppressionReason ?: Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            }
+            if (shouldDeferOutputReconfiguration(mode, suppression)) {
+                deferredOutputReconfiguration = true
+                if (pendingOutputRebuild) deferredOutputRebuild = true
+                pendingOutputRebuild = false
+                return@launch
+            }
+            val shouldRebuild = pendingOutputRebuild
+            pendingOutputRebuild = false
+            deferredOutputReconfiguration = false
+            deferredOutputRebuild = false
             val requestedFloat = shouldEnableFloatOutput()
-            if (requestedFloat == configuredFloatOutput && !rebuild) {
+            if (requestedFloat == configuredFloatOutput && !shouldRebuild) {
                 applyOutputRoute()
             } else {
                 rebuildPlayersForOutput(requestedFloat)
@@ -8042,7 +8086,8 @@ class PlaybackService : MediaLibraryService() {
         val items = List(oldActive.mediaItemCount) { oldActive.getMediaItemAt(it) }
         val index = oldActive.currentMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: 0
         val position = oldActive.currentPosition.coerceAtLeast(0L)
-        val playWhenReady = oldActive.playWhenReady
+        val suppressed = oldActive.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        val playWhenReady = oldActive.playWhenReady && !suppressed
         val repeatMode = oldActive.repeatMode
 
         oldActive.playWhenReady = false
@@ -10712,6 +10757,9 @@ class PlaybackService : MediaLibraryService() {
         /** Floor on the speed the window divides by, so a near-zero speed cannot stretch it to forever. */
         const val MIN_WINDOW_SPEED = 0.25f
 
+        /** How long to let rapid device/Bluetooth route updates settle before touching ExoPlayer sinks. */
+        private const val OUTPUT_RECONFIG_DEBOUNCE_MS = 220L
+
         /** Bounds on a track's normalization gain, in millibels: the range the platform LoudnessEnhancer this replaced accepted. */
         const val MIN_LOUDNESS_GAIN_MB = -1500
         const val MAX_LOUDNESS_GAIN_MB = 300
@@ -11099,6 +11147,21 @@ internal fun retireThenStart(oldActive: ExoPlayer, oldSpare: ExoPlayer, newActiv
     oldSpare.release()
     newActive.playWhenReady = playWhenReady
 }
+
+/** Telephony/call/earpiece endpoints should not clear media route selections or thrash media AudioTracks. */
+internal fun isMediaAudioOutputDevice(deviceType: Int): Boolean = AudioRouting.kindOf(deviceType) != null
+
+internal fun isCallAudioMode(audioMode: Int): Boolean = when (audioMode) {
+    AudioManager.MODE_RINGTONE,
+    AudioManager.MODE_IN_CALL,
+    AudioManager.MODE_IN_COMMUNICATION,
+    -> true
+    else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && audioMode == AudioManager.MODE_CALL_SCREENING
+}
+
+/** Defer AudioTrack/player output reconfiguration while a call or transient focus suppression is active. */
+internal fun shouldDeferOutputReconfiguration(audioMode: Int, playbackSuppressionReason: Int): Boolean =
+    playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || isCallAudioMode(audioMode)
 
 /** System/companion controllers that legitimately drive the media session. */
 private val TRUSTED_CONTROLLER_PACKAGES = setOf(
