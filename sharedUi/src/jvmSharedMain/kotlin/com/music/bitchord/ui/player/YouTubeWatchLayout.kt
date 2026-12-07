@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -89,16 +91,26 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.ui.components.VideoDurationBadge
+import com.music.bitchord.data.model.DescriptionLink
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.VideoComment
 import com.music.bitchord.data.model.VideoWatchInfo
+import com.music.bitchord.data.model.WatchChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -147,6 +159,8 @@ internal fun YouTubeWatchLayout(
     currentAudioLabel: String? = null,
     audioOverrideActive: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
+    autoplayEnabled: Boolean = true,
+    onToggleAutoplay: () -> Unit = {},
     isLive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -156,6 +170,7 @@ internal fun YouTubeWatchLayout(
     var refreshingUpNext by remember(song.videoId) { mutableStateOf(false) }
     var descriptionExpanded by remember(song.videoId) { mutableStateOf(false) }
     var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
+    var collaboratorPickerOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var holding2x by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<VideoSeekFeedback?>(null) }
@@ -242,16 +257,39 @@ internal fun YouTubeWatchLayout(
         if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
     }
 
-    val videoPlayerSurface: @Composable (Modifier) -> Unit = { videoModifier ->
+    val videoPlayerSurface: @Composable (Modifier, Dp?) -> Unit = { videoModifier, maxVideoHeight ->
         val velocityTracker = remember { VelocityTracker() }
         var videoRootOrigin by remember { mutableStateOf(Offset.Zero) }
         var heroBounds by remember { mutableStateOf(Rect.Zero) }
         var lastRootY by remember { mutableFloatStateOf(0f) }
         val heroCornerDp = lerpDp(if (twoColumnLayout) 12.dp else 0.dp, 8.dp, collapseT)
+        BoxWithConstraints(
+            modifier = videoModifier.zIndex(10f),
+            contentAlignment = Alignment.Center,
+        ) {
+            val aspect = playerContainerAspect
+            val fullHeight = maxWidth / aspect
+            val boundedHeight = if (maxVideoHeight != null && fullHeight > maxVideoHeight) maxVideoHeight else fullHeight
+            val frameWidth = (boundedHeight * aspect).coerceAtMost(maxWidth)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(boundedHeight)
+                    .then(
+                        if (twoColumnLayout) {
+                            Modifier
+                                .clip(RoundedCornerShape(heroCornerDp))
+                                .background(Color.Black.copy(alpha = bgAlpha))
+                        } else {
+                            Modifier.background(Color.Black.copy(alpha = bgAlpha))
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
         Box(
-            modifier = videoModifier
-                .zIndex(10f)
-                .aspectRatio(playerContainerAspect)
+            modifier = Modifier
+                .width(frameWidth)
+                .height(boundedHeight)
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
                         val origin = coords.positionInRoot()
@@ -506,52 +544,86 @@ internal fun YouTubeWatchLayout(
             }
             }
         }
+            }
+        }
     }
 
-    val channelName = watchInfo?.channelName?.ifBlank { null } ?: song.artist.ifBlank { "YouTube Channel" }
-    val channelId = watchInfo?.channelId ?: song.artistId
+    val collaborators = watchInfo?.channels.orEmpty()
+    val rawFallbackArtist = song.artist.substringBefore(" • ").trim()
+    val channelName = watchInfo?.channelName?.ifBlank { null }
+        ?: rawFallbackArtist.ifBlank { "YouTube Channel" }
+    val channelId = watchInfo?.channelId ?: song.artistId ?: collaborators.firstOrNull()?.channelId
+
+    if (collaboratorPickerOpen && collaborators.size > 1) {
+        WatchCollaboratorsDialog(
+            channels = collaborators,
+            onDismiss = { collaboratorPickerOpen = false },
+            onSelect = { selected ->
+                collaboratorPickerOpen = false
+                onOpenChannel(selected.channelId, selected.name)
+            },
+        )
+    }
+
     val renderMetaItems: LazyListScope.() -> Unit = {
         item(key = "watch-header") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { descriptionExpanded = !descriptionExpanded }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                        maxLines = if (descriptionExpanded) Int.MAX_VALUE else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = if (descriptionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 6.dp, top = 2.dp),
-                    )
-                }
-                val meta = listOfNotNull(
-                    watchInfo?.viewCountText,
-                    watchInfo?.publishedText,
-                ).joinToString(" • ")
-                if (meta.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { descriptionExpanded = !descriptionExpanded },
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = if (descriptionExpanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = if (descriptionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                        )
+                    }
+                    val meta = listOfNotNull(
+                        watchInfo?.viewCountText,
+                        watchInfo?.publishedText,
+                    ).joinToString(" • ")
+                    if (meta.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.65f),
+                        )
+                    }
                 }
                 if (descriptionExpanded && !watchInfo?.description.isNullOrBlank()) {
                     Spacer(Modifier.height(10.dp))
-                    Text(
+                    LinkedDescriptionText(
                         text = watchInfo?.description.orEmpty(),
+                        links = watchInfo?.descriptionLinks.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.82f),
+                        color = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Show less",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { descriptionExpanded = false }
+                            .padding(vertical = 4.dp),
                     )
                 }
             }
@@ -561,54 +633,75 @@ internal fun YouTubeWatchLayout(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenChannel(channelId, channelName) }
+                    .clickable {
+                        if (collaborators.size > 1) {
+                            collaboratorPickerOpen = true
+                        } else {
+                            onOpenChannel(channelId, channelName)
+                        }
+                    }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val avatar = remember(song.videoId, song.channelAvatarUrl, channelId, watchInfo?.channelAvatarUrl) {
-                    watchInfo?.channelAvatarUrl?.takeIf { it.isNotBlank() }
-                        ?: song.channelAvatarUrl?.takeIf { it.isNotBlank() }
-                        ?: YtMusicRepository.cachedChannelAvatar(channelId)
-                }
-                if (!avatar.isNullOrBlank()) {
-                    AsyncImage(
-                        model = avatar,
-                        contentDescription = channelName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.1f)),
-                    )
-                } else {
+                if (collaborators.size > 1) {
+                    val stacked = collaborators.take(3)
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
+                            .width((36 + (stacked.size - 1) * 20).dp)
+                            .height(38.dp),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(
-                            text = channelName.first().uppercaseChar().toString(),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                        )
+                        stacked.forEachIndexed { idx, ch ->
+                            WatchChannelAvatar(
+                                avatarUrl = ch.avatarUrl,
+                                fallbackInitial = ch.name.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                                modifier = Modifier
+                                    .offset(x = (idx * 20).dp)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .border(2.dp, Color(0xFF0B0B0D), CircleShape),
+                            )
+                        }
                     }
+                } else {
+                    val avatar = remember(song.videoId, song.channelAvatarUrl, channelId, watchInfo?.channelAvatarUrl) {
+                        watchInfo?.channelAvatarUrl?.takeIf { it.isNotBlank() }
+                            ?: song.channelAvatarUrl?.takeIf { it.isNotBlank() }
+                            ?: YtMusicRepository.cachedChannelAvatar(channelId)
+                    }
+                    WatchChannelAvatar(
+                        avatarUrl = avatar,
+                        fallbackInitial = channelName.first().uppercaseChar().toString(),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape),
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = channelName,
+                        text = if (collaborators.size > 1) {
+                            collaborators.joinToString(" & ") { it.name }
+                        } else {
+                            channelName
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    watchInfo?.subscriberCountText?.let { subs ->
+                    val subtitle = if (collaborators.size > 1) {
+                        "${collaborators.size} channels • Tap to choose"
+                    } else {
+                        watchInfo?.subscriberCountText
+                    }
+                    subtitle?.let { sub ->
                         Text(
-                            text = subs,
+                            text = sub,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -621,9 +714,23 @@ internal fun YouTubeWatchLayout(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
+                    val info = watchInfo
+                    val watchLikeLabel = remember(
+                        info?.likeCountText,
+                        info?.likedCountText,
+                        info?.likeStatus,
+                        likeStatus,
+                    ) {
+                        com.music.bitchord.data.model.LikeCountFormatter.adjustedLabel(
+                            baseCountText = info?.likeCountText,
+                            likedCountText = info?.likedCountText,
+                            baseLiked = info?.likeStatus == LikeStatus.LIKE,
+                            isLiked = likeStatus == LikeStatus.LIKE,
+                        )
+                    }
                     WatchActionChip(
                         icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
-                        label = watchInfo?.likeCountText ?: "Like",
+                        label = watchLikeLabel,
                         highlighted = likeStatus == LikeStatus.LIKE,
                         onClick = onToggleLike,
                     )
@@ -675,6 +782,7 @@ internal fun YouTubeWatchLayout(
     }
 
     if (twoColumnLayout) {
+        val landscapeMaxVideoHeight = (windowHeight * 0.54f).coerceAtLeast(200.dp)
         Row(
             modifier = modifier
                 .fillMaxSize()
@@ -686,80 +794,49 @@ internal fun YouTubeWatchLayout(
         ) {
             Column(
                 modifier = Modifier
-                    .weight(0.66f)
+                    .weight(0.60f)
                     .fillMaxHeight()
                     .zIndex(10f),
             ) {
-                videoPlayerSurface(Modifier.fillMaxWidth())
-                if (commentsOpen) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF141418))
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .graphicsLayer { alpha = detailsAlpha },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = listOfNotNull("Comments", watchInfo?.commentCountText).joinToString(" • "),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { commentsOpen = false }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = Color.White)
-                        }
-                    }
-                    VideoCommentsContent(
-                        continuation = watchInfo?.commentsContinuation,
-                        videoId = song.videoId,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(bottom = bottomInset)
-                            .graphicsLayer { alpha = detailsAlpha },
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .graphicsLayer { alpha = detailsAlpha },
-                        contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
-                    ) {
-                        renderMetaItems()
-                        item(key = "watch-tablet-comments-teaser") {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color.White.copy(alpha = 0.08f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { commentsOpen = true },
+                videoPlayerSurface(Modifier.fillMaxWidth(), landscapeMaxVideoHeight)
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = detailsAlpha },
+                    contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+                ) {
+                    renderMetaItems()
+                    item(key = "watch-tablet-comments-teaser") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (commentsOpen) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { commentsOpen = !commentsOpen },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Comment,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = if (watchInfo?.commentCountText != null) {
-                                            "View comments (${watchInfo?.commentCountText})"
-                                        } else {
-                                            "Tap to view comments"
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = Color.White,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Comment,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = when {
+                                        commentsOpen -> "Viewing comments • Tap to show Up next"
+                                        watchInfo?.commentCountText != null -> "View comments (${watchInfo?.commentCountText})"
+                                        else -> "Tap to view comments"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = Color.White,
+                                )
                             }
                         }
                     }
@@ -767,33 +844,55 @@ internal fun YouTubeWatchLayout(
             }
             Column(
                 modifier = Modifier
-                    .weight(0.34f)
+                    .weight(0.40f)
                     .fillMaxHeight()
                     .graphicsLayer { alpha = detailsAlpha },
             ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
-                ) {
-                    if (upNext.isNotEmpty()) {
-                        item(key = "watch-upnext-tablet") {
-                            UpNextHeader(
-                                horizontalPadding = 8.dp,
-                                refreshing = refreshingUpNext,
-                                onRefresh = refreshUpNextOnly,
-                            )
-                        }
-                        items(
-                            items = upNext,
-                            key = { "upnext:${it.videoId}" },
-                        ) { video ->
-                            val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
-                            UpNextVideoCard(
-                                video = video,
-                                horizontalPadding = 8.dp,
-                                onClick = { onPlayRelated(video) },
-                                onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
-                            )
+                if (commentsOpen) {
+                    WatchCommentsHeader(
+                        commentCountText = watchInfo?.commentCountText,
+                        onClose = { commentsOpen = false },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF141418))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                    VideoCommentsContent(
+                        continuation = watchInfo?.commentsContinuation,
+                        videoId = song.videoId,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(bottom = bottomInset),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
+                    ) {
+                        if (upNext.isNotEmpty()) {
+                            item(key = "watch-upnext-tablet") {
+                                UpNextHeader(
+                                    horizontalPadding = 8.dp,
+                                    autoplayEnabled = autoplayEnabled,
+                                    onToggleAutoplay = onToggleAutoplay,
+                                    refreshing = refreshingUpNext,
+                                    onRefresh = refreshUpNextOnly,
+                                )
+                            }
+                            items(
+                                items = upNext,
+                                key = { "upnext:${it.videoId}" },
+                            ) { video ->
+                                val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
+                                UpNextVideoCard(
+                                    video = video,
+                                    horizontalPadding = 8.dp,
+                                    onClick = { onPlayRelated(video) },
+                                    onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
+                                )
+                            }
                         }
                     }
                 }
@@ -809,27 +908,23 @@ internal fun YouTubeWatchLayout(
             .nestedScroll(watchPullNestedScroll)
             .statusBarsPadding(),
     ) {
-        videoPlayerSurface(Modifier.fillMaxWidth())
+        val portraitMaxVideoHeight = if (commentsOpen) {
+            (windowHeight * 0.36f).coerceAtLeast(180.dp)
+        } else {
+            (windowHeight * 0.56f).coerceAtLeast(220.dp)
+        }
+        videoPlayerSurface(Modifier.fillMaxWidth(), portraitMaxVideoHeight)
 
         if (commentsOpen) {
-            Row(
+            WatchCommentsHeader(
+                commentCountText = watchInfo?.commentCountText,
+                onClose = { commentsOpen = false },
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF141418))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .graphicsLayer { alpha = detailsAlpha },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = listOfNotNull("Comments", watchInfo?.commentCountText).joinToString(" • "),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { commentsOpen = false }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = Color.White)
-                }
-            }
+            )
             VideoCommentsContent(
                 continuation = watchInfo?.commentsContinuation,
                 videoId = song.videoId,
@@ -889,6 +984,8 @@ internal fun YouTubeWatchLayout(
                 item(key = "watch-upnext-header") {
                     UpNextHeader(
                         horizontalPadding = 16.dp,
+                        autoplayEnabled = autoplayEnabled,
+                        onToggleAutoplay = onToggleAutoplay,
                         refreshing = refreshingUpNext,
                         onRefresh = refreshUpNextOnly,
                     )
@@ -946,6 +1043,8 @@ private fun WatchActionChip(
 @Composable
 private fun UpNextHeader(
     horizontalPadding: Dp,
+    autoplayEnabled: Boolean,
+    onToggleAutoplay: () -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
 ) {
@@ -954,6 +1053,7 @@ private fun UpNextHeader(
             .fillMaxWidth()
             .padding(start = horizontalPadding, end = (horizontalPadding - 8.dp).coerceAtLeast(4.dp), top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = "Up next",
@@ -961,6 +1061,20 @@ private fun UpNextHeader(
             color = Color.White,
             modifier = Modifier.weight(1f),
         )
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = if (autoplayEnabled) Color.White else Color.White.copy(alpha = 0.12f),
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onToggleAutoplay),
+        ) {
+            Text(
+                text = if (autoplayEnabled) "Autoplay On" else "Autoplay Off",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = if (autoplayEnabled) Color.Black else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
         IconButton(
             onClick = onRefresh,
             enabled = !refreshing,
@@ -1226,6 +1340,204 @@ fun VideoCommentsContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WatchChannelAvatar(
+    avatarUrl: String?,
+    fallbackInitial: String,
+    modifier: Modifier = Modifier,
+) {
+    if (!avatarUrl.isNullOrBlank()) {
+        AsyncImage(
+            model = avatarUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.background(Color.White.copy(alpha = 0.1f)),
+        )
+    } else {
+        Box(
+            modifier = modifier.background(Color.White.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = fallbackInitial,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WatchCollaboratorsDialog(
+    channels: List<WatchChannel>,
+    onDismiss: () -> Unit,
+    onSelect: (WatchChannel) -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xFF18181E),
+            contentColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Channels",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                    }
+                }
+                channels.forEach { ch ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .clickable { onSelect(ch) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        WatchChannelAvatar(
+                            avatarUrl = ch.avatarUrl,
+                            fallbackInitial = ch.name.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = ch.name,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            ch.subtitle?.let { sub ->
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val PLAIN_URL_REGEX = Regex("""(?:https?://|www\.)[^\s<>()\[\]"']+""")
+
+/**
+ * Renders description text with tappable hyperlinks (both explicit Innertube command runs
+ * and plain URLs) that launch the system browser.
+ */
+@Composable
+fun LinkedDescriptionText(
+    text: String,
+    links: List<DescriptionLink> = emptyList(),
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val linkColor = Color(0xFF6BB5FF)
+    val annotated: AnnotatedString = remember(text, links, linkColor) {
+        buildAnnotatedString {
+            append(text)
+            val added = mutableListOf<IntRange>()
+            links.forEach { link ->
+                val start = link.startIndex
+                val end = link.startIndex + link.length
+                if (start in 0 until text.length && end in (start + 1)..text.length) {
+                    val normalizedUrl = if (link.url.startsWith("http://") || link.url.startsWith("https://")) {
+                        link.url
+                    } else if (link.url.startsWith("/")) {
+                        "https://www.youtube.com${link.url}"
+                    } else {
+                        "https://${link.url}"
+                    }
+                    addLink(
+                        LinkAnnotation.Url(
+                            url = normalizedUrl,
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = linkColor,
+                                    textDecoration = TextDecoration.Underline,
+                                ),
+                            ),
+                        ),
+                        start = start,
+                        end = end,
+                    )
+                    added += start until end
+                }
+            }
+            for (match in PLAIN_URL_REGEX.findAll(text)) {
+                val raw = match.value.trimEnd('.', ',', ';', ':', '!', '?')
+                if (raw.isEmpty()) continue
+                val start = match.range.first
+                val end = start + raw.length
+                val overlaps = added.any { existing -> start < existing.last + 1 && end > existing.first }
+                if (overlaps) continue
+                val url = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+                addLink(
+                    LinkAnnotation.Url(
+                        url = url,
+                        styles = TextLinkStyles(
+                            style = SpanStyle(
+                                color = linkColor,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                        ),
+                    ),
+                    start = start,
+                    end = end,
+                )
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        style = style.copy(color = color),
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun WatchCommentsHeader(
+    commentCountText: String?,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = listOfNotNull("Comments", commentCountText).joinToString(" • "),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onClose) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = Color.White)
         }
     }
 }

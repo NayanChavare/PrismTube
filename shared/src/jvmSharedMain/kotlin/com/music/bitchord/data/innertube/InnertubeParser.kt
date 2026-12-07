@@ -9,6 +9,7 @@ import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.completeArtistCredits
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.DescriptionLink
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.LikeStatus
@@ -30,6 +31,7 @@ import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.VideoComment
 import com.music.bitchord.data.model.VideoCommentsResult
 import com.music.bitchord.data.model.VideoWatchInfo
+import com.music.bitchord.data.model.WatchChannel
 import com.music.bitchord.data.model.WatchTarget
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -668,10 +670,11 @@ object InnertubeParser {
             .firstNotNullOfOrNull { it.o("segmentedLikeDislikeButtonViewModel") }
             .o("likeButtonViewModel").o("likeButtonViewModel")
         val likeButton = likeVm.o("toggleButtonViewModel").o("toggleButtonViewModel")
-        val likeCountText = likeButton.o("defaultButtonViewModel").o("buttonViewModel").s("title")
-            ?.takeIf { it.isNotBlank() }
-            ?: likeButton.o("toggledButtonViewModel").o("buttonViewModel").s("title")
-                ?.takeIf { it.isNotBlank() }
+        val defaultButton = likeButton.o("defaultButtonViewModel").o("buttonViewModel")
+        val toggledButton = likeButton.o("toggledButtonViewModel").o("buttonViewModel")
+        val likeFactoid = factoidLikeCount(response)
+        val defaultLikeCount = extractButtonLikeCount(defaultButton) ?: likeFactoid
+        val toggledLikeCount = extractButtonLikeCount(toggledButton) ?: likeFactoid
         val likeStateEntity = likeVm.o("likeStatusEntity")
         val likeStateEntityKey = likeVm.s("likeStatusEntityKey")
         val mutations = response.o("frameworkUpdates").o("entityBatchUpdate").a("mutations").orEmpty()
@@ -688,13 +691,30 @@ object InnertubeParser {
             matchedLikeStatus == "DISLIKE" -> LikeStatus.DISLIKE
             else -> null
         }
+        val likeCountText = if (remoteLikeStatus == LikeStatus.LIKE) {
+            toggledLikeCount ?: defaultLikeCount
+        } else {
+            defaultLikeCount ?: toggledLikeCount
+        }
+        val likedCountText = toggledLikeCount ?: defaultLikeCount
+        val collaborators = parseCollaboratorChannels(owner)
+        val stackAvatars = owner.o("avatarStack").o("avatarStackViewModel").a("avatars").orEmpty()
+            .mapNotNull { it.o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url") }
         val channelId = owner.o("navigationEndpoint").o("browseEndpoint").s("browseId")
             ?: secondary.o("subscribeButton").o("subscribeButtonRenderer").s("channelId")
+            ?: collaborators.firstOrNull()?.channelId
         val channelName = owner.o("title").webText().takeIf { it.isNotBlank() }
+            ?: owner.o("attributedTitle").s("content")?.takeIf { it.isNotBlank() }
+            ?: collaborators.takeIf { it.isNotEmpty() }?.joinToString(" & ") { it.name }
         val channelAvatar = owner.o("thumbnail").a("thumbnails").best()
+            ?: collaborators.firstOrNull()?.avatarUrl
+            ?: stackAvatars.firstOrNull()
         val subCount = owner.o("subscriberCountText").webText().takeIf { it.isNotBlank() }
-        val description = secondary.o("attributedDescription").s("content")
+            ?: collaborators.takeIf { it.size == 1 }?.firstOrNull()?.subtitle
+        val attributedDesc = secondary.o("attributedDescription")
+        val description = attributedDesc.s("content")
             ?: secondary.o("description").webText()
+        val descriptionLinks = extractDescriptionLinks(attributedDesc)
 
         val contents = response.o("contents").o("twoColumnWatchNextResults")
             .o("results").o("results").a("contents").orEmpty()
@@ -722,6 +742,7 @@ object InnertubeParser {
             title = videoTitle,
             description = description,
             likeCountText = likeCountText,
+            likedCountText = likedCountText,
             commentCountText = commentCount,
             viewCountText = viewCountText,
             publishedText = publishedText,
@@ -729,6 +750,8 @@ object InnertubeParser {
             channelName = channelName,
             channelAvatarUrl = channelAvatar,
             subscriberCountText = subCount,
+            channels = collaborators,
+            descriptionLinks = descriptionLinks,
             commentsContinuation = commentsContinuation,
             relatedVideos = parseWebNextRelated(response),
             likeStatus = remoteLikeStatus,
@@ -944,12 +967,17 @@ object InnertubeParser {
             .o("decoratedAvatarViewModel").o("decoratedAvatarViewModel")
             .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
             ?: header.o("channelThumbnail").a("thumbnails").best()
-        val defaultLikeCount = likeButton.o("defaultButtonViewModel").o("buttonViewModel").s("title")
-            ?.takeIf { it.isNotBlank() }
-        val toggledLikeCount = likeButton.o("toggledButtonViewModel").o("buttonViewModel").s("title")
-            ?.takeIf { it.isNotBlank() }
-        val rendererLikeCount = overlay.o("likeButton").o("likeButtonRenderer").o("likeCountText").webText()
-            .takeIf { it.isNotBlank() }
+        val defaultButton = likeButton.o("defaultButtonViewModel").o("buttonViewModel")
+        val toggledButton = likeButton.o("toggledButtonViewModel").o("buttonViewModel")
+        val likeFactoid = factoidLikeCount(response)
+        val defaultLikeCount = extractButtonLikeCount(defaultButton)
+        val toggledLikeCount = extractButtonLikeCount(toggledButton)
+        val rendererLikeObj = overlay.o("likeButton").o("likeButtonRenderer")
+        val rendererLikeCount = com.music.bitchord.data.model.LikeCountFormatter.cleanTitle(
+            rendererLikeObj.o("likeCountText").webText(),
+        ) ?: (rendererLikeObj?.get("likeCount") as? JsonPrimitive)?.contentOrNull?.takeIf {
+            it.isNotBlank() && it != "0"
+        } ?: likeFactoid
         val shortMutations = response.o("frameworkUpdates").o("entityBatchUpdate").a("mutations").orEmpty()
         val shortLikeStatus = when {
             (likeButton?.get("isToggled") as? JsonPrimitive)?.booleanOrNull == true -> LikeStatus.LIKE
@@ -987,13 +1015,18 @@ object InnertubeParser {
                     null
                 }
             }
+        var descObj: JsonObject? = null
         val desc = response.a("engagementPanels").orEmpty()
             .firstNotNullOfOrNull { panel ->
                 val body = collectRenderers(panel, "expandableVideoDescriptionBodyRenderer").firstOrNull()
-                body?.o("attributedDescriptionBodyText")?.s("content")?.takeIf { it.isNotBlank() }
+                val attrBody = body?.o("attributedDescriptionBodyText")?.takeIf { !it.s("content").isNullOrBlank() }
+                val attrDesc = body?.o("attributedDescription")?.takeIf { !it.s("content").isNullOrBlank() }
+                descObj = attrBody ?: attrDesc
+                attrBody?.s("content")
                     ?: body?.o("descriptionBodyText")?.webText()?.takeIf { it.isNotBlank() }
-                    ?: body?.o("attributedDescription")?.s("content")?.takeIf { it.isNotBlank() }
+                    ?: attrDesc?.s("content")
             } ?: header.o("timestampText").webText().takeIf { it.isNotBlank() }
+        val shortDescLinks = extractDescriptionLinks(descObj)
         return ShortVideo(
             videoId = entry.videoId,
             title = title,
@@ -1005,9 +1038,98 @@ object InnertubeParser {
             likedCountText = likedCountText,
             playerParams = entry.playerParams,
             description = desc,
+            descriptionLinks = shortDescLinks,
             commentsContinuation = commentsToken,
             likeStatus = shortLikeStatus,
         )
+    }
+
+    private fun parseCollaboratorChannels(owner: JsonObject?): List<WatchChannel> {
+        val dialogRoot = owner?.o("navigationEndpoint")?.o("showDialogCommand") ?: return emptyList()
+        val stackAvatars = owner.o("avatarStack").o("avatarStackViewModel").a("avatars").orEmpty()
+            .mapNotNull { it.o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url") }
+        val out = mutableListOf<WatchChannel>()
+        val seen = HashSet<String>()
+        for (item in collectRenderers(dialogRoot, "listItemViewModel")) {
+            val browseId = item.o("title").a("commandRuns")
+                ?.firstNotNullOfOrNull { it.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId") }
+                ?: item.o("rendererContext").o("commandContext").o("onTap")
+                    .o("innertubeCommand").o("browseEndpoint").s("browseId")
+                ?: item.o("trailingAccessory").o("buttonViewModel").o("onTap")
+                    .o("innertubeCommand").o("browseEndpoint").s("browseId")
+                ?: continue
+            val name = item.o("title").s("content")?.trim()?.takeIf { it.isNotBlank() } ?: continue
+            if (!seen.add(browseId)) continue
+            val avatar = item.o("leadingAccessory").o("avatarViewModel").o("image").a("sources")
+                ?.lastOrNull().s("url")
+                ?: stackAvatars.getOrNull(out.size)
+            val subtitle = item.o("subtitle").s("content")
+                ?.replace(Regex("[\u200E\u200F\u2068\u2069]"), "")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+            out += WatchChannel(
+                name = name,
+                channelId = browseId,
+                avatarUrl = avatar,
+                subtitle = subtitle,
+            )
+        }
+        return out
+    }
+
+    private fun extractDescriptionLinks(attributed: JsonObject?): List<DescriptionLink> {
+        val content = attributed?.s("content") ?: return emptyList()
+        val runs = attributed.a("commandRuns") ?: return emptyList()
+        val out = mutableListOf<DescriptionLink>()
+        for (el in runs) {
+            val obj = el as? JsonObject ?: continue
+            val start = (obj["startIndex"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: continue
+            val len = (obj["length"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: continue
+            if (start < 0 || len <= 0 || start + len > content.length) continue
+            val cmd = obj.o("onTap").o("innertubeCommand") ?: continue
+            val rawUrl = cmd.o("urlEndpoint").s("url")
+                ?: cmd.o("commandMetadata").o("webCommandMetadata")
+                    .takeIf { it.s("webPageType") == "WEB_PAGE_TYPE_UNKNOWN" }
+                    ?.s("url")
+                ?: continue
+            val resolved = unwrapYouTubeRedirect(rawUrl) ?: continue
+            out += DescriptionLink(startIndex = start, length = len, url = resolved)
+        }
+        return out
+    }
+
+    private fun unwrapYouTubeRedirect(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val normalized = if (trimmed.startsWith("/redirect")) "https://www.youtube.com$trimmed" else trimmed
+        if (normalized.contains("youtube.com/redirect")) {
+            val query = normalized.substringAfter('?', "")
+            for (part in query.split('&')) {
+                if (part.startsWith("q=")) {
+                    val decoded = runCatching {
+                        java.net.URLDecoder.decode(part.removePrefix("q="), "UTF-8")
+                    }.getOrNull()
+                    if (!decoded.isNullOrBlank()) return decoded
+                }
+            }
+        }
+        return normalized
+    }
+
+    private fun extractButtonLikeCount(buttonModel: JsonObject?): String? =
+        com.music.bitchord.data.model.LikeCountFormatter.cleanTitle(buttonModel.s("title"))
+            ?: com.music.bitchord.data.model.LikeCountFormatter.extractFromAccessibility(buttonModel.s("accessibilityText"))
+
+    private fun factoidLikeCount(response: JsonObject): String? {
+        for (f in collectRenderers(response, "factoidRenderer")) {
+            val label = f.o("label").s("simpleText") ?: f.o("label").webText()
+            if (label.equals("Likes", ignoreCase = true) || label.equals("Like", ignoreCase = true)) {
+                val value = f.o("value").s("simpleText") ?: f.o("value").webText()
+                val clean = com.music.bitchord.data.model.LikeCountFormatter.cleanTitle(value)
+                if (clean != null && clean != "0") return clean
+            }
+        }
+        return null
     }
 
     private fun parseWebVideoItem(renderer: JsonObject?): ShelfItem? {
@@ -1053,6 +1175,8 @@ object InnertubeParser {
             .joinToString(" • ")
         val avatar = metadata.o("image").o("decoratedAvatarViewModel")
             .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
+            ?: metadata.o("image").o("avatarStackViewModel").a("avatars")
+                ?.firstOrNull()?.o("avatarViewModel")?.o("image")?.a("sources")?.lastOrNull().s("url")
         val channelId = song.artistId
             ?: metadata.o("image").o("decoratedAvatarViewModel")
                 .o("rendererContext").o("commandContext").o("onTap")
@@ -1126,6 +1250,8 @@ object InnertubeParser {
         val fullArtist = parts.joinToString(" • ")
         val avatar = metadata.o("image").o("decoratedAvatarViewModel")
             .o("avatar").o("avatarViewModel").o("image").a("sources")?.lastOrNull().s("url")
+            ?: metadata.o("image").o("avatarStackViewModel").a("avatars")
+                ?.firstOrNull()?.o("avatarViewModel")?.o("image")?.a("sources")?.lastOrNull().s("url")
         val channelId = metadata.o("image").o("decoratedAvatarViewModel")
             .o("rendererContext").o("commandContext").o("onTap")
             .o("innertubeCommand").o("browseEndpoint").s("browseId")

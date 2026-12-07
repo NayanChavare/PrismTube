@@ -509,6 +509,21 @@ data class ShelfItem(
     val channelId: String? = null,
 )
 
+/** A clickable external or rich link inside a video or Short description. */
+data class DescriptionLink(
+    val startIndex: Int,
+    val length: Int,
+    val url: String,
+)
+
+/** One channel (creator or collaborator) credited on a YouTube video watch page. */
+data class WatchChannel(
+    val name: String,
+    val channelId: String? = null,
+    val avatarUrl: String? = null,
+    val subtitle: String? = null,
+)
+
 /** A vertical YouTube Short item parsed from `reel_watch_sequence` / `reel_item_watch`. */
 data class ShortVideo(
     val videoId: String,
@@ -521,6 +536,7 @@ data class ShortVideo(
     val likedCountText: String? = null,
     val playerParams: String? = null,
     val description: String? = null,
+    val descriptionLinks: List<DescriptionLink> = emptyList(),
     val commentsContinuation: String? = null,
     val likeStatus: LikeStatus = LikeStatus.INDIFFERENT,
 ) {
@@ -569,6 +585,7 @@ data class VideoWatchInfo(
     val title: String? = null,
     val description: String = "",
     val likeCountText: String? = null,
+    val likedCountText: String? = null,
     val commentCountText: String? = null,
     val viewCountText: String? = null,
     val publishedText: String? = null,
@@ -576,6 +593,8 @@ data class VideoWatchInfo(
     val channelName: String? = null,
     val channelAvatarUrl: String? = null,
     val subscriberCountText: String? = null,
+    val channels: List<WatchChannel> = emptyList(),
+    val descriptionLinks: List<DescriptionLink> = emptyList(),
     val commentsContinuation: String? = null,
     val relatedVideos: List<Song> = emptyList(),
     val likeStatus: LikeStatus? = null,

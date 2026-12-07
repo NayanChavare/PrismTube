@@ -226,6 +226,8 @@
     <string name="automix_mode_balanced_subtitle">2 iş parçacığı · hız, ısı ve pil arasında önerilen denge</string>
     <string name="automix_mode_performance">Performans</string>
     <string name="automix_mode_performance_subtitle">4 iş parçacığı · en hızlı analiz · daha yüksek ısı ve pil kullanımı</string>
+    <string name="autoplay_up_next">Sıradaki videoları otomatik oynat</string>
+    <string name="autoplay_up_next_subtitle">Geçerli video bittiğinde ilgili videoları otomatik olarak oynat</string>
     <string name="skip_silence">Sessizliği atla</string>
     <string name="skip_silence_subtitle">Bir saniyeden uzun boşlukları kırp</string>
     <string name="skip_silence_float_subtitle">32 bit float çıkışta kullanılamaz</string>

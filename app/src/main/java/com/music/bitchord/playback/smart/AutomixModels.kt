@@ -93,7 +93,8 @@ object AutomixModels {
     fun install(context: Context) {
         synchronized(lock) {
             if (filesDir != null) return
-            filesDir = context.applicationContext.filesDir
+            val app = context.applicationContext ?: return
+            filesDir = app.filesDir
         }
         if (ALL.all(::isPresent)) _state.value = State.Ready
         scope.launch {

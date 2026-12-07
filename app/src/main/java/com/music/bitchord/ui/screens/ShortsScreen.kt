@@ -201,8 +201,18 @@ fun ShortsScreen(
                     .fillMaxSize()
                     .background(Color.Black),
             ) { page ->
-                val short = shorts[page]
+                val rawShort = shorts[page]
                 val isActive = page == pagerState.currentPage
+                var detailOverride by remember(rawShort.videoId) { mutableStateOf<ShortVideo?>(null) }
+                val short = detailOverride ?: rawShort
+                LaunchedEffect(rawShort.videoId, isActive) {
+                    if (!isActive || detailOverride != null) return@LaunchedEffect
+                    if (rawShort.likeCountText == null && rawShort.description == null) {
+                        YtMusicRepository.youtubeShortDetails(rawShort).getOrNull()?.let { enriched ->
+                            detailOverride = enriched
+                        }
+                    }
+                }
                 var captionTracks by remember(short.videoId) {
                     mutableStateOf<List<VideoCaptionTrack>>(emptyList())
                 }
@@ -212,16 +222,17 @@ fun ShortsScreen(
                 var captionCues by remember(selectedCaption?.baseUrl) {
                     mutableStateOf<List<VideoCaptionCue>>(emptyList())
                 }
-                LaunchedEffect(short.videoId, isActive) {
-                    if (!isActive) return@LaunchedEffect
+                LaunchedEffect(short.videoId, isActive, preferredCaptionLang) {
+                    val lang = preferredCaptionLang
+                    if (!isActive || lang == null) {
+                        selectedCaption = null
+                        return@LaunchedEffect
+                    }
                     val tracks = YtMusicRepository.youtubeCaptions(short.videoId).getOrNull().orEmpty()
                     captionTracks = tracks
-                    val lang = preferredCaptionLang
-                    selectedCaption = if (lang != null) {
-                        tracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
-                            ?: tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
-                            ?: tracks.firstOrNull()
-                    } else null
+                    selectedCaption = tracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+                        ?: tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
+                        ?: tracks.firstOrNull()
                 }
                 LaunchedEffect(selectedCaption?.baseUrl) {
                     val track = selectedCaption
@@ -473,7 +484,7 @@ private fun ShortVideoPage(
     val baseLiked = short.likeStatus == LikeStatus.LIKE
     val isLiked = (likeOverrides[short.videoId] ?: short.likeStatus) == LikeStatus.LIKE
     val likeLabel = remember(short.likeCountText, short.likedCountText, baseLiked, isLiked) {
-        adjustedShortLikeLabel(
+        com.music.bitchord.data.model.LikeCountFormatter.adjustedLabel(
             baseCountText = short.likeCountText,
             likedCountText = short.likedCountText,
             baseLiked = baseLiked,
@@ -715,40 +726,4 @@ private fun ShortGlassAction(
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-private fun adjustedShortLikeLabel(
-    baseCountText: String?,
-    likedCountText: String?,
-    baseLiked: Boolean,
-    isLiked: Boolean,
-): String {
-    val cleanBase = baseCountText?.trim()?.takeIf { it.isNotEmpty() }
-    val cleanLiked = likedCountText?.trim()?.takeIf { it.isNotEmpty() }
-    if (isLiked == baseLiked) return cleanBase ?: if (isLiked) "1" else "Like"
-    if (isLiked && !baseLiked) {
-        if (cleanLiked != null && cleanLiked != cleanBase && !cleanLiked.equals("Like", ignoreCase = true)) {
-            return cleanLiked
-        }
-        if (cleanBase == null || cleanBase.equals("Like", ignoreCase = true)) return "1"
-        val parsed = cleanBase.replace(",", "").toLongOrNull()
-        if (parsed != null) {
-            val next = parsed + 1L
-            return if (cleanBase.contains(',')) java.text.NumberFormat.getIntegerInstance().format(next) else next.toString()
-        }
-        return cleanBase
-    }
-    // Unliked a Short that was originally fetched as liked.
-    if (cleanBase != null) {
-        val parsed = cleanBase.replace(",", "").toLongOrNull()
-        if (parsed != null) {
-            val prev = (parsed - 1L).coerceAtLeast(0L)
-            return if (prev == 0L) "Like" else if (cleanBase.contains(',')) {
-                java.text.NumberFormat.getIntegerInstance().format(prev)
-            } else {
-                prev.toString()
-            }
-        }
-    }
-    return cleanBase ?: "Like"
 }

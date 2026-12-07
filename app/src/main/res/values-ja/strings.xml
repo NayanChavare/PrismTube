@@ -199,6 +199,8 @@
     <string name="crossfade_subtitle">1曲を次の曲へなめらかにつなげます</string>
     <string name="automix">オートミックス [BETA]</string>
     <string name="automix_overview">オートミックスの概要</string>
+    <string name="autoplay_up_next">次の動画を自動再生</string>
+    <string name="autoplay_up_next_subtitle">現在の動画の終了後に関連動画を自動的に再生します</string>
     <string name="skip_silence">無音をスキップ</string>
     <string name="skip_silence_subtitle">1秒より長い無音部分をカットします</string>
     <string name="skip_silence_float_subtitle">32ビット浮動小数点出力では使用できません</string>

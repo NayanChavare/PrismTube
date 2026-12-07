@@ -996,7 +996,7 @@ object MorpheStreamResolver {
         audioTracksCache[videoId]?.let { return it }
         val signedIn = Innertube.cookie != null
         val candidates = if (signedIn) {
-            listOf(MorpheClientType.TV_DASH, MorpheClientType.TV_SABR)
+            listOf(MorpheClientType.TV_SABR, MorpheClientType.TV_DASH)
         } else {
             listOf(MorpheClientType.TV_SABR, MorpheClientType.TV_DASH, MorpheClientType.VISIONOS_1_02)
         }

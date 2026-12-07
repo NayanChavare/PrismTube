@@ -220,6 +220,8 @@
     <string name="automix_mode_balanced_subtitle">2 เธรด · จุดสมดุลที่แนะนำระหว่างความเร็ว ความร้อน และแบตเตอรี่</string>
     <string name="automix_mode_performance">ประสิทธิภาพสูง</string>
     <string name="automix_mode_performance_subtitle">4 เธรด · วิเคราะห์เร็วที่สุด · ใช้ความร้อนและแบตเตอรี่มากขึ้น</string>
+    <string name="autoplay_up_next">เล่นวิดีโอถัดไปอัตโนมัติ</string>
+    <string name="autoplay_up_next_subtitle">เล่นวิดีโอที่เกี่ยวข้องโดยอัตโนมัติหลังจากวิดีโอปัจจุบันจบลง</string>
     <string name="skip_silence">ข้ามช่วงเงียบ</string>
     <string name="skip_silence_subtitle">ตัดช่วงเงียบที่นานกว่าหนึ่งวินาที</string>
     <string name="skip_silence_float_subtitle">ใช้ไม่ได้กับเอาต์พุตแบบ float 32 บิต</string>

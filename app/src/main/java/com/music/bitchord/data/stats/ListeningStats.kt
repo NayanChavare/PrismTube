@@ -190,8 +190,9 @@ object ListeningStats {
                 // Asked here rather than in the recorder, because here is where
                 // the credit has already been reduced to a person: asking about
                 // "Cheema Y & Gur Sidhu" gets a picture of nobody and a genre of
-                // nothing.
-                ArtistFacts.noticed(name)
+                // nothing. Skip YouTube videos so channel names never spawn
+                // YTMusic artist searches or Last.fm genre requests.
+                if (!song.isVideo) ArtistFacts.noticed(name)
                 val artist = bucket.artists.getOrPut(name.lowercase(Locale.ROOT)) {
                     NameEntry(name = name, art = song.thumbnailUrl)
                 }

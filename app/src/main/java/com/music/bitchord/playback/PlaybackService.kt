@@ -173,6 +173,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
@@ -840,11 +841,23 @@ class PlaybackService : MediaLibraryService() {
      * [WearBridge.createSpeaker].
      */
     private val watchSpeaker by lazy {
-        WearBridge.createSpeaker(this, scope, localPlayer = { player }, onChanged = { publishWidgetState() })
+        WearBridge.createSpeaker(this, scope, localPlayer = { player }, onChanged = {
+            notifyPlaybackSignal()
+            publishWidgetState()
+        })
     }
 
     /** Every remote speaker, as the one the session player reports. */
     private val speakers by lazy { Speakers(listOf(castPlayback, watchSpeaker)) }
+
+    private val localPlaybackActive = MutableStateFlow(false)
+    private val playbackSignal = MutableStateFlow(false)
+
+    private fun notifyPlaybackSignal() {
+        val localPlaying = player?.isPlaying == true
+        localPlaybackActive.value = localPlaying
+        playbackSignal.value = localPlaying || speakers.active
+    }
 
     /**
      * Binds playback to a Listen Together party, when there is one.
@@ -1003,6 +1016,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            notifyPlaybackSignal()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
@@ -1039,41 +1053,36 @@ class PlaybackService : MediaLibraryService() {
             // the artwork are known to be settled.
             publishWidgetState()
 
-            val song = exoPlayer.currentMediaItem?.toSong()
-            val durationMs = exoPlayer.duration.takeIf { it > 0 }
-            scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
-
             // The listening record has to be told a pause happened, not merely
             // stop being told about play: its sampler measures the gap between
             // ticks, and an unclosed one across a pause is an afternoon on the
             // lock screen arriving as an afternoon of listening.
             if (!isPlaying) ListeningRecorder.onStopped()
 
-            // ListenBrainz: "now playing" on play/resume too, not just on
-            // transition — a track started from idle or resumed from pause
-            // otherwise stays silent on the site.
-            if (isPlaying && song != null) {
-                if (listenBrainzSong?.videoId != song.videoId || listenBrainzStartMs == 0L) {
-                    listenBrainzSong = song
-                    listenBrainzStartMs = System.currentTimeMillis()
-                    listenBrainzDurationMs = durationMs
-                } else if (listenBrainzDurationMs == null) {
-                    listenBrainzDurationMs = durationMs
+            if (scrobbleManager != null || AppSettings.listenBrainzEnabled.value) {
+                val song = exoPlayer.currentMediaItem?.toSong()
+                val durationMs = exoPlayer.duration.takeIf { it > 0 }
+                scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
+
+                // ListenBrainz: "now playing" on play/resume too, not just on
+                // transition — a track started from idle or resumed from pause
+                // otherwise stays silent on the site.
+                if (isPlaying && song != null) {
+                    if (listenBrainzSong?.videoId != song.videoId || listenBrainzStartMs == 0L) {
+                        listenBrainzSong = song
+                        listenBrainzStartMs = System.currentTimeMillis()
+                        listenBrainzDurationMs = durationMs
+                    } else if (listenBrainzDurationMs == null) {
+                        listenBrainzDurationMs = durationMs
+                    }
+                    submitListenBrainzPlayingNow(song, exoPlayer.currentPosition, durationMs)
                 }
-                submitListenBrainzPlayingNow(song, exoPlayer.currentPosition, durationMs)
             }
 
-            // Discord: a pause has to clear the presence, not just stop
-            // refreshing it. Discord's countdown runs on its own clock from the
-            // timestamps it was given, so a presence left up while paused goes
-            // on advancing through a song that has stopped — and finishes it.
-            if (isPlaying) {
-                pushDiscordPresence(exoPlayer)
-                startLyricsTicker()
-            } else {
-                clearDiscordPresence()
-                stopLyricsTicker()
+            if (discordRpc != null) {
+                if (isPlaying) pushDiscordPresence(exoPlayer) else clearDiscordPresence()
             }
+            if (isPlaying) startLyricsTicker() else stopLyricsTicker()
         }
 
         /**
@@ -1779,9 +1788,10 @@ class PlaybackService : MediaLibraryService() {
             // A track queued from YouTube may be held by a source the user
             // ranked above it — see [SourceResolver.substituteForYouTube] and
             // [raceYouTubeOrModule]. Only worth the extra lookup when
-            // something actually outranks YouTube; otherwise this is the
-            // plain resolve every build before this one made.
-            if (!SourceResolver.canSubstituteForYouTube()) {
+            // something actually outranks YouTube and the item isn't a YouTube
+            // video (`m=1`); otherwise resolve straight to YouTube.
+            val isVideoTrack = dataSpec.uri.getQueryParameter("m") == "1"
+            if (isVideoTrack || !SourceResolver.canSubstituteForYouTube()) {
                 val streamUrl = try {
                     runBlocking(about) {
                         withTimeout(RESOLVE_TIMEOUT_MS) { StreamResolver.resolve(videoId) }
@@ -1954,8 +1964,12 @@ class PlaybackService : MediaLibraryService() {
         applySettings(exoPlayer)
         applySettings(sparePlayer)
         observeSettings()
-        observeScrobbling()
-        observeDiscord()
+        if (AppSettings.lastfmEnabled.value || AppSettings.listenBrainzEnabled.value) {
+            observeScrobbling()
+        }
+        if (AppSettings.discordRpcEnabled.value) {
+            observeDiscord()
+        }
         watchSleepTimer()
         val restored = if (PartyPersonalQueueStash.hasStash()) {
             val stashed = PartyPersonalQueueStash.load()
@@ -2009,7 +2023,9 @@ class PlaybackService : MediaLibraryService() {
                     wasInParty = inParty
                 }
         }
-        loadAutoplayForCurrentTrack()
+        if (exoPlayer.isPlaying || exoPlayer.playWhenReady) {
+            loadAutoplayForCurrentTrack()
+        }
 
         // Only the analytics listener reports the format the audio renderer was
         // configured with. Treated as a trigger rather than a source: the
@@ -2069,7 +2085,8 @@ class PlaybackService : MediaLibraryService() {
         player,
         crossfade,
         onUserIntent = { invalidateQueueUndo(); partySync?.onLocalIntent() },
-        onQueueUndoRouteChanged = { queueUndoRouteRevision++; invalidateQueueUndo() },
+        onQueueUndoRouteChanged = { notifyPlaybackSignal(); queueUndoRouteRevision++; invalidateQueueUndo() },
+        onRemoteStateChanged = ::notifyPlaybackSignal,
         deferPlayToParty = { partySync?.shouldDeferPlay() == true },
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
@@ -2147,6 +2164,7 @@ class PlaybackService : MediaLibraryService() {
         if (coverGeneration == null) return
         autoMixArtworkJob = scope.launch {
             val song = item.toSong()
+            if (song.isVideo) return@launch
             // Canvas resolution is independent of still-art extraction and decoding.
             launch {
                 if (allowsAutoMixArtwork(coverGeneration) &&
@@ -2282,8 +2300,8 @@ class PlaybackService : MediaLibraryService() {
      * [LOOP_MIX_LYRICS_TIMEOUT_MS]: the mask stands in for whatever doesn't come.
      */
     private suspend fun loopMixLyrics(item: MediaItem, durationMs: Long): List<LyricLine>? {
-        if (!AppSettings.syncedLyrics.value) return null
         val song = item.toSong()
+        if (song.isVideo || !AppSettings.syncedLyrics.value) return null
         return kotlinx.coroutines.withTimeoutOrNull(LOOP_MIX_LYRICS_TIMEOUT_MS) {
             // Only timed lines say when a loop is sung; the file's plain words can't.
             song.localUri?.let { EmbeddedLyrics.forUri(this@PlaybackService, it) }
@@ -3889,18 +3907,7 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
-    private fun toggleAutoplayFromNotification() {
-        val party = ListenTogether.state.value
-        val enabled = if (party.inParty) !party.playback.autoplayEnabled else !AppSettings.autoplay.value
-        AppSettings.setAutoplay(enabled)
-        if (party.inParty) {
-            // The party owns this setting while connected. The state frame
-            // wakes whichever connected member currently won the supplier
-            // election, including after the host has become unreachable.
-            ListenTogether.setAutoplay(enabled)
-            refreshCustomLayouts()
-            return
-        }
+    private fun applyAutoplayPreference(enabled: Boolean) {
         if (enabled) {
             autoplayLoadJob?.cancel()
             autoplayLoadJob = null
@@ -3918,6 +3925,21 @@ class PlaybackService : MediaLibraryService() {
             repeatAllStashSeed = null
         }
         refreshCustomLayouts()
+    }
+
+    private fun toggleAutoplayFromNotification() {
+        val party = ListenTogether.state.value
+        val enabled = if (party.inParty) !party.playback.autoplayEnabled else !AppSettings.autoplay.value
+        AppSettings.setAutoplay(enabled)
+        if (party.inParty) {
+            // The party owns this setting while connected. The state frame
+            // wakes whichever connected member currently won the supplier
+            // election, including after the host has become unreachable.
+            ListenTogether.setAutoplay(enabled)
+            refreshCustomLayouts()
+            return
+        }
+        applyAutoplayPreference(enabled)
     }
 
     /**
@@ -4054,7 +4076,9 @@ class PlaybackService : MediaLibraryService() {
                 } else {
                     delay(AUTOPLAY_WATCHDOG_MS)
                     // Paused: wait for play rather than asking on behalf of nobody.
-                    while (isActive && player?.playWhenReady == false) delay(AUTOPLAY_WATCHDOG_MS)
+                    if (player?.playWhenReady == false) {
+                        playbackSignal.first { it && player?.playWhenReady == true }
+                    }
                     // This song's radio came back with nothing new: seed from an earlier one.
                     seedBack = if (at - (seedBack + 1) >= 0) seedBack + 1 else 0
                 }
@@ -5368,6 +5392,7 @@ class PlaybackService : MediaLibraryService() {
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
+        if (uri?.getQueryParameter("m") == "1" || item.toSong().isVideo) return
         val alreadyPending = QualityUpgrade.isPending(mediaId)
         val shelved = QualityUpgrade.shelvedFor(mediaId)
         if (shelved == null && !alreadyPending && !QualityUpgrade.couldStillUpgrade(mediaId, uri)) return
@@ -7238,6 +7263,12 @@ class PlaybackService : MediaLibraryService() {
         } else {
             emptyList()
         }
+        // Videos do not use AudioCache byte read-ahead; skip cache indexing and coroutine launch when
+        // all queued upcoming entries are videos.
+        if (upcomingSongs.none { !it.isVideo }) {
+            if (preferredPrefetchRequest != null) cancelPrefetch()
+            return
+        }
         // So whatever read-ahead writes for these can be named in the Cached
         // songs folder; its own requests carry nothing but an id.
         AudioCache.noteSongs(upcomingSongs)
@@ -7254,6 +7285,7 @@ class PlaybackService : MediaLibraryService() {
                     AudioCache.Upcoming(
                         mediaId = song.videoId,
                         target = TrackMatcher.targetOf(song),
+                        isVideo = song.isVideo,
                     )
                 },
             )
@@ -7419,10 +7451,14 @@ class PlaybackService : MediaLibraryService() {
     /** When the listener last seeked, so [driveDirectWindow] can tell a scrub from playback. */
     private var lastSeekAt = 0L
 
-    /** Ticks [driveDirectWindow] adaptively so paused/mid-track playback spares the main thread. */
+    /** Ticks [driveDirectWindow] adaptively and suspends cleanly while paused/idle. */
     private fun watchDirectWindow() {
         scope.launch {
             while (isActive) {
+                if (player?.isPlaying != true) {
+                    localPlaybackActive.first { it }
+                    continue
+                }
                 delay(driveDirectWindow())
             }
         }
@@ -7450,9 +7486,15 @@ class PlaybackService : MediaLibraryService() {
         }
         if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
         if (!exoPlayer.isPlaying) return 3_000L
+        val current = exoPlayer.currentMediaItem ?: return 2_000L
+        if (current.localConfiguration?.uri?.getQueryParameter("m") == "1") {
+            val nextIdx = exoPlayer.nextMediaItemIndex
+            val nextIsAudio = nextIdx != C.INDEX_UNSET &&
+                exoPlayer.getMediaItemAt(nextIdx).localConfiguration?.uri?.getQueryParameter("m") != "1"
+            if (!nextIsAudio) return 10_000L
+        }
         if (!DirectSourceGate.isActive()) return 2_500L
         if (SystemClock.elapsedRealtime() - lastSeekAt < SEEK_SETTLE_MS) return 1_000L
-        val current = exoPlayer.currentMediaItem ?: return 2_000L
         val nextIndex = exoPlayer.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET) return 2_500L
         val next = exoPlayer.getMediaItemAt(nextIndex)
@@ -7548,7 +7590,11 @@ class PlaybackService : MediaLibraryService() {
                     ListeningRecorder.onStopped()
                 }
                 val activeSampling = player?.isPlaying == true || speakers.active
-                delay(if (activeSampling) PROGRESS_SAMPLE_MS else PROGRESS_SAMPLE_MS * 2)
+                if (!activeSampling) {
+                    playbackSignal.first { it }
+                    continue
+                }
+                delay(PROGRESS_SAMPLE_MS)
             }
         }
     }
@@ -8124,6 +8170,13 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             AppSettings.smartFadeEnabled.collect { enabled ->
                 if (!enabled) crossfade?.cancelAutoMixVisual()
+            }
+        }
+        scope.launch {
+            AppSettings.autoplay.drop(1).collect { enabled ->
+                if (!ListenTogether.state.value.inParty) {
+                    applyAutoplayPreference(enabled)
+                }
             }
         }
         scope.launch {
@@ -8827,6 +8880,8 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        localPlaybackActive.value = false
+        playbackSignal.value = false
         super.onDestroy()
     }
 
@@ -8837,7 +8892,7 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
-        if (!AppSettings.syncedLyrics.value) {
+        if (currentSong.isVideo || !AppSettings.syncedLyrics.value) {
             serviceLyrics = null
             stopLyricsTicker()
             return
@@ -8869,12 +8924,17 @@ class PlaybackService : MediaLibraryService() {
                 serviceLyrics = lines
                 if (player?.isPlaying == true) {
                     updateLyricSubtitle()
+                    if (!lines.isNullOrEmpty()) startLyricsTicker()
                 }
             }
         }
     }
 
     private fun startLyricsTicker() {
+        val current = player?.currentMediaItem?.toSong()
+        if (current?.isVideo == true || serviceLyrics.isNullOrEmpty() || !AppSettings.syncedLyrics.value) {
+            return
+        }
         if (lyricsTickerJob?.isActive == true) return
         lyricsTickerJob = scope.launch(Dispatchers.Main) {
             while (isActive) {
@@ -8972,6 +9032,7 @@ class PlaybackService : MediaLibraryService() {
         /** Cast or the watch, whichever is the speaker — its clock is what this reports. */
         private val cast: RemoteSpeaker,
         private val onQueueUndoRouteChanged: () -> Unit,
+        private val onRemoteStateChanged: () -> Unit = {},
         /** Flips the app's own shuffle — the queue edit in [QueueShuffle]. */
         private val onShuffleRequest: () -> Unit,
         private val getSubtitle: () -> String?,
@@ -9215,6 +9276,7 @@ class PlaybackService : MediaLibraryService() {
             }
             if (playing != reportedIsPlaying) {
                 reportedIsPlaying = playing
+                onRemoteStateChanged()
                 flags.add(Player.EVENT_IS_PLAYING_CHANGED)
                 listeners.forEach { it.onIsPlayingChanged(playing) }
             }

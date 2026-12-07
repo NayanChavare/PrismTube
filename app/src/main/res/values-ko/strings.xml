@@ -266,6 +266,8 @@
     <string name="automix_mode_balanced_subtitle">스레드 2개 · 속도, 발열, 배터리의 균형을 맞춘 권장 설정</string>
     <string name="automix_mode_performance">성능</string>
     <string name="automix_mode_performance_subtitle">스레드 4개 · 가장 빠른 분석 · 높은 발열 및 배터리 사용</string>
+    <string name="autoplay_up_next">다음 동영상 자동 재생</string>
+    <string name="autoplay_up_next_subtitle">현재 동영상이 끝나면 관련 동영상을 자동으로 재생합니다</string>
     <string name="skip_silence">무음 건너뛰기</string>
     <string name="skip_silence_subtitle">1초보다 긴 공백 자르기</string>
     <string name="skip_silence_float_subtitle">32비트 부동소수점 출력에서는 이용 불가</string>

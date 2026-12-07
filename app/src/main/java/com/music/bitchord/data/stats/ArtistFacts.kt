@@ -11,6 +11,7 @@ import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -88,7 +89,8 @@ object ArtistFacts {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private var dirty = false
+    @Volatile private var dirty = false
+    private var saveJob: Job? = null
 
     /**
      * Bumped whenever a lookup lands.
@@ -107,15 +109,14 @@ object ArtistFacts {
             load()
             worker()
         }
-        // Writes are on a timer rather than one per answer. The cache holds
-        // every artist ever played, so rewriting it after each lookup meant a
-        // few hundred kilobytes per artist during a backfill — for a file that
-        // is only read once, at launch.
-        scope.launch {
-            while (true) {
-                delay(SAVE_INTERVAL_MS)
-                save()
-            }
+    }
+
+    /** Debounced persistence: only schedules a write while [dirty] mutations exist. */
+    private fun scheduleSave() {
+        if (saveJob?.isActive == true) return
+        saveJob = scope.launch {
+            delay(SAVE_INTERVAL_MS)
+            save()
         }
     }
 
@@ -226,6 +227,7 @@ object ArtistFacts {
             cardAt = System.currentTimeMillis(),
         )
         dirty = true
+        scheduleSave()
     }
 
     private fun fetchGenres(name: String) {
@@ -254,6 +256,7 @@ object ArtistFacts {
         val entry = known[key(name)] ?: StoredArtist(key = key(name))
         known[key(name)] = entry.copy(genres = genres, genresAt = System.currentTimeMillis())
         dirty = true
+        scheduleSave()
     }
 
     /**

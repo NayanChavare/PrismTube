@@ -464,10 +464,11 @@ object AudioCache {
             ?.let { videoId ->
                 val rendition = QualityUpgrade.cacheTag(spec.uri)
                 val audioLang = spec.uri.getQueryParameter("lang")?.takeIf { it.isNotBlank() }
+                val isVideoTrack = spec.uri.getQueryParameter("m") == "1"
                 when {
                     audioLang != null -> "$videoId#lang=$audioLang"
                     rendition != null -> "$videoId#$rendition"
-                    SourceResolver.canSubstituteForYouTube() ->
+                    !isVideoTrack && SourceResolver.canSubstituteForYouTube() ->
                         "$videoId#alt${atmosKeySuffix()}".let { completeSibling(videoId, it) ?: it }
                     else -> completeSibling(videoId, videoId) ?: videoId
                 }
@@ -1442,8 +1443,12 @@ object AudioCache {
         // whenever the modules are slow, and warming it here is what makes the
         // race worth running at all.
         val substitutable = SourceResolver.canSubstituteForYouTube()
+        val firstUpcoming = videoIds.firstOrNull()?.let { firstId ->
+            upcoming.firstOrNull { it.mediaId == firstId }
+        }
         job = videoIds.firstOrNull()?.let { next ->
-            val target = upcoming.firstOrNull { it.mediaId == next }?.target
+            val target = firstUpcoming?.target
+            val nextIsVideo = firstUpcoming?.isVideo == true
             // A track the listener reverted plays from its own `#original`
             // rendition — see [OriginalVersion] — while read-ahead builds its
             // spec from an id alone and so writes under the plain key. Every
@@ -1477,7 +1482,7 @@ object AudioCache {
                 // and the pin would then stream the substitute after it. That
                 // track's way up is the second look — see [heldByYouTube].
                 val youTubeFilled = heldByYouTube(cacheKeyOf(Uri.parse("bitchord://watch?v=$next")))
-                val warmed = if (substitutable && target != null && !pinnedToYouTube && !youTubeFilled) {
+                val warmed = if (!nextIsVideo && substitutable && target != null && !pinnedToYouTube && !youTubeFilled) {
                     runCatching { SourceResolver.prefetchSubstitute(target) }
                         .onFailure { TrackLog.d(TAG, "warm-up substitute failed for $next: ${it.message}", about = next) }
                         .getOrNull()
@@ -1488,7 +1493,7 @@ object AudioCache {
                 // Safe to fill for the same reason in both cases: either nothing
                 // outranks YouTube and read-ahead is the only writer, or a
                 // source has been pinned and every writer now resolves to it.
-                val cacheBytes = (!substitutable || warmed != null) && !pinnedToYouTube
+                val cacheBytes = !nextIsVideo && (!substitutable || warmed != null) && !pinnedToYouTube
                 if (cacheBytes) {
                     launch(TrackLog.about(next)) {
                         delay(PREFETCH_DELAY_MS)
@@ -1496,17 +1501,19 @@ object AudioCache {
                         fetchWhole(next)
                     }
                 }
-                launch {
-                    delay(PREFETCH_DELAY_MS)
-                    for (id in videoIds.take(QUEUE_LOOKAHEAD + 1).let { if (cacheBytes) it.drop(1) else it }) {
-                        // A track already pinned to another source has no use
-                        // for a YouTube URL: nothing will ask for one, and
-                        // minting it spends a client walk to fill a cache entry
-                        // that is never read.
-                        if (id == next && warmed != null) continue
-                        runCatching { StreamResolver.resolve(id) }
-                            .onFailure { TrackLog.d(TAG, "queue warm-up skipped $id: ${it.message}", about = id) }
-                        delay(QUEUE_RESOLVE_STAGGER_MS)
+                if (!nextIsVideo) {
+                    launch {
+                        delay(PREFETCH_DELAY_MS)
+                        for (id in videoIds.take(QUEUE_LOOKAHEAD + 1).let { if (cacheBytes) it.drop(1) else it }) {
+                            // A track already pinned to another source has no use
+                            // for a YouTube URL: nothing will ask for one, and
+                            // minting it spends a client walk to fill a cache entry
+                            // that is never read.
+                            if (id == next && warmed != null) continue
+                            runCatching { StreamResolver.resolve(id) }
+                                .onFailure { TrackLog.d(TAG, "queue warm-up skipped $id: ${it.message}", about = id) }
+                            delay(QUEUE_RESOLVE_STAGGER_MS)
+                        }
                     }
                 }
             }
@@ -1588,7 +1595,11 @@ object AudioCache {
      * else. It rides along from the queue instead — see
      * [PlaybackService.prefetchAround][com.music.bitchord.playback.PlaybackService].
      */
-    data class Upcoming(val mediaId: String, val target: TrackMatcher.Target)
+    data class Upcoming(
+        val mediaId: String,
+        val target: TrackMatcher.Target,
+        val isVideo: Boolean = false,
+    )
 
     /**
      * Nothing to read ahead for once playback stops. The queue is cleared with

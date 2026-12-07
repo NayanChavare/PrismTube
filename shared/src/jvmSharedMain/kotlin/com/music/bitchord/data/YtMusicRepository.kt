@@ -59,6 +59,7 @@ object YtMusicRepository {
     // Cache for video version lookups from audio tracks (null means no video found).
     private val videoVersionCache = ConcurrentHashMap<String, Song?>()
     private val watchInfoCache = ConcurrentHashMap<String, Pair<VideoWatchInfo, Long>>()
+    private val captionsCache = ConcurrentHashMap<String, List<VideoCaptionTrack>>()
     private val channelAvatarCache = ConcurrentHashMap<String, String>()
     private const val WATCH_INFO_TTL_MS = 10 * 60 * 1000L
     private const val MAX_WATCH_INFO_CACHE = 32
@@ -303,8 +304,15 @@ object YtMusicRepository {
             Innertube.removeFromPlaylist("WL", listOf(setVideoId to videoId), webClient = true)
         }
 
-    suspend fun youtubeCaptions(videoId: String): Result<List<VideoCaptionTrack>> =
-        call("youtube:captions:$videoId") { Innertube.youtubeCaptionTracks(videoId) }
+    suspend fun youtubeCaptions(videoId: String): Result<List<VideoCaptionTrack>> {
+        captionsCache[videoId]?.let { return Result.success(it) }
+        return call("youtube:captions:$videoId") {
+            Innertube.youtubeCaptionTracks(videoId).also { tracks ->
+                if (captionsCache.size >= MAX_WATCH_INFO_CACHE) captionsCache.clear()
+                captionsCache[videoId] = tracks
+            }
+        }
+    }
 
     suspend fun youtubeCaptionCues(baseUrl: String): Result<List<VideoCaptionCue>> =
         call("youtube:captionCues") { Innertube.fetchCaptionCues(baseUrl) }
@@ -326,7 +334,7 @@ object YtMusicRepository {
             val items = entries.take(6).map { entry ->
                 async {
                     val overlayJson = runCatching {
-                        kotlinx.coroutines.withTimeoutOrNull(1_000L) {
+                        kotlinx.coroutines.withTimeoutOrNull(2_500L) {
                             Innertube.webReelItemWatch(entry.videoId, entry.playerParams)
                         }
                     }.getOrNull()

@@ -1000,7 +1000,8 @@ fun NowPlayingScreen(
     // This is produced by the palette's existing 128 px decode and cache. It
     // samples the upper band rather than the whole sleeve because that is what
     // lies beneath the status bar when the player expands to full bleed.
-    val artTopLuminance = rememberArtworkTopBandLuminance(remoteArt, ART_PX)
+    val videoMode = showsMusicVideo(song)
+    val artTopLuminance = rememberArtworkTopBandLuminance(remoteArt.takeUnless { videoMode }, ART_PX)
     val artworkStatusScrimAlpha = topBandScrimAlpha(artTopLuminance)
 
     // Media-player convention: the player always owns light status icons. The
@@ -1097,16 +1098,19 @@ fun NowPlayingScreen(
     val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
     // A music video plays its own picture where the sleeve is — see
     // [MusicVideoSurface] — and takes the place of any animated cover.
-    val videoMode = showsMusicVideo(song)
-    LaunchedEffect(song.videoId, videoMode) {
+    LaunchedEffect(song.videoId, videoMode, preferredCaptionLang, showCaptionsSheet) {
         if (!videoMode) {
             captionTracks = emptyList()
             selectedCaption = null
             return@LaunchedEffect
         }
+        val lang = preferredCaptionLang
+        if (lang == null && !showCaptionsSheet) {
+            selectedCaption = null
+            return@LaunchedEffect
+        }
         val tracks = com.music.bitchord.data.YtMusicRepository.youtubeCaptions(song.videoId).getOrNull().orEmpty()
         captionTracks = tracks
-        val lang = preferredCaptionLang
         selectedCaption = if (lang != null) {
             tracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
                 ?: tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
@@ -1152,7 +1156,7 @@ fun NowPlayingScreen(
     var fullscreenRequested by remember { mutableStateOf(false) }
     val sideways = landscapePlayerAvailable(windowWidth, windowHeight)
     val artworkGate = autoMixArtworkGate()
-    val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying, sideways, fullCanvasWindow, fullBleedArt, artworkGate)
+    val canvasPair = rememberAutoMixCanvasPair(coverEntry, queue, isPlaying && !videoMode, sideways, fullCanvasWindow, fullBleedArt, artworkGate)
     val pair = canvasPair.visual?.takeIf { artworkGate.allows(it.generation) && it.contains(coverEntry) }
     val promotedCanvas = canvasPair.promoted?.takeIf { it.incoming == coverEntry && !videoMode }
     // An outgoing Spotify Canvas fades back to its cover as the mix starts, well
@@ -1282,7 +1286,8 @@ fun NowPlayingScreen(
     // queue are then composed offscreen on separate beats rather than all three
     // competing with the song change. Opening a panel early bypasses its wait.
     var playerPrewarmStage by remember(song.videoId) { mutableIntStateOf(0) }
-    LaunchedEffect(song.videoId) {
+    LaunchedEffect(song.videoId, videoMode) {
+        if (videoMode) return@LaunchedEffect
         delay(600)
         playerPrewarmStage = 1 // 128px backdrop decode + CPU blur
         delay(650)
@@ -1440,7 +1445,7 @@ fun NowPlayingScreen(
     // recomposition: this is a piece of state on the window, not a per-frame
     // value, and the panel now outlives a track change (see above), so there is
     // no longer a whole-player recomposition standing behind it as a backstop.
-    KeepScreenOn(enabled = lyricsOpen)
+    KeepScreenOn(enabled = lyricsOpen && !videoMode)
 
     // Back out of full screen to the player, as its corner button does, rather
     // than past it to the mini player: with the phone lying flat no sensor
@@ -2519,6 +2524,8 @@ fun NowPlayingScreen(
                 onOpenChannel = onOpenArtist,
                 onPlayRelated = onPlayRelated,
                 fallbackQueue = queue,
+                autoplayEnabled = autoplayEnabled,
+                onToggleAutoplay = onToggleAutoplay,
                 isLoading = isLoading || audioVersionSwitching,
                 playbackSpeed = playbackSpeed,
                 onOpenSpeed = { showVideoSpeed = true },

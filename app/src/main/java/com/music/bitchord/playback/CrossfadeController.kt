@@ -40,9 +40,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -744,12 +747,25 @@ class CrossfadeController(
         }
     }
 
+    private val wakeSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private fun wakeIfNeeded() {
+        if (AppSettings.smartFadeEnabled.value || configuredFadeMs() > 0L || easing != null || phase != Phase.IDLE) {
+            wakeSignal.tryEmit(Unit)
+        }
+    }
+
     private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            wakeIfNeeded()
+        }
+
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            wakeIfNeeded()
             // The listener moving the playhead is something no half-finished
             // crossfade should survive. Nothing this class does registers here
             // any more: the handoff is a role swap, not a seek.
@@ -757,6 +773,7 @@ class CrossfadeController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            wakeIfNeeded()
             // Something replaced the queue out from under the fade — a new
             // album, a new search result — or the user seeked, so the tail
             // still playing is a leftover of a session that no longer exists.
@@ -784,6 +801,7 @@ class CrossfadeController(
         // either way the hold must not leave the listener paused at the end of
         // a song.
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            wakeIfNeeded()
             if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return
             val held = heldAtEnd ?: return
             if (held !== listeningTo) return
@@ -850,17 +868,32 @@ class CrossfadeController(
         tickerJob = scope.launch {
             while (isActive) {
                 tick()
-                delay(
-                    when (phase) {
-                        Phase.IDLE -> IDLE_STEP_MS
-                        Phase.ARMING -> ARM_STEP_MS
-                        Phase.FADING -> FADE_STEP_MS
-                        Phase.SLEEP_FADE -> FADE_STEP_MS
-                        Phase.BAILING -> BAIL_STEP_MS
-                        Phase.LOOP_ARMING -> ARM_STEP_MS
-                        Phase.LOOP_RUNNING -> LOOP_STEP_MS
-                    },
-                )
+                val delayMs = when (phase) {
+                    Phase.IDLE -> {
+                        val playing = active().isPlaying
+                        val transitionPossible = AppSettings.smartFadeEnabled.value || configuredFadeMs() > 0L
+                        when {
+                            easing != null -> IDLE_STEP_MS
+                            !transitionPossible -> Long.MAX_VALUE
+                            !playing && !AppSettings.smartFadeEnabled.value -> 30_000L
+                            !playing -> if (AppSettings.mixViewOpen.value) IDLE_STEP_MS else PAUSED_MARKER_STEP_MS
+                            else -> IDLE_STEP_MS
+                        }
+                    }
+                    Phase.ARMING -> ARM_STEP_MS
+                    Phase.FADING -> FADE_STEP_MS
+                    Phase.SLEEP_FADE -> FADE_STEP_MS
+                    Phase.BAILING -> BAIL_STEP_MS
+                    Phase.LOOP_ARMING -> ARM_STEP_MS
+                    Phase.LOOP_RUNNING -> LOOP_STEP_MS
+                }
+                if (delayMs == Long.MAX_VALUE) {
+                    wakeSignal.first()
+                } else if (delayMs > IDLE_STEP_MS) {
+                    withTimeoutOrNull(delayMs) { wakeSignal.first() }
+                } else {
+                    delay(delayMs)
+                }
             }
         }
     }

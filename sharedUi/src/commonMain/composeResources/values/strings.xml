@@ -140,7 +140,7 @@
     <string name="albums">Albums</string>
     <string name="artists">Artists</string>
     <string name="card_plays_format">%1$s plays</string>
-    <string name="card_songs_format">%1$s songs</string>
+    <string name="card_songs_format">%1$s videos</string>
     <string name="card_views_format">%1$s views</string>
     <string name="clear_search">Clear search</string>
     <string name="downloaded">Downloaded</string>
@@ -191,7 +191,7 @@
     <string name="shelf_shorts">Shorts</string>
     <string name="shelf_similar_to">Similar to %1$s</string>
     <string name="shelf_single">Single</string>
-    <string name="shelf_song_item">Song</string>
+    <string name="shelf_song_item">Video</string>
     <string name="shelf_top_music_videos">Top music videos</string>
     <string name="shelf_top_tunes_right_now">Top tunes right now</string>
     <string name="shelf_trending">Trending</string>

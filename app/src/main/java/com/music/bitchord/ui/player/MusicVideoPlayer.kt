@@ -133,6 +133,16 @@ object MusicVideoEngine {
     private var bufferingSinceMs = 0L
     @Volatile
     private var awaitingFirstFrameForId: String? = null
+    @Volatile
+    private var holdHadPlayIntent: Boolean = false
+    private var pendingHoldPauses: Int = 0
+
+    private fun pauseAudioForHold(audio: Player) {
+        if (audio.isPlaying || audio.playWhenReady) {
+            pendingHoldPauses++
+            audio.pause()
+        }
+    }
 
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
     private val streams = LinkedHashMap<String, Triple<MorpheStreamResolver.VideoStream, Int, Long>>()
@@ -213,22 +223,38 @@ object MusicVideoEngine {
 
     private val controllerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem?.mediaId != awaitingFirstFrameForId) {
+                pendingHoldPauses = 0
+            }
             val wantedVideo = wanted()
-            if (wantedVideo != null && wantedVideo.videoId != _shownVideoId.value) {
-                armAudioHold(wantedVideo.videoId)
+            if (wantedVideo != null) {
+                if (wantedVideo.videoId != _shownVideoId.value) {
+                    armAudioHold(wantedVideo.videoId)
+                } else if (awaitingFirstFrameForId == wantedVideo.videoId) {
+                    releaseAudioHold(wantedVideo.videoId)
+                }
             }
             refresh()
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val activeId = controller?.currentMediaItem?.mediaId
-            if (playWhenReady && activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
-                controller?.pause()
+            if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
+                if (playWhenReady) {
+                    holdHadPlayIntent = true
+                    controller?.let(::pauseAudioForHold)
+                } else if (pendingHoldPauses > 0) {
+                    pendingHoldPauses--
+                } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    holdHadPlayIntent = false
+                }
+            } else if (!playWhenReady && pendingHoldPauses > 0) {
+                pendingHoldPauses--
             }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val activeId = controller?.currentMediaItem?.mediaId
             if (isPlaying && activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
-                controller?.pause()
+                controller?.let(::pauseAudioForHold)
                 return
             }
             _playing.value = isPlaying
@@ -240,7 +266,8 @@ object MusicVideoEngine {
             if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId &&
                 (audio.isPlaying || audio.playWhenReady)
             ) {
-                audio.pause()
+                holdHadPlayIntent = true
+                pauseAudioForHold(audio)
                 return
             }
             if (playbackState == Player.STATE_READY) {
@@ -265,7 +292,7 @@ object MusicVideoEngine {
                         seek(exo, newPosition.positionMs)
                     }
                 }
-                controller?.pause()
+                controller?.let(::pauseAudioForHold)
                 return
             }
             // A seek on the audio: follow it at once rather than waiting for the next polling tick.
@@ -284,7 +311,7 @@ object MusicVideoEngine {
             val id = loadedId
             if (id != null) {
                 transientRetries.remove(id)
-                if (awaitingFirstFrameForId == id) {
+                if (awaitingFirstFrameForId == id && controller?.currentMediaItem?.mediaId == id) {
                     releaseAudioHold(id)
                 }
             }
@@ -509,14 +536,20 @@ object MusicVideoEngine {
     }
 
     private fun armAudioHold(videoId: String) {
-        awaitingFirstFrameForId = videoId
         val audio = controller
+        val shouldPlay = audio?.let {
+            it.currentMediaItem?.mediaId == videoId && (it.isPlaying || it.playWhenReady)
+        } ?: true
+        val sameHold = awaitingFirstFrameForId == videoId
+        awaitingFirstFrameForId = videoId
+        val impliedIntent = shouldPlay || audio.currentMediaItem?.mediaId != videoId
+        holdHadPlayIntent = if (sameHold) (holdHadPlayIntent || impliedIntent) else impliedIntent
         if (audio != null && audio.currentMediaItem?.mediaId == videoId && (audio.isPlaying || audio.playWhenReady)) {
-            audio.pause()
+            pauseAudioForHold(audio)
         }
         holdTimeoutJob?.cancel()
         holdTimeoutJob = scope.launch {
-            delay(10_000L)
+            delay(3_000L)
             if (awaitingFirstFrameForId == videoId) {
                 releaseAudioHold(videoId)
             }
@@ -649,15 +682,15 @@ object MusicVideoEngine {
                         .createMediaSource(MediaItem.fromUri(stream.url))
                 }
             }
-            val isLiveStream = stream.isLive || isHls || isDash
+            val isSeekableStream = !stream.isLive
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
-            loadedIsLive = isLiveStream
+            loadedIsLive = stream.isLive
             val audioPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
             val start = if (awaitingFirstFrameForId == videoId && audioPos < 1_000L) 0L else audioPos
             bufferingSinceMs = 0L
-            if (isLiveStream) {
+            if (!isSeekableStream) {
                 exo.setMediaSource(source)
             } else {
                 exo.setMediaSource(source, start)
@@ -671,9 +704,12 @@ object MusicVideoEngine {
 
     private fun releaseAudioHold(videoId: String) {
         if (awaitingFirstFrameForId != videoId) return
+        val resumePlay = holdHadPlayIntent
         holdTimeoutJob?.cancel()
         holdTimeoutJob = null
         awaitingFirstFrameForId = null
+        holdHadPlayIntent = false
+        pendingHoldPauses = 0
         val audio = controller ?: return
         val exo = player ?: return
         val pos = audio.currentPosition.coerceAtLeast(0L)
@@ -681,9 +717,9 @@ object MusicVideoEngine {
             exo.seekTo(pos)
         }
         exo.playWhenReady = true
-        if (loadedId == videoId && exo.playbackState != Player.STATE_IDLE) {
-            audio.play()
-        } else if (videoId in noPicture || loadedId == null) {
+        if (resumePlay && ((loadedId == videoId && exo.playbackState != Player.STATE_IDLE) ||
+                videoId in noPicture || loadedId == null)
+        ) {
             audio.play()
         }
     }
@@ -708,6 +744,8 @@ object MusicVideoEngine {
             holdTimeoutJob?.cancel()
             holdTimeoutJob = null
             awaitingFirstFrameForId = null
+            holdHadPlayIntent = false
+            pendingHoldPauses = 0
         }
         syncJob?.cancel()
         syncJob = null

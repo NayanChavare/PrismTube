@@ -111,7 +111,6 @@ import com.music.bitchord.playback.BoundedContextRequests
 import com.music.bitchord.playback.DirectSourceGate
 import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.playback.StreamChoice
-import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
@@ -200,6 +199,106 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val watchLaterIds: StateFlow<Set<String>> = _watchLater
         .map { state -> (state as? UiState.Success)?.data?.mapTo(HashSet()) { it.videoId }.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private val jsonFormat = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    @kotlinx.serialization.Serializable
+    private data class CachedWatchLaterItem(
+        val videoId: String,
+        val title: String,
+        val artist: String,
+        val thumbnailUrl: String? = null,
+        val durationText: String? = null,
+        val setVideoId: String? = null,
+        val artistId: String? = null,
+        val isVideo: Boolean = true,
+    ) {
+        fun toSong(): Song = Song(
+            videoId = videoId,
+            title = title,
+            artist = artist,
+            thumbnailUrl = thumbnailUrl,
+            durationText = durationText,
+            setVideoId = setVideoId,
+            artistId = artistId,
+            artists = if (artist.isNotBlank()) listOf(ArtistRef(artist, artistId)) else emptyList(),
+            isVideo = isVideo,
+        )
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class CachedWatchLaterPayload(
+        val totalCount: Int? = null,
+        val continuation: String? = null,
+        val items: List<CachedWatchLaterItem> = emptyList(),
+    )
+
+    private val watchLaterPrefs by lazy {
+        getApplication<android.app.Application>()
+            .getSharedPreferences("watch_later_cache", android.content.Context.MODE_PRIVATE)
+    }
+
+    private fun saveWatchLaterDiskCache(
+        identity: String?,
+        songs: List<Song>,
+        totalCount: Int?,
+        continuation: String?,
+    ) {
+        val key = identity ?: return
+        val payload = CachedWatchLaterPayload(
+            totalCount = totalCount,
+            continuation = continuation,
+            items = songs.map { s ->
+                CachedWatchLaterItem(
+                    videoId = s.videoId,
+                    title = s.title,
+                    artist = s.artist,
+                    thumbnailUrl = s.thumbnailUrl,
+                    durationText = s.durationText,
+                    setVideoId = s.setVideoId,
+                    artistId = s.artistId,
+                    isVideo = s.isVideo,
+                )
+            },
+        )
+        watchLaterPrefs.edit()
+            .putString("wl_$key", jsonFormat.encodeToString(CachedWatchLaterPayload.serializer(), payload))
+            .apply()
+    }
+
+    private fun restoreWatchLaterDiskCache(identity: String?) {
+        val key = identity ?: return
+        val raw = watchLaterPrefs.getString("wl_$key", null) ?: return
+        val payload = runCatching {
+            jsonFormat.decodeFromString(CachedWatchLaterPayload.serializer(), raw)
+        }.getOrNull() ?: return
+        val restored = payload.items.map { it.toSong() }
+        watchLaterContinuation = payload.continuation
+        _watchLaterTotalCount.value = payload.totalCount ?: restored.size
+        _watchLater.value = if (restored.isEmpty()) {
+            UiState.Error(watchLaterFeed.emptyMessage)
+        } else {
+            UiState.Success(restored)
+        }
+    }
+
+    private fun watchLaterCacheMatchesHead(
+        firstPage: YtMusicRepository.SongPage,
+        cachedSongs: List<Song>?,
+        cachedTotal: Int?,
+    ): Boolean {
+        if (cachedSongs == null) return false
+        if (firstPage.songs.isEmpty()) return cachedSongs.isEmpty()
+        if (cachedSongs.isEmpty()) return false
+        if (firstPage.totalCount != null && cachedTotal != null && firstPage.totalCount != cachedTotal) {
+            return false
+        }
+        if (firstPage.continuation == null && cachedSongs.size != firstPage.songs.size) {
+            return false
+        }
+        if (cachedSongs.size < firstPage.songs.size) return false
+        return firstPage.songs.indices.all { i -> cachedSongs[i].videoId == firstPage.songs[i].videoId }
+    }
 
     private class WebPlaylistFeed(
         val state: MutableStateFlow<UiState<List<Song>>>,
@@ -483,7 +582,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         durationMs: Long,
         album: String? = null,
         localUri: String? = null,
+        isVideo: Boolean = false,
     ) {
+        if (isVideo) {
+            lyricsJob?.cancel()
+            manualLyricsJobs.values.forEach(Job::cancel)
+            manualLyricsJobs.clear()
+            lyricsProviderResults.clear()
+            currentLyricsRequest = null
+            selectedLyricsSource = null
+            lyricsFor = listOf("video", videoId)
+            _lyrics.value = null
+            _lyricsSource.value = null
+            _lyricsProviderStates.value = emptyMap()
+            _lyricsChecked.value = true
+            return
+        }
         val sources = if (AppSettings.syncedLyrics.value) {
             AppSettings.lyricsSources.value
         } else {
@@ -704,6 +818,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _history = MutableStateFlow<UiState<List<Song>>>(UiState.Loading)
     val history: StateFlow<UiState<List<Song>>> = _history.asStateFlow()
+    private var historyStale = false
+    private var historyLoadedFor: String? = null
 
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
@@ -1728,14 +1844,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // and the dozen-odd artwork browses after it went out at launch with
         // Home's own requests, to the same host, for a page not yet opened.
         if (_signedIn.value) {
+            restoreWatchLaterDiskCache(listenerKey())
             loadAccount()
         }
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
         viewModelScope.launch {
             com.music.bitchord.data.LocalWatchHistory.revision.drop(1).collect {
-                if (_history.value is UiState.Success || _signedIn.value.not()) {
+                if (_signedIn.value.not()) {
                     loadHistory()
+                } else {
+                    historyStale = true
+                    val newest = com.music.bitchord.data.LocalWatchHistory.entries().firstOrNull()
+                    val current = (_history.value as? UiState.Success)?.data
+                    if (newest != null && current != null) {
+                        val merged = listOf(newest) + current.filterNot { it.videoId == newest.videoId }
+                        _history.value = UiState.Success(merged)
+                    }
                 }
             }
         }
@@ -1748,14 +1873,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppSettings.filterNonMusicAudio.drop(1).collect {
                 if (_detailStack.value.any { page -> page.browseId == "local:all" }) {
                     reloadLocalDetail("local:all")
-                }
-            }
-        }
-        viewModelScope.launch {
-            // Emptied from Settings while the folder sits open underneath.
-            AudioCache.contentsChanged.drop(1).collect {
-                if (_detailStack.value.any { page -> page.browseId == CACHE_FOLDER_BROWSE_ID }) {
-                    reloadLocalDetail(CACHE_FOLDER_BROWSE_ID)
                 }
             }
         }
@@ -2400,7 +2517,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * signed-out message straight away, since there is no account to have a
      * history on.
      */
-    fun loadHistory() {
+    fun loadHistory(force: Boolean = false) {
         if (!_signedIn.value) {
             val local = com.music.bitchord.data.LocalWatchHistory.entries()
             _history.value = if (local.isEmpty()) {
@@ -2411,6 +2528,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val identity = listenerKey()
+        if (!force && !historyStale && historyLoadedFor == identity && _history.value is UiState.Success) return
         if (_history.value !is UiState.Success) {
             _history.value = UiState.Loading
         }
@@ -2422,7 +2540,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailure = { UiState.Error(it.friendly()) },
             )
-            if (identity == listenerKey()) _history.value = next
+            if (identity == listenerKey()) {
+                historyLoadedFor = identity
+                historyStale = false
+                _history.value = next
+            }
         }
     }
 
@@ -2430,9 +2552,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadMoreLikedVideos() = loadMoreWebPlaylistFeed(likedVideosFeed)
 
-    fun loadWatchLater(force: Boolean = false) = loadWebPlaylistFeed(watchLaterFeed, force)
+    fun loadWatchLater(force: Boolean = false) {
+        if (!_signedIn.value) {
+            _watchLater.value = UiState.Error(text(R.string.history_sign_in_required))
+            return
+        }
+        val identity = listenerKey()
+        if (!force && watchLaterLoadedFor == identity && _watchLater.value is UiState.Success) return
+        syncWatchLaterIfChanged(force = force)
+    }
 
-    fun loadMoreWatchLater() = loadMoreWebPlaylistFeed(watchLaterFeed)
+    fun syncWatchLaterIfChanged(force: Boolean = false) {
+        if (!_signedIn.value) {
+            _watchLater.value = UiState.Error(text(R.string.history_sign_in_required))
+            return
+        }
+        val identity = listenerKey()
+        loadWebPlaylistFeed(
+            feed = watchLaterFeed,
+            force = true,
+            skipIfHeadMatches = !force,
+            onUpdated = { songs, total, token ->
+                saveWatchLaterDiskCache(identity, songs, total, token)
+            },
+        )
+    }
+
+    fun loadMoreWatchLater() {
+        val identity = listenerKey()
+        loadMoreWebPlaylistFeed(watchLaterFeed) { songs, total, token ->
+            saveWatchLaterDiskCache(identity, songs, total, token)
+        }
+    }
 
     fun toggleWatchLater(
         song: Song,
@@ -2459,16 +2610,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     onResult?.invoke(false, false)
                     return@launch
                 }
-                if (existingList != null && identity == listenerKey()) {
-                    val updated = existingList.filterNot { it.videoId == song.videoId }
+                val updated = existingList.filterNot { it.videoId == song.videoId }
+                val updatedTotal = ((prevTotal ?: existingList.size) - 1).coerceAtLeast(0)
+                if (identity == listenerKey()) {
                     _watchLater.value = if (updated.isEmpty()) UiState.Error(watchLaterFeed.emptyMessage) else UiState.Success(updated)
-                    _watchLaterTotalCount.value = ((prevTotal ?: existingList.size) - 1).coerceAtLeast(0)
+                    _watchLaterTotalCount.value = updatedTotal
                 }
                 val result = YtMusicRepository.removeFromWatchLater(song.videoId, targetSetId)
                 if (identity == listenerKey()) {
                     result.fold(
                         onSuccess = {
-                            watchLaterLoadedFor = null
+                            watchLaterLoadedFor = identity
+                            saveWatchLaterDiskCache(identity, updated, updatedTotal, watchLaterContinuation)
                             onResult?.invoke(false, true)
                         },
                         onFailure = {
@@ -2480,29 +2633,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } else {
                 val entry = song.copy(isVideo = true)
-                if (existingList != null && identity == listenerKey()) {
-                    val updated = listOf(entry) + existingList.filterNot { it.videoId == song.videoId }
-                    _watchLater.value = UiState.Success(updated)
-                    _watchLaterTotalCount.value = (prevTotal ?: existingList.size) + 1
-                } else if (prevState is UiState.Error && identity == listenerKey()) {
-                    _watchLater.value = UiState.Success(listOf(entry))
-                    _watchLaterTotalCount.value = 1
+                val optimistic = when {
+                    existingList != null -> listOf(entry) + existingList.filterNot { it.videoId == song.videoId }
+                    else -> listOf(entry)
+                }
+                val optimisticTotal = (prevTotal ?: existingList?.size ?: 0) + 1
+                if ((existingList != null || prevState is UiState.Error) && identity == listenerKey()) {
+                    _watchLater.value = UiState.Success(optimistic)
+                    _watchLaterTotalCount.value = optimisticTotal
                 }
                 val result = YtMusicRepository.addToWatchLater(song.videoId)
                 if (identity == listenerKey()) {
                     result.fold(
                         onSuccess = { newSetId ->
-                            if (newSetId != null) {
-                                val current = (_watchLater.value as? UiState.Success)?.data
-                                if (current != null) {
-                                    _watchLater.value = UiState.Success(
-                                        current.map { item ->
-                                            if (item.videoId == song.videoId) item.copy(setVideoId = newSetId) else item
-                                        },
-                                    )
+                            val finalSongs = ((_watchLater.value as? UiState.Success)?.data ?: optimistic).map { item ->
+                                if (newSetId != null && item.videoId == song.videoId) {
+                                    item.copy(setVideoId = newSetId)
+                                } else {
+                                    item
                                 }
                             }
-                            watchLaterLoadedFor = null
+                            if ((_watchLater.value as? UiState.Success)?.data != null) {
+                                _watchLater.value = UiState.Success(finalSongs)
+                            }
+                            val finalTotal = _watchLaterTotalCount.value ?: optimisticTotal
+                            watchLaterLoadedFor = identity
+                            saveWatchLaterDiskCache(identity, finalSongs, finalTotal, watchLaterContinuation)
                             onResult?.invoke(true, true)
                         },
                         onFailure = {
@@ -2516,7 +2672,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun loadWebPlaylistFeed(feed: WebPlaylistFeed, force: Boolean = false) {
+    private fun loadWebPlaylistFeed(
+        feed: WebPlaylistFeed,
+        force: Boolean = false,
+        skipIfHeadMatches: Boolean = false,
+        onUpdated: ((List<Song>, Int?, String?) -> Unit)? = null,
+    ) {
         if (!_signedIn.value) {
             feed.state.value = UiState.Error(text(R.string.history_sign_in_required))
             return
@@ -2532,18 +2693,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             result.fold(
                 onSuccess = { firstPage ->
                     feed.setLoadedFor(identity)
+                    val existingSongs = (feed.state.value as? UiState.Success)?.data
+                    val existingTotal = feed.totalCount.value
+                    if (skipIfHeadMatches && watchLaterCacheMatchesHead(firstPage, existingSongs, existingTotal)) {
+                        // Refresh setVideoIds silently in memory if missing, avoiding extra page fetches.
+                        if (existingSongs != null && firstPage.songs.any { it.setVideoId != null }) {
+                            val byId = firstPage.songs.associateBy { it.videoId }
+                            val mergedMeta = existingSongs.map { s ->
+                                val fresh = byId[s.videoId]
+                                if (fresh != null && fresh.setVideoId != s.setVideoId) s.copy(setVideoId = fresh.setVideoId) else s
+                            }
+                            if (mergedMeta != existingSongs) {
+                                feed.state.value = UiState.Success(mergedMeta)
+                                onUpdated?.invoke(mergedMeta, existingTotal, feed.getContinuation())
+                            }
+                        }
+                        return@fold
+                    }
                     feed.setContinuation(firstPage.continuation)
                     if (firstPage.songs.isEmpty()) {
                         feed.totalCount.value = 0
                         feed.state.value = UiState.Error(feed.emptyMessage)
+                        onUpdated?.invoke(emptyList(), 0, null)
                         return@fold
                     }
                     feed.state.value = UiState.Success(firstPage.songs)
                     val pageTotal = firstPage.totalCount
                     if (pageTotal != null) {
-                        feed.totalCount.value = maxOf(pageTotal, firstPage.songs.size)
+                        val resolvedTotal = maxOf(pageTotal, firstPage.songs.size)
+                        feed.totalCount.value = resolvedTotal
+                        onUpdated?.invoke(firstPage.songs, resolvedTotal, firstPage.continuation)
                     } else if (firstPage.continuation == null) {
                         feed.totalCount.value = firstPage.songs.size
+                        onUpdated?.invoke(firstPage.songs, firstPage.songs.size, null)
                     } else {
                         val accumulated = firstPage.songs.toMutableList()
                         val seen = firstPage.songs.mapTo(HashSet()) { it.videoId }
@@ -2563,9 +2745,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             feed.state.value = UiState.Success(accumulated.toList())
                             feed.totalCount.value = accumulated.size
                         }
-                        if (feed.totalCount.value == null) {
-                            feed.totalCount.value = accumulated.size
-                        }
+                        val resolvedTotal = feed.totalCount.value ?: accumulated.size
+                        feed.totalCount.value = resolvedTotal
+                        onUpdated?.invoke(accumulated.toList(), resolvedTotal, feed.getContinuation())
                     }
                 },
                 onFailure = {
@@ -2577,7 +2759,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun loadMoreWebPlaylistFeed(feed: WebPlaylistFeed) {
+    private fun loadMoreWebPlaylistFeed(
+        feed: WebPlaylistFeed,
+        onUpdated: ((List<Song>, Int?, String?) -> Unit)? = null,
+    ) {
         val token = feed.getContinuation() ?: return
         if (feed.loadingMore.value) return
         val identity = listenerKey() ?: return
@@ -2592,11 +2777,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     feed.setContinuation(nextPage.continuation)
                     feed.state.value = UiState.Success(merged)
                     val curTotal = feed.totalCount.value
-                    feed.totalCount.value = when {
+                    val resolvedTotal = when {
                         nextPage.continuation == null -> maxOf(curTotal ?: 0, merged.size)
                         curTotal != null -> maxOf(curTotal, merged.size)
                         else -> merged.size
                     }
+                    feed.totalCount.value = resolvedTotal
+                    onUpdated?.invoke(merged, resolvedTotal, nextPage.continuation)
                 }
             } finally {
                 feed.loadingMore.value = false
@@ -3687,8 +3874,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Downloads.recordIdOf(browseId) != null ->
                 nonEmpty(downloadedPlaylist(browseId)) { text(R.string.downloaded_playlist_empty) }
             browseId == "local:downloads" ->
-                nonEmpty(Downloads.getDownloadedSongs(context)) { "No downloaded tracks" }
-            browseId == CACHE_FOLDER_BROWSE_ID -> cachedSongsState()
+                nonEmpty(Downloads.getDownloadedSongs(context)) { "No downloaded videos" }
             browseId == "local:all" -> if (!LocalMediaRepository.hasStoragePermission(context)) {
                 UiState.Error(text(R.string.storage_required_read))
             } else {
@@ -3725,15 +3911,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val bare = browseId.removePrefix("VL")
         val id = Downloads.collections.value.keys.firstOrNull { it.removePrefix("VL") == bare } ?: return emptyList()
         return Downloads.getCollectionSongs(getApplication(), id)
-    }
-
-    /**
-     * The Cached songs folder: the YouTube and JioSaavn tracks the song cache
-     * is holding, most recently played first. See [AudioCache.cachedSongs].
-     */
-    private suspend fun cachedSongsState(): UiState<List<Song>> {
-        val songs = AudioCache.cachedSongs().map { it.song }
-        return if (songs.isEmpty()) UiState.Error(text(R.string.cached_songs_empty)) else UiState.Success(songs)
     }
 
     /**
@@ -4327,6 +4504,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _songMenu.value = null
         _library.value = UiState.Loading
         _history.value = UiState.Loading
+        historyLoadedFor = null
+        historyStale = false
         _likedVideos.value = UiState.Loading
         _likedVideosTotalCount.value = null
         _likedVideosLoadingMore.value = false
@@ -4341,22 +4520,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _subscribedChannels.value = emptyList()
         subscriptionsRequestedFor = null
         YtMusicRepository.invalidateHistoryCache()
-        if (restoreCached) listenerCache[listenerKey()]?.let { cached ->
-            _account.value = cached.account
-            _library.value = cached.library
-            _history.value = cached.history
-            _likedVideos.value = cached.likedVideos
-            likedVideosLoadedFor = cached.likedVideosLoadedFor
-            _likedVideosTotalCount.value = cached.likedVideosTotalCount
-            likedVideosContinuation = cached.likedVideosContinuation
-            _watchLater.value = cached.watchLater
-            watchLaterLoadedFor = cached.watchLaterLoadedFor
-            _watchLaterTotalCount.value = cached.watchLaterTotalCount
-            watchLaterContinuation = cached.watchLaterContinuation
-            _subscriptions.value = cached.subscriptions
-            _subscribedChannels.value = cached.subscribedChannels
-            _playlists.value = cached.playlists
-            _playlistOwned.value = cached.owned
+        if (restoreCached) {
+            val cached = listenerCache[listenerKey()]
+            if (cached != null) {
+                _account.value = cached.account
+                _library.value = cached.library
+                _history.value = cached.history
+                _likedVideos.value = cached.likedVideos
+                likedVideosLoadedFor = cached.likedVideosLoadedFor
+                _likedVideosTotalCount.value = cached.likedVideosTotalCount
+                likedVideosContinuation = cached.likedVideosContinuation
+                _watchLater.value = cached.watchLater
+                watchLaterLoadedFor = cached.watchLaterLoadedFor
+                _watchLaterTotalCount.value = cached.watchLaterTotalCount
+                watchLaterContinuation = cached.watchLaterContinuation
+                _subscriptions.value = cached.subscriptions
+                _subscribedChannels.value = cached.subscribedChannels
+                _playlists.value = cached.playlists
+                _playlistOwned.value = cached.owned
+            } else {
+                restoreWatchLaterDiskCache(listenerKey())
+            }
         }
     }
 
@@ -4370,7 +4554,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loadHome()
             loadAccount()
             loadChannels(force = true)
-            loadHistory()
+            loadHistory(force = true)
+            restoreWatchLaterDiskCache(listenerKey())
             loadWatchLater(force = true)
             loadLikedVideos(force = true)
             loadSubscriptions()
@@ -4418,6 +4603,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         watchLaterContinuation = null
         _watchLaterTotalCount.value = null
         _watchLater.value = UiState.Error(text(R.string.history_sign_in_required))
+        historyLoadedFor = null
+        historyStale = false
         _history.value = UiState.Error(text(R.string.history_sign_in_required))
         subscriptionsRequestedFor = null
         _subscriptions.value = UiState.Success(emptyList())

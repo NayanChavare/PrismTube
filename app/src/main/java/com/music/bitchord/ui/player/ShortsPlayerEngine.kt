@@ -579,7 +579,7 @@ fun ShortsVideoSurface(
     }
     val alpha by animateFloatAsState(
         targetValue = if (rendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 80),
         label = "shortsVideoAlpha",
     )
     val aspect = videoAspect.coerceIn(0.25f, 3f)

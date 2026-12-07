@@ -211,7 +211,6 @@ import com.music.bitchord.ui.screens.LibraryReplayEntry
 import com.music.bitchord.ui.screens.libraryDeviceItems
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.bitchord.ui.screens.libraryLinks
-import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.ui.screens.ListenTogetherScreen
 import com.music.bitchord.ui.screens.PartyServerEditor
 import com.music.bitchord.ui.screens.SignatureApiEditor
@@ -1161,7 +1160,7 @@ private fun BitChordApp(
         // An album or artist out of one of those folders goes stale with it.
         val folder = LocalGroups.folderOf(open) ?: open
         if (openPage.songs !is UiState.Loading &&
-            (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
+            (folder == "local:downloads" || Downloads.recordIdOf(open) != null ||
                 com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
         ) {
             viewModel.reloadLocalDetail(open)
@@ -1371,7 +1370,7 @@ private fun BitChordApp(
     val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
     val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsStateWithLifecycle()
     LaunchedEffect(
-        player.song?.videoId, player.durationMs, syncedLyricsEnabled, lyricsSources,
+        player.song?.videoId, player.song?.isVideo, player.durationMs, syncedLyricsEnabled, lyricsSources,
         lyricsSourceOrder, prioritizeSyllableSync,
     ) {
         player.song?.let {
@@ -1387,6 +1386,7 @@ private fun BitChordApp(
                 player.durationMs.takeIf { ms -> ms > 0L } ?: it.durationMillis(),
                 it.albumName,
                 it.localUri,
+                isVideo = it.isVideo,
             )
         }
     }
@@ -2618,25 +2618,6 @@ private fun BitChordApp(
             }
         }
     }
-    // The Cached songs folder's download buttons. The song cache already holds
-    // these tracks, so they are saved from its copy — no data spent, no
-    // connection needed — rather than fetched afresh at the Download quality
-    // setting. See [Downloads.preferCachedCopy]. The folder's own second line
-    // ("YouTube · 4.2 MB") is the cache's, not the file's, and stays behind.
-    val downloadFromCache: (List<Song>) -> Unit = { songs ->
-        val cleaned = songs.map { it.copy(downloadFormat = null, localDateAddedSeconds = null) }
-        Downloads.preferCachedCopy(cleaned.map { it.videoId })
-        startDownload(cleaned, null)
-    }
-    val removedFromCacheMessage = stringResource(R.string.removed_from_cache)
-    // Takes tracks out of the song cache — the folder's selection, or one
-    // song's menu. The open folder re-reads itself off [AudioCache.contentsChanged].
-    val removeFromCache: (List<Song>) -> Unit = { songs ->
-        scope.launch {
-            val removed = songs.sumOf { AudioCache.remove(it.videoId) }
-            if (removed > 0) showQueueNotice(removedFromCacheMessage)
-        }
-    }
     /**
      * One track on its own, which is never a release.
      *
@@ -2713,44 +2694,25 @@ private fun BitChordApp(
     // colour while the page beneath them has moved on.
     val appleArtVersion by AppleArtistArtRepository.updates.collectAsStateWithLifecycle()
     val detailApple = remember(topDetail?.browseId, topDetail?.type, appleArtVersion) {
-        topDetail?.takeIf { it.type == BrowseType.ARTIST }
+        topDetail?.takeIf { it.type == BrowseType.ARTIST && !it.browseId.startsWith("UC") }
             ?.let { AppleArtistArtRepository.cached(it.browseId) }
     }
     val detailPalette = rememberArtworkPalette(
-        imageUrl = detailApple?.heroUrl ?: topDetail?.thumbnailUrl,
+        imageUrl = detailApple?.heroUrl ?: topDetail
+            ?.takeUnless { it.type == BrowseType.ARTIST && it.browseId.startsWith("UC") }
+            ?.thumbnailUrl,
         keyColors = detailApple?.keyColors(),
     )
 
-    // One set of numbers for the cards, the page, the stories and the shared
-    // picture, so they cannot disagree. Read while any of them is on screen —
-    // which includes the Library tab, since the cards live at the top of it.
-    // See [rememberReplayState].
     val replayOpen = route == AppRoute.Replay || replayStory != null || showReplayShare
     val replayPageOpen = replayEntryId != null || replayStory != null || showReplayShare
     val (replay, setReplayPeriod) = rememberReplayState(replayOpen, replayPageOpen)
-    // The year the Home button offers. Read only while Home or the story is up.
     val replayYear = com.music.bitchord.ui.replay.year.rememberReplayYear(
-        active = selectedTab == TAB_HOME || yearStoryOpen,
+        active = yearStoryOpen,
     )
-    val replayYearDescription = replayYear?.let {
-        stringResource(R.string.replay_year_open, it.year.toString())
-    }
-    val replayYearBadge = remember(replayYear, replayYearDescription) {
-        replayYear?.let { year ->
-            com.music.bitchord.ui.screens.ReplayYearBadge(
-                year = year.year,
-                artworkUrl = year.data.summary.songs.firstOrNull()?.song?.thumbnailUrl,
-                contentDescription = replayYearDescription.orEmpty(),
-                onOpen = { yearStoryOpen = true },
-            )
-        }
-    }
     // The story has its own soundtrack: whatever was playing stops for it, and
     // stays stopped after, rather than coming back in under the last card.
     LaunchedEffect(yearStoryOpen) { if (yearStoryOpen) controller?.pause() }
-    val replayCards = remember(replay.summary) {
-        replay.summary?.takeUnless { it.isEmpty }?.cards(context).orEmpty()
-    }
 
     // ---- The track in the player ----
     // Whatever started this track knew its title and its artwork, but rarely
@@ -3649,7 +3611,6 @@ private fun BitChordApp(
                             // picked there opens as a page of its own — see LocalGroups.
                             val folder = if (page.browseId.isDeviceFolder()) {
                                 val isDownloads = page.browseId == "local:downloads"
-                                val isCache = page.browseId == CACHE_FOLDER_BROWSE_ID
                                 // The whole device: the one folder that is an offline
                                 // player in its own right, with playlists of its own
                                 // and the directories the files are kept in.
@@ -3669,7 +3630,7 @@ private fun BitChordApp(
                                     sort = folderSortOf(page.browseId),
                                     viewType = folderViewTypeOf(page.browseId),
                                     collections = downloadCollections,
-                                    selectable = isDownloads || isCache,
+                                    selectable = isDownloads,
                                     onOpenGroup = viewModel::openLocalGroup,
                                     onGroupLongPress = { group ->
                                         openBrowseMenu(
@@ -3700,8 +3661,6 @@ private fun BitChordApp(
                                     } else {
                                         null
                                     },
-                                    onDownload = if (isCache) downloadFromCache else null,
-                                    onRemoveFromCache = if (isCache) removeFromCache else null,
                                     tabs = if (isDevice) LocalFolderTab.DEVICE else LocalFolderTab.BASIC,
                                     playlists = if (isDevice) offlinePlaylistGroups else emptyList(),
                                     onCreatePlaylist = if (isDevice) ({ creatingOfflinePlaylist = true }) else null,
@@ -4042,11 +4001,11 @@ private fun BitChordApp(
                                 },
                                 onOpenHistory = {
                                     navigator.push(AppRoute.History)
-                                    viewModel.loadHistory()
+                                    viewModel.loadHistory(force = true)
                                 },
                                 onOpenWatchLater = {
                                     navigator.push(AppRoute.WatchLater)
-                                    viewModel.loadWatchLater(force = true)
+                                    viewModel.syncWatchLaterIfChanged()
                                 },
                                 onOpenLikedVideos = {
                                     navigator.push(AppRoute.LikedVideos)
@@ -4506,6 +4465,7 @@ private fun BitChordApp(
                 }
                 }
 
+                val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing
                 if (!watchFullscreen) {
                     val watchOpenNow = activeDock?.openFraction() ?: if (showNowPlaying) 1f else 0f
                     val watchBgAlpha = if (watchInActivity) {
@@ -4559,7 +4519,7 @@ private fun BitChordApp(
                     }
                 }
 
-                val inShortsPlayer = selectedTab == TAB_SHORTS && route == null && detail == null
+                val inShortsPlayer = selectedTab == TAB_SHORTS && route == null && detail == null && !playerTargetOpen
                 val pipEligible = !inShortsPlayer &&
                     player.song?.let { showsMusicVideo(it) } == true &&
                     (showNowPlaying || player.isPlaying)
@@ -4571,7 +4531,6 @@ private fun BitChordApp(
                         aspectRatio = videoAspect,
                     )
                 }
-                val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing
                 navBarScroll.inlineBehavior = if (player.song != null && !playerTargetOpen) {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.OnScrollDown
                 } else {
@@ -4604,6 +4563,11 @@ private fun BitChordApp(
                     } else {
                         MusicVideoEngine.pauseForExternalMedia()
                         controller?.pause()
+                    }
+                }
+                LaunchedEffect(inShortsPlayer, appForeground) {
+                    if (inShortsPlayer && !appForeground) {
+                        com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
                     }
                 }
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
@@ -4847,16 +4811,6 @@ private fun BitChordApp(
             // carries the per-entry id a removal is expressed in.
             val editable = viewModel.editablePlaylist(detail?.browseId)
                 ?.takeIf { !fromPlayer && song.setVideoId != null }
-            // Asked of the cache's index off the main thread as the menu opens,
-            // so "Remove from cache" is only offered for a track it holds.
-            // Re-asked when the cache changes, which is what drops the row
-            // once the track has gone.
-            val automixOn by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
-            val cacheVersion by AudioCache.contentsChanged.collectAsStateWithLifecycle()
-            val inCache by produceState(false, song.videoId, cacheVersion) {
-                value = song.localUri == null &&
-                    withContext(Dispatchers.IO) { AudioCache.holds(song.videoId) }
-            }
             SongActionsMenu(
                 song = song,
                 fromQueue = fromQueue,
@@ -4868,15 +4822,7 @@ private fun BitChordApp(
                 // Stays open: the row it replaces itself with is the
                 // progress, and closing the sheet would hide the only
                 // answer to "did that work?".
-                // From the Cached songs folder, the cache's own copy is the
-                // download — the same as the row's download button there.
-                onDownload = {
-                    if (!fromPlayer && detail?.browseId == CACHE_FOLDER_BROWSE_ID) {
-                        downloadFromCache(listOf(song))
-                    } else {
-                        downloadSong(song)
-                    }
-                },
+                onDownload = { downloadSong(song) },
                 // The other direction: a device file going up to the
                 // server. Closed first, unlike a download — progress and
                 // the summary notice live outside the sheet.
@@ -4946,14 +4892,6 @@ private fun BitChordApp(
                             viewModel.reloadLocalDetail(id)
                         }
                     },
-                onRemoveFromCache = if (inCache) {
-                    {
-                        songActions = null
-                        removeFromCache(listOf(song))
-                    }
-                } else {
-                    null
-                },
                 onRemoveFromHistory = song.feedbackToken?.takeIf { menuFromHistory }?.let { token ->
                     {
                         songActions = null
@@ -5073,16 +5011,7 @@ private fun BitChordApp(
                 } else {
                     null
                 },
-                // The popup lives in the player, so the menu only has to close
-                // and ask for it; it lays the next transition out on its own.
-                onAutomixOverview = if (fromPlayer && !fromQueue && automixOn) {
-                    {
-                        songActions = null
-                        MixViewRequest.open = true
-                    }
-                } else {
-                    null
-                },
+                onAutomixOverview = null,
             )
         }
         // ---- Now Playing (Modal fallback for audio-only or fullscreen landscape) ----
@@ -6707,7 +6636,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                 tabs = tabs,
                 selectedIndex = selectedTab,
                 shortTitle = activeShort?.title?.takeIf { it.isNotBlank() } ?: "Shorts",
-                avatarUrl = activeShort?.channelAvatarUrl ?: activeShort?.thumbnailUrl,
+                avatarUrl = activeShort?.channelAvatarUrl?.takeIf { it.isNotBlank() },
                 onInfoClick = {
                     activeShort?.let { descriptionShort = it }
                 },
@@ -7685,8 +7614,9 @@ private fun ShortDescriptionSheet(
                         )
                     }
                     else -> {
-                        Text(
+                        com.music.bitchord.ui.player.LinkedDescriptionText(
                             text = desc,
+                            links = resolvedShort.descriptionLinks,
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.9f),
                             modifier = Modifier

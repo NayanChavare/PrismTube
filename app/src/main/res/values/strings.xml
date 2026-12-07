@@ -2,17 +2,17 @@
     <string name="app_name">PrismTube</string>
     <string name="playback_channel_name">Now playing</string>
     <string name="download_channel_name">Downloads</string>
-    <string name="download_channel_description">Songs being saved to your Music folder</string>
+    <string name="download_channel_description">Videos being saved offline</string>
     <string name="download_notification_title">Downloading</string>
     <string name="download_notification_starting">Starting</string>
     <string name="download_notification_queued">%1$s · %2$d more queued</string>
     <string name="upload_channel_name">Uploads</string>
-    <string name="upload_channel_description">Songs being sent to your WebDAV server</string>
+    <string name="upload_channel_description">Videos being sent to your WebDAV server</string>
     <string name="upload_notification_title">Uploading</string>
     <string name="upload_notification_queued">%1$s · %2$d more queued</string>
     <plurals name="uploading_song_count">
-        <item quantity="one">Uploading %1$d song</item>
-        <item quantity="other">Uploading %1$d songs</item>
+        <item quantity="one">Uploading %1$d video</item>
+        <item quantity="other">Uploading %1$d videos</item>
     </plurals>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
@@ -28,7 +28,7 @@
     <string name="explore">Explore</string>
     <string name="listen_now">Listen Now</string>
     <string name="downloads">Downloads</string>
-    <string name="downloaded_songs">Downloaded songs</string>
+    <string name="downloaded_songs">Downloaded videos</string>
     <string name="local_music">Local Music</string>
     <string name="search_source_youtube" translatable="false">YouTube</string>
     <string name="search_source_addons">Addons</string>
@@ -55,19 +55,19 @@
     <string name="automix_overview">Automix overview</string>
     <string name="auto_quick_picks">Quick picks</string>
     <string name="auto_recents">Recent</string>
-    <string name="auto_liked">Liked songs</string>
+    <string name="auto_liked">Liked videos</string>
     <string name="auto_login_title">Sign in to YouTube on your phone</string>
-    <string name="auto_login_subtitle">Open BitChord on your phone to sign in</string>
-    <string name="auto_empty_recents_title">No recent songs</string>
-    <string name="auto_empty_recents_subtitle">Songs you play will appear here</string>
+    <string name="auto_login_subtitle">Open PrismTube on your phone to sign in</string>
+    <string name="auto_empty_recents_title">No recent videos</string>
+    <string name="auto_empty_recents_subtitle">Videos you play will appear here</string>
     <string name="auto_empty_quick_picks_title">No suggestions</string>
     <string name="auto_empty_quick_picks_subtitle">Check your connection and try again</string>
     <string name="auto_empty_playlists_title">No playlists available</string>
     <string name="auto_empty_playlists_subtitle">Check your connection and try again</string>
-    <string name="auto_empty_liked_title">No liked songs</string>
-    <string name="auto_empty_liked_subtitle">Tap the heart on a song to save it here</string>
-    <string name="auto_empty_offline_title">No offline songs</string>
-    <string name="auto_empty_offline_subtitle">Download songs on your phone to listen here</string>
+    <string name="auto_empty_liked_title">No liked videos</string>
+    <string name="auto_empty_liked_subtitle">Tap like on a video to save it here</string>
+    <string name="auto_empty_offline_title">No offline videos</string>
+    <string name="auto_empty_offline_subtitle">Download videos on your phone to watch here</string>
     <string name="auto_unavailable_title">Content unavailable</string>
     <string name="auto_unavailable_subtitle">Reopen the folder and try again</string>
     <string name="add_to_playlist">Add to playlist</string>
@@ -76,12 +76,12 @@
     <string name="subscribe">Subscribe</string>
     <string name="unsubscribe">Unsubscribe</string>
     <string name="download_all">Download all</string>
-    <string name="top_songs">Top songs</string>
+    <string name="top_songs">Top videos</string>
     <string name="suggested">Suggested</string>
-    <string name="song_count">%1$d song</string>
+    <string name="song_count">%1$d video</string>
     <plurals name="song_count_plural">
-        <item quantity="one">%1$d song</item>
-        <item quantity="other">%1$d songs</item>
+        <item quantity="one">%1$d video</item>
+        <item quantity="other">%1$d videos</item>
     </plurals>
     <plurals name="track_count_plural">
         <item quantity="one">%1$d track</item>
@@ -95,7 +95,7 @@
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d albums</item>
     </plurals>
-    <string name="songs">Songs</string>
+    <string name="songs">Videos</string>
     <string name="artists">Artists</string>
     <string name="albums">Albums</string>
     <string name="no_album_metadata">None of these tracks say what album they are from.</string>
@@ -107,13 +107,13 @@
     <string name="settings_search_empty">No settings match “%1$s”</string>
     <string name="recent_search_edit">Edit “%1$s”</string>
     <string name="recent_search_remove">Remove “%1$s” from recent searches</string>
-    <string name="storage_required_save">Storage access is needed to save songs</string>
-    <string name="storage_required_read">Storage permission is required to read local audio files</string>
+    <string name="storage_required_save">Storage access is needed to save videos</string>
+    <string name="storage_required_read">Storage permission is required to read local files</string>
     <string name="sharing_coming_soon">Sharing is coming soon</string>
     <string name="already_downloaded">Already downloaded</string>
     <plurals name="downloading_song_count">
-        <item quantity="one">Downloading %1$d song</item>
-        <item quantity="other">Downloading %1$d songs</item>
+        <item quantity="one">Downloading %1$d video</item>
+        <item quantity="other">Downloading %1$d videos</item>
     </plurals>
     <string name="source">Sources</string>
     <string name="direct_source_stream">Direct Source Stream</string>
@@ -294,6 +294,8 @@
     <string name="automix_mode_balanced_subtitle">2 threads · recommended balance of speed, heat and battery</string>
     <string name="automix_mode_performance">Performance</string>
     <string name="automix_mode_performance_subtitle">4 threads · fastest analysis · higher heat and battery use</string>
+    <string name="autoplay_up_next">Autoplay Up next videos</string>
+    <string name="autoplay_up_next_subtitle">Automatically play related videos after the current video ends</string>
     <string name="skip_silence">Skip silence</string>
     <string name="skip_silence_subtitle">Trim gaps longer than a second</string>
     <string name="skip_silence_float_subtitle">Unavailable on 32-bit float output</string>
@@ -426,17 +428,17 @@
     <string name="clear_image_cache">Clear image cache</string>
     <string name="clear_image_cache_subtitle">Frees space used by album artwork</string>
     <string name="play_next_on_swipe">Play next on swipe</string>
-    <string name="dont_repeat_songs">Don’t repeat songs in current session</string>
+    <string name="dont_repeat_songs">Don’t repeat videos in current session</string>
     <string name="stop_music_on_close">Stop playback on close from recents</string>
     <string name="stop_music_on_close_subtitle">Stops playback when swiped away from recent apps</string>
     <string name="hide_volume_bar">Hide volume bar</string>
     <string name="hide_volume_bar_subtitle">Removes the volume slider from the main player</string>
     <string name="hide_status_bar_in_player">Hide status bar in player</string>
     <string name="hide_status_bar_in_player_subtitle">Hides the clock, battery and notification icons while the main player is open</string>
-    <string name="hide_song_status">Hide Song Status</string>
+    <string name="hide_song_status">Hide Video Status</string>
     <string name="show_queue_history">Show queue history</string>
-    <string name="show_queue_history_subtitle">Show up to 25 previously played songs above Now playing in the queue</string>
-    <string name="hide_song_status_subtitle">Hides the “Playing from” or “Played by” text in the main player</string>
+    <string name="show_queue_history_subtitle">Show up to 25 previously played videos above Up next in the queue</string>
+    <string name="hide_song_status_subtitle">Hides the “Playing from” or “Played by” text in the player</string>
     <string name="off">Off</string>
     <string name="low">Low</string>
     <string name="medium">Medium</string>
@@ -450,9 +452,9 @@
     <string name="full_screen_detail_cover">Full-screen album/playlist cover</string>
     <string name="full_screen_detail_cover_subtitle">Runs album and playlist covers to the edges of the page instead of a framed sleeve</string>
     <string name="show_total_duration">Show total duration</string>
-    <string name="show_total_duration_subtitle">Shows the song\'s full length instead of the time remaining</string>
+    <string name="show_total_duration_subtitle">Shows the video\'s full length instead of the time remaining</string>
     <string name="animated_cover_art_subtitle">Plays the looping video some releases ship instead of a still sleeve</string>
-    <string name="dont_repeat_songs_subtitle">AutoPlay won’t suggest a song already played or suggested this session</string>
+    <string name="dont_repeat_songs_subtitle">AutoPlay won’t suggest a video already played or suggested this session</string>
     <string name="download_quality_subtitle">%1$s per track, whatever the connection</string>
     <string name="filter_non_music_audio">Filter non-music audio</string>
     <string name="filter_non_music_audio_subtitle">Hides clips under 30 seconds, WAV files, voice notes, recordings and system sounds</string>
@@ -479,7 +481,7 @@
     <string name="add_addon">Add an addon</string>
     <string name="add_addon_detail">Point BitChord at an addon server you host or were given a link to</string>
     <string name="add_to_queue">Add to queue</string>
-    <string name="after_this_song">After this song</string>
+    <string name="after_this_song">After this video</string>
     <string name="always_on">Always on</string>
     <string name="api_token">API token</string>
     <string name="audio_quality_connection">While on %1$s</string>
@@ -634,19 +636,19 @@
         <item quantity="other">%1$d hours</item>
     </plurals>
     <plurals name="songs_will_play_next">
-        <item quantity="one">%1$d song will play next</item>
-        <item quantity="other">%1$d songs will play next</item>
+        <item quantity="one">%1$d video will play next</item>
+        <item quantity="other">%1$d videos will play next</item>
     </plurals>
-    <string name="song_will_play_next">Song will play next</string>
+    <string name="song_will_play_next">Video will play next</string>
     <plurals name="songs_added_to_queue">
-        <item quantity="one">Added %1$d song to the queue</item>
-        <item quantity="other">Added %1$d songs to the queue</item>
+        <item quantity="one">Added %1$d video to the queue</item>
+        <item quantity="other">Added %1$d videos to the queue</item>
     </plurals>
     <plurals name="queue_removed_count">
-        <item quantity="one">Removed %1$d song</item>
-        <item quantity="other">Removed %1$d songs</item>
+        <item quantity="one">Removed %1$d video</item>
+        <item quantity="other">Removed %1$d videos</item>
     </plurals>
-    <string name="song_added_to_queue">Song added to queue</string>
+    <string name="song_added_to_queue">Video added to queue</string>
     <string name="song_added_to_playlist">Added to playlist</string>
     <string name="song_already_in_playlist">Already in playlist</string>
     <plurals name="add_to_playlists_count">
@@ -689,7 +691,7 @@
     <string name="open_album">Open album</string>
     <string name="open_artist">Open artist</string>
     <string name="pause_after_a_while">Pause playback after a while</string>
-    <string name="pause_after_song">Pausing when this song ends</string>
+    <string name="pause_after_song">Pausing when this video ends</string>
     <string name="pause_countdown">%1$s until playback pauses</string>
     <string name="play_to_preview">Play something to fill in the preview.</string>
     <string name="playlist_name">Playlist name</string>
@@ -704,7 +706,7 @@
     <string name="remove_from_liked">Remove from Liked Music</string>
     <string name="remove_from_playlist">Remove from this playlist</string>
     <string name="rename_playlist">Rename playlist</string>
-    <string name="reorder_songs">Reorder songs</string>
+    <string name="reorder_songs">Reorder videos</string>
     <string name="reorder_failed">Couldn\'t save the new order</string>
     <string name="playlist_reordered">Playlist order saved</string>
     <string name="reset_to_default">Reset to default</string>
@@ -887,7 +889,7 @@
     <string name="sort_default">Default order</string>
     <string name="sort_track_number">Track number</string>
     <string name="sort_library">Sort</string>
-    <string name="sort_songs">Sort songs</string>
+    <string name="sort_songs">Sort videos</string>
     <string name="use_all_audio_folders">Use all audio folders</string>
     <string name="use_all_audio_folders_subtitle">Remove the folder limit and scan music across the device</string>
     <string name="album">album</string>
@@ -954,8 +956,8 @@
     <string name="song_cache_limit_subtitle">Keeps downloaded audio on disk for instant seeking and replays</string>
     <string name="replay_genres_enabled_subtitle">Asks Last.fm for an artist’s genres. Only the artist name is sent.</string>
     <string name="replay_genres_disabled_subtitle">The Replay genre chart stays hidden while this is off</string>
-    <string name="swipe_plays_next">Swiping a song plays it next</string>
-    <string name="swipe_adds_to_queue">When disabled, swiping adds the song to the end of the queue</string>
+    <string name="swipe_plays_next">Swiping a video plays it next</string>
+    <string name="swipe_adds_to_queue">When disabled, swiping adds the video to the end of the queue</string>
     <string name="import_backup_warning">This replaces this device’s settings and listening history with the contents of the file. Export the current data first if you want to keep it.</string>
     <string name="youtube_music_account">YouTube account</string>
     <string name="tap_to_sign_in_google">Tap to sign in with Google</string>
@@ -1245,7 +1247,7 @@
 
     <string name="shelf_chart">Chart</string>
 
-    <string name="shelf_song_item">Song</string>
+    <string name="shelf_song_item">Video</string>
 
     <string name="shelf_from_the_community">From the community</string>
 
@@ -1262,7 +1264,7 @@
 
     <string name="card_plays_format">%1$s plays</string>
 
-    <string name="card_songs_format">%1$s songs</string>
+    <string name="card_songs_format">%1$s videos</string>
 
     <string name="source_needs_lossless_output">Needs a lossless output · use a lossless supported device</string>
     <string name="source_needs_lossless_bt_codec">Needs a lossless output · Bluetooth is on %1$s; use a lossless supported device</string>

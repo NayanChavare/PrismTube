@@ -273,13 +273,23 @@ fun rememberMiniAutoMixArtwork(
     queue: List<Song>,
     index: Int,
 ): @Composable (String?, Modifier) -> Unit {
+    val gate = autoMixArtworkGate(mini = true)
+    if (!gate.enabled) {
+        return { model, modifier ->
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = modifier,
+            )
+        }
+    }
     val occurrence = remember(song?.videoId, song?.queueEntryId, queue, index) {
         song?.let { coverOccurrence(it, queue, index) }
     }
     val feed = PlayerPlatform.host.autoMixVisualState
     val displayed = remember(feed) { DisplayedMiniCovers() }
     val cover = remember(feed) { AutoMixCoverState(displayed::before) }
-    val gate = autoMixArtworkGate(mini = true)
     SideEffect { cover.bind(occurrence, null, feed?.value?.takeIf { gate.allows(it.generation) }) }
     LaunchedEffect(feed, cover, gate) { feed?.collect { cover.update(it, gate) } }
     AutoMixRevealClockEffect()

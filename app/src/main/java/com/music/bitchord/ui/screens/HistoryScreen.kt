@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.playingRowMatcher
@@ -60,6 +61,7 @@ fun HistoryScreen(
         val size = currentSongs?.size ?: return@LaunchedEffect
         if (size == 0 || loadingMore) return@LaunchedEffect
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .distinctUntilChanged()
             .collect { lastIndex ->
                 if (lastIndex >= (size - 5).coerceAtLeast(0)) {
                     loadMore()
