@@ -25,6 +25,7 @@ sealed interface AppRoute {
     data object Equalizer : AppRoute
     data object Replay : AppRoute
     data object History : AppRoute
+    data object WatchLater : AppRoute
     data object LikedVideos : AppRoute
     data object Search : AppRoute
     data object Discord : AppRoute

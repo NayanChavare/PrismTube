@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -58,15 +59,20 @@ fun YouScreen(
     signedIn: Boolean,
     account: Account?,
     recentHistory: List<Song>,
+    watchLater: List<Song>,
+    watchLaterTotalCount: Int? = null,
     likedVideos: List<Song>,
     likedVideosTotalCount: Int? = null,
     downloadCount: Int,
     onSignIn: () -> Unit,
     onSwitchAccount: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenWatchLater: () -> Unit,
     onOpenLikedVideos: () -> Unit,
     onOpenDownloads: () -> Unit,
     onPlayVideo: (Song) -> Unit,
+    onPlayWatchLaterVideo: (Song) -> Unit = onPlayVideo,
+    onPlayLikedVideo: (Song) -> Unit = onPlayVideo,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -95,64 +101,49 @@ fun YouScreen(
             )
         }
 
-        item(key = "you-history") {
-            YouSectionTile(
-                icon = Icons.Rounded.History,
-                title = "History",
-                subtitle = if (recentHistory.isEmpty()) {
-                    "Videos you watch appear here"
-                } else {
-                    "${recentHistory.size} recent"
-                },
-                onClick = onOpenHistory,
-            )
-        }
+        youVideoCollectionSection(
+            keyPrefix = "you-history",
+            icon = Icons.Rounded.History,
+            title = "History",
+            subtitle = if (recentHistory.isEmpty()) {
+                "Videos you watch appear here"
+            } else {
+                "${recentHistory.size} recent"
+            },
+            videos = recentHistory,
+            onOpen = onOpenHistory,
+            onPlayVideo = onPlayVideo,
+        )
 
-        if (recentHistory.isNotEmpty()) {
-            item(key = "you-history-strip") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(
-                        items = recentHistory.take(10),
-                        key = { "you-hist:${it.videoId}" },
-                    ) { song ->
-                        HistoryMiniCard(song = song, onClick = { onPlayVideo(song) })
-                    }
-                }
-            }
-        }
+        val watchLaterDisplayCount = maxOf(watchLaterTotalCount ?: 0, watchLater.size)
+        youVideoCollectionSection(
+            keyPrefix = "you-watch-later",
+            icon = Icons.Rounded.Schedule,
+            title = "Watch later",
+            subtitle = when {
+                !signedIn -> "Sign in to view Watch later"
+                watchLaterDisplayCount == 0 -> "Videos saved for later appear here"
+                else -> "$watchLaterDisplayCount videos"
+            },
+            videos = watchLater,
+            onOpen = onOpenWatchLater,
+            onPlayVideo = onPlayWatchLaterVideo,
+        )
 
-        item(key = "you-liked") {
-            val likedDisplayCount = maxOf(likedVideosTotalCount ?: 0, likedVideos.size)
-            YouSectionTile(
-                icon = Icons.Rounded.ThumbUp,
-                title = "Liked videos",
-                subtitle = when {
-                    !signedIn -> "Sign in to view liked videos"
-                    likedDisplayCount == 0 -> "Videos you like appear here"
-                    else -> "$likedDisplayCount videos"
-                },
-                onClick = onOpenLikedVideos,
-            )
-        }
-
-        if (likedVideos.isNotEmpty()) {
-            item(key = "you-liked-strip") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(
-                        items = likedVideos.take(10),
-                        key = { "you-liked:${it.videoId}" },
-                    ) { song ->
-                        HistoryMiniCard(song = song, onClick = { onPlayVideo(song) })
-                    }
-                }
-            }
-        }
+        val likedDisplayCount = maxOf(likedVideosTotalCount ?: 0, likedVideos.size)
+        youVideoCollectionSection(
+            keyPrefix = "you-liked",
+            icon = Icons.Rounded.ThumbUp,
+            title = "Liked videos",
+            subtitle = when {
+                !signedIn -> "Sign in to view liked videos"
+                likedDisplayCount == 0 -> "Videos you like appear here"
+                else -> "$likedDisplayCount videos"
+            },
+            videos = likedVideos,
+            onOpen = onOpenLikedVideos,
+            onPlayVideo = onPlayLikedVideo,
+        )
 
         item(key = "you-downloads") {
             YouSectionTile(
@@ -167,6 +158,40 @@ fun YouScreen(
             )
         }
     }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.youVideoCollectionSection(
+    keyPrefix: String,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    videos: List<Song>,
+    onOpen: () -> Unit,
+    onPlayVideo: (Song) -> Unit,
+) {
+    item(key = keyPrefix) {
+        YouSectionTile(
+            icon = icon,
+            title = title,
+            subtitle = subtitle,
+            onClick = onOpen,
+        )
+    }
+    if (videos.isNotEmpty()) {
+        item(key = "$keyPrefix-strip") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(
+                    items = videos.take(10),
+                    key = { "$keyPrefix:${it.videoId}" },
+                ) { song ->
+                    HistoryMiniCard(song = song, onClick = { onPlayVideo(song) })
+                }
+            }
+        }
     }
 }
 

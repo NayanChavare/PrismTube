@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -649,6 +650,7 @@ private fun BitChordApp(
             TAB_SUBSCRIPTIONS -> viewModel.onSubscriptionsShown()
             TAB_YOU -> {
                 viewModel.loadHistory()
+                viewModel.loadWatchLater()
                 viewModel.loadLikedVideos()
             }
         }
@@ -1028,6 +1030,10 @@ private fun BitChordApp(
     val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val historyState by viewModel.history.collectAsStateWithLifecycle()
+    val watchLaterState by viewModel.watchLater.collectAsStateWithLifecycle()
+    val watchLaterTotalCount by viewModel.watchLaterTotalCount.collectAsStateWithLifecycle()
+    val watchLaterLoadingMore by viewModel.watchLaterLoadingMore.collectAsStateWithLifecycle()
+    val watchLaterIds by viewModel.watchLaterIds.collectAsStateWithLifecycle()
     val likedVideosState by viewModel.likedVideos.collectAsStateWithLifecycle()
     val likedVideosTotalCount by viewModel.likedVideosTotalCount.collectAsStateWithLifecycle()
     val likedVideosLoadingMore by viewModel.likedVideosLoadingMore.collectAsStateWithLifecycle()
@@ -1269,6 +1275,16 @@ private fun BitChordApp(
         queueNoticeId += 1
         queueNotice = QueueActionNotice(queueNoticeId, message)
     }
+    val toggleWatchLaterWithNotice: (Song) -> Unit = { target ->
+        viewModel.toggleWatchLater(target) { added, ok ->
+            val msg = when {
+                !ok -> context.getString(R.string.failed)
+                added -> "Saved to Watch later"
+                else -> "Removed from Watch later"
+            }
+            showQueueNotice(msg)
+        }
+    }
     LaunchedEffect(queueNotice?.id) {
         val shown = queueNotice ?: return@LaunchedEffect
         delay(3_000)
@@ -1383,6 +1399,7 @@ private fun BitChordApp(
     val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
+    val watchLaterListState = rememberLazyListState()
     val likedVideosListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
     val moodsGridState = rememberLazyGridState()
@@ -3348,6 +3365,22 @@ private fun BitChordApp(
                                 onRetry = viewModel::loadHistory,
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.WatchLater) {
+                            HistoryScreen(
+                                state = watchLaterState,
+                                listState = watchLaterListState,
+                                currentSong = player.song,
+                                isPlaying = player.isPlaying,
+                                onSongClick = { songs, index ->
+                                    playFrom(songs, index, QueueSource("Watch later", PlaybackSourceType.BROWSE, "VLWL"))
+                                },
+                                onSongLongPress = { song -> openSongMenu(song) },
+                                onSongSwipe = onSongSwipe,
+                                onRetry = { viewModel.loadWatchLater(force = true) },
+                                onLoadMore = viewModel::loadMoreWatchLater,
+                                loadingMore = watchLaterLoadingMore,
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute == AppRoute.LikedVideos) {
                             HistoryScreen(
                                 state = likedVideosState,
@@ -3997,6 +4030,8 @@ private fun BitChordApp(
                                 signedIn = signedIn,
                                 account = account,
                                 recentHistory = (historyState as? UiState.Success)?.data.orEmpty(),
+                                watchLater = (watchLaterState as? UiState.Success)?.data.orEmpty(),
+                                watchLaterTotalCount = watchLaterTotalCount,
                                 likedVideos = (likedVideosState as? UiState.Success)?.data.orEmpty(),
                                 likedVideosTotalCount = likedVideosTotalCount,
                                 downloadCount = savedDownloads.size,
@@ -4009,6 +4044,10 @@ private fun BitChordApp(
                                     navigator.push(AppRoute.History)
                                     viewModel.loadHistory()
                                 },
+                                onOpenWatchLater = {
+                                    navigator.push(AppRoute.WatchLater)
+                                    viewModel.loadWatchLater(force = true)
+                                },
                                 onOpenLikedVideos = {
                                     navigator.push(AppRoute.LikedVideos)
                                     viewModel.loadLikedVideos(force = true)
@@ -4018,6 +4057,18 @@ private fun BitChordApp(
                                     playRadio(
                                         song.copy(isVideo = true),
                                         QueueSource(historyLabel, PlaybackSourceType.HISTORY),
+                                    )
+                                },
+                                onPlayWatchLaterVideo = { song ->
+                                    playRadio(
+                                        song.copy(isVideo = true),
+                                        QueueSource("Watch later", PlaybackSourceType.BROWSE, "VLWL"),
+                                    )
+                                },
+                                onPlayLikedVideo = { song ->
+                                    playRadio(
+                                        song.copy(isVideo = true),
+                                        QueueSource("Liked videos", PlaybackSourceType.BROWSE, "VLLL"),
                                     )
                                 },
                                 contentPadding = listPadding,
@@ -4108,6 +4159,7 @@ private fun BitChordApp(
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
                         AppRoute.History -> stringResource(R.string.history)
+                        AppRoute.WatchLater -> "Watch later"
                         AppRoute.LikedVideos -> "Liked videos"
                         AppRoute.Search -> stringResource(R.string.search)
                         is AppRoute.LibraryShowAll -> route.shelf.title
@@ -4855,6 +4907,15 @@ private fun BitChordApp(
                         controller?.seekToNextMediaItem()
                     }
                 },
+                inWatchLater = song.videoId in watchLaterIds,
+                onToggleWatchLater = if (signedIn && song.localUri == null && song.videoId.isNotBlank()) {
+                    {
+                        songActions = null
+                        toggleWatchLaterWithNotice(song)
+                    }
+                } else {
+                    null
+                },
                 onAddToPlaylist = {
                     songActions = null
                     if (song.localUri != null && (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
@@ -5188,7 +5249,16 @@ private fun BitChordApp(
             SaveVideoSheet(
                 song = target,
                 signedIn = signedIn,
+                inWatchLater = target.videoId in watchLaterIds,
                 onDismiss = { saveSheetTarget = null },
+                onToggleWatchLater = {
+                    saveSheetTarget = null
+                    if (signedIn) {
+                        toggleWatchLaterWithNotice(target)
+                    } else {
+                        webSession = WebSessionMode.SIGN_IN
+                    }
+                },
                 onSaveToPlaylist = {
                     saveSheetTarget = null
                     if (signedIn) {
@@ -7325,7 +7395,9 @@ private fun SourceAndPlaybackAlertOverlays(
 private fun SaveVideoSheet(
     song: Song,
     signedIn: Boolean,
+    inWatchLater: Boolean,
     onDismiss: () -> Unit,
+    onToggleWatchLater: () -> Unit,
     onSaveToPlaylist: () -> Unit,
     onDownload: () -> Unit,
 ) {
@@ -7370,6 +7442,38 @@ private fun SaveVideoSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onToggleWatchLater)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = Color.White)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            !signedIn -> "Sign in to save to Watch later"
+                            inWatchLater -> "Remove from Watch later"
+                            else -> "Save to Watch later"
+                        },
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = when {
+                            !signedIn -> "Sign in with Google to sync your Watch later list"
+                            inWatchLater -> "Saved in your YouTube Watch later list"
+                            else -> "Add to your YouTube Watch later list"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
                     .clickable(onClick = onSaveToPlaylist)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -7383,7 +7487,7 @@ private fun SaveVideoSheet(
                         color = Color.White,
                     )
                     Text(
-                        text = if (signedIn) "Add to your YouTube playlists or create a new one" else "Sign in with Google to access YouTube playlists",
+                        text = if (signedIn) "Add to your YouTube playlists" else "Sign in with Google to access YouTube playlists",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.65f),
                     )

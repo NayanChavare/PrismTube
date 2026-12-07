@@ -123,6 +123,8 @@ fun SongActionsMenu(
     onOpenArtist: (String) -> Unit,
     modifier: Modifier = Modifier,
     onRemoveFromPlaylist: (() -> Unit)? = null,
+    inWatchLater: Boolean = false,
+    onToggleWatchLater: (() -> Unit)? = null,
     /**
      * Takes this track out of the song cache. Null hides the row — the caller
      * passes one only while the cache actually holds some of it.
@@ -293,8 +295,16 @@ fun SongActionsMenu(
         // playlist's answer there, not YouTube's, and neither needs an account.
         // Remove stands without an account too: a playlist imported onto
         // this device is the user's to edit while signed out.
-        if (canRate || onRemoveFromPlaylist != null) {
+        if (canRate || onRemoveFromPlaylist != null || onToggleWatchLater != null) {
             if (startsGroup()) IosMenuSeparator()
+            onToggleWatchLater?.let { toggle ->
+                ActionRow(
+                    icon = SfIcons.Clock,
+                    label = if (inWatchLater) "Remove from Watch later" else "Save to Watch later",
+                    accent = palette.accent,
+                    onClick = toggle,
+                )
+            }
             if (canRate) {
                 ActionRow(
                     icon = SfIcons.AddToPlaylist,

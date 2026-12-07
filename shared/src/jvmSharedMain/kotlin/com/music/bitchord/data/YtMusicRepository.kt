@@ -257,16 +257,19 @@ object YtMusicRepository {
         InnertubeParser.parseWebSubscribedChannels(Innertube.webBrowse("FEchannels"))
     }
 
-    /** Signed-in user's liked YouTube videos playlist (`VLLL` / `LL`) via `WEB`. */
-    suspend fun youtubeLikedVideos(continuation: String? = null): Result<SongPage> = call("youtube:liked") {
-        if (Innertube.cookie == null) return@call SongPage(emptyList(), null)
+    private suspend fun webPlaylistPage(
+        browseId: String,
+        continuation: String? = null,
+        seedLikes: Boolean = false,
+    ): SongPage {
+        if (Innertube.cookie == null) return SongPage(emptyList(), null)
         val response = if (continuation.isNullOrBlank()) {
-            Innertube.webBrowse("VLLL")
+            Innertube.webBrowse(browseId)
         } else {
             Innertube.webBrowseContinuation(continuation)
         }
         val songs = InnertubeParser.parseWebPlaylistSongs(response)
-        if (songs.isNotEmpty()) {
+        if (seedLikes && songs.isNotEmpty()) {
             LikeState.seedLiked(songs.mapTo(HashSet()) { it.videoId })
         }
         val token = InnertubeParser.continuationToken(response)?.also { webContinuationTokens += it }
@@ -275,8 +278,30 @@ object YtMusicRepository {
         } else {
             null
         }
-        SongPage(songs = songs, continuation = token, totalCount = totalCount)
+        return SongPage(songs = songs, continuation = token, totalCount = totalCount)
     }
+
+    /** Signed-in user's liked YouTube videos playlist (`VLLL` / `LL`) via `WEB`. */
+    suspend fun youtubeLikedVideos(continuation: String? = null): Result<SongPage> = call("youtube:liked") {
+        webPlaylistPage("VLLL", continuation, seedLikes = true)
+    }
+
+    /** Signed-in user's YouTube Watch Later playlist (`VLWL` / `WL`) via `WEB`. */
+    suspend fun youtubeWatchLater(continuation: String? = null): Result<SongPage> = call("youtube:watchLater") {
+        webPlaylistPage("VLWL", continuation, seedLikes = false)
+    }
+
+    /** Saves [videoId] to the signed-in user's YouTube Watch Later (`WL`) playlist via `WEB`. */
+    suspend fun addToWatchLater(videoId: String): Result<String?> =
+        call("youtube:watchLater:add:$videoId") {
+            Innertube.addToPlaylist("WL", listOf(videoId), webClient = true)[videoId]
+        }
+
+    /** Removes [videoId] from the signed-in user's YouTube Watch Later (`WL`) playlist via `WEB`. */
+    suspend fun removeFromWatchLater(videoId: String, setVideoId: String): Result<Unit> =
+        call("youtube:watchLater:remove:$videoId") {
+            Innertube.removeFromPlaylist("WL", listOf(setVideoId to videoId), webClient = true)
+        }
 
     suspend fun youtubeCaptions(videoId: String): Result<List<VideoCaptionTrack>> =
         call("youtube:captions:$videoId") { Innertube.youtubeCaptionTracks(videoId) }

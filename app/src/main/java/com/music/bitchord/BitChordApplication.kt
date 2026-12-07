@@ -221,11 +221,13 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
         }
         recordInit.join()
-        // Deliberately still on the main thread: init registers a lifecycle
-        // observer, and Android refuses addObserver off it. The join above is
-        // what lets it read a record that is already loaded rather than racing
-        // the decode.
-        PlaylistSync.init(this)
+        // PrismTube does not expose playlist syncing; clear any stale flag
+        // and cancel any previously scheduled WorkManager job from earlier builds.
+        if (AppSettings.syncDownloadedPlaylists.value || AppSettings.downloadLikedSongs.value) {
+            AppSettings.setSyncDownloadedPlaylists(false)
+            AppSettings.setDownloadLikedSongs(false)
+            PlaylistSync.cancel(this)
+        }
         // Before anything could run a scheduled backup: its worker reads the
         // account and the schedule this loads.
         com.music.bitchord.data.backup.DriveBackup.init(this)

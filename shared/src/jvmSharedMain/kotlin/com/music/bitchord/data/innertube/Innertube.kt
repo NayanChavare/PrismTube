@@ -1410,17 +1410,23 @@ object Innertube {
      */
     private suspend fun editPlaylist(
         playlistId: String,
+        webClient: Boolean = false,
         actions: JsonArrayBuilder.() -> Unit,
     ): JsonObject {
         requireSession()
-        val response = postMusic("browse/edit_playlist") {
+        val body: JsonObjectBuilder.() -> Unit = {
             // The edit endpoint takes the raw id; `VL` is the browse prefix.
             put("playlistId", playlistId.removePrefix("VL"))
             putJsonArray("actions", actions)
         }
+        val response = if (webClient) {
+            postWeb("browse/edit_playlist", bodyExtras = body)
+        } else {
+            postMusic("browse/edit_playlist", bodyExtras = body)
+        }
         val status = response["status"]?.jsonPrimitive?.contentOrNull
         if (status != null && status != "STATUS_SUCCEEDED") {
-            error("YouTube Music refused the edit ($status)")
+            error("YouTube refused the edit ($status)")
         }
         return response
     }
@@ -1439,8 +1445,12 @@ object Innertube {
      * Absences are normal and not an error — the add still happened; only the
      * id for undoing it is unknown.
      */
-    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> {
-        val response = editPlaylist(playlistId) {
+    suspend fun addToPlaylist(
+        playlistId: String,
+        videoIds: List<String>,
+        webClient: Boolean = false,
+    ): Map<String, String> {
+        val response = editPlaylist(playlistId, webClient = webClient) {
             videoIds.forEach { videoId ->
                 addJsonObject {
                     put("action", "ACTION_ADD_VIDEO")
@@ -1468,8 +1478,12 @@ object Innertube {
      * id: the same track added twice is two entries, and only the pair says
      * which of them to drop.
      */
-    suspend fun removeFromPlaylist(playlistId: String, entries: List<Pair<String, String>>) {
-        editPlaylist(playlistId) {
+    suspend fun removeFromPlaylist(
+        playlistId: String,
+        entries: List<Pair<String, String>>,
+        webClient: Boolean = false,
+    ) {
+        editPlaylist(playlistId, webClient = webClient) {
             entries.forEach { (setVideoId, videoId) ->
                 addJsonObject {
                     put("action", "ACTION_REMOVE_VIDEO")

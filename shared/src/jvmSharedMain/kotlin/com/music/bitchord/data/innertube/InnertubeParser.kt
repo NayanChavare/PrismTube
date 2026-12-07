@@ -576,6 +576,7 @@ object InnertubeParser {
                         thumbnailUrl = thumb,
                         durationText = duration,
                         isVideo = true,
+                        setVideoId = r.s("setVideoId"),
                     ),
                 )
             }

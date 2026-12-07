@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -187,6 +188,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val likedVideosLoadingMore: StateFlow<Boolean> = _likedVideosLoadingMore.asStateFlow()
     private var likedVideosContinuation: String? = null
     private var likedVideosLoadedFor: String? = null
+
+    private val _watchLater = MutableStateFlow<UiState<List<Song>>>(UiState.Loading)
+    val watchLater: StateFlow<UiState<List<Song>>> = _watchLater.asStateFlow()
+    private val _watchLaterTotalCount = MutableStateFlow<Int?>(null)
+    val watchLaterTotalCount: StateFlow<Int?> = _watchLaterTotalCount.asStateFlow()
+    private val _watchLaterLoadingMore = MutableStateFlow(false)
+    val watchLaterLoadingMore: StateFlow<Boolean> = _watchLaterLoadingMore.asStateFlow()
+    private var watchLaterContinuation: String? = null
+    private var watchLaterLoadedFor: String? = null
+    val watchLaterIds: StateFlow<Set<String>> = _watchLater
+        .map { state -> (state as? UiState.Success)?.data?.mapTo(HashSet()) { it.videoId }.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private class WebPlaylistFeed(
+        val state: MutableStateFlow<UiState<List<Song>>>,
+        val totalCount: MutableStateFlow<Int?>,
+        val loadingMore: MutableStateFlow<Boolean>,
+        val emptyMessage: String,
+        val getContinuation: () -> String?,
+        val setContinuation: (String?) -> Unit,
+        val getLoadedFor: () -> String?,
+        val setLoadedFor: (String?) -> Unit,
+        val fetch: suspend (String?) -> Result<YtMusicRepository.SongPage>,
+    )
+
+    private val likedVideosFeed by lazy {
+        WebPlaylistFeed(
+            state = _likedVideos,
+            totalCount = _likedVideosTotalCount,
+            loadingMore = _likedVideosLoadingMore,
+            emptyMessage = "No liked videos yet",
+            getContinuation = { likedVideosContinuation },
+            setContinuation = { likedVideosContinuation = it },
+            getLoadedFor = { likedVideosLoadedFor },
+            setLoadedFor = { likedVideosLoadedFor = it },
+            fetch = { token -> YtMusicRepository.youtubeLikedVideos(continuation = token) },
+        )
+    }
+
+    private val watchLaterFeed by lazy {
+        WebPlaylistFeed(
+            state = _watchLater,
+            totalCount = _watchLaterTotalCount,
+            loadingMore = _watchLaterLoadingMore,
+            emptyMessage = "No videos in Watch later yet",
+            getContinuation = { watchLaterContinuation },
+            setContinuation = { watchLaterContinuation = it },
+            getLoadedFor = { watchLaterLoadedFor },
+            setLoadedFor = { watchLaterLoadedFor = it },
+            fetch = { token -> YtMusicRepository.youtubeWatchLater(continuation = token) },
+        )
+    }
 
     private val _subscriptions = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val subscriptions: StateFlow<UiState<List<HomeShelf>>> = _subscriptions.asStateFlow()
@@ -664,6 +717,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val likedVideosLoadedFor: String?,
         val likedVideosTotalCount: Int?,
         val likedVideosContinuation: String?,
+        val watchLater: UiState<List<Song>>,
+        val watchLaterLoadedFor: String?,
+        val watchLaterTotalCount: Int?,
+        val watchLaterContinuation: String?,
         val subscriptions: UiState<List<HomeShelf>>,
         val subscribedChannels: List<SubscribedChannel>,
         val playlists: List<UserPlaylist>,
@@ -1672,7 +1729,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Home's own requests, to the same host, for a page not yet opened.
         if (_signedIn.value) {
             loadAccount()
-            loadPlaylists()
         }
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()
@@ -2370,44 +2426,132 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadLikedVideos(force: Boolean = false) {
-        if (!_signedIn.value) {
-            _likedVideos.value = UiState.Error(text(R.string.history_sign_in_required))
+    fun loadLikedVideos(force: Boolean = false) = loadWebPlaylistFeed(likedVideosFeed, force)
+
+    fun loadMoreLikedVideos() = loadMoreWebPlaylistFeed(likedVideosFeed)
+
+    fun loadWatchLater(force: Boolean = false) = loadWebPlaylistFeed(watchLaterFeed, force)
+
+    fun loadMoreWatchLater() = loadMoreWebPlaylistFeed(watchLaterFeed)
+
+    fun toggleWatchLater(
+        song: Song,
+        onResult: ((added: Boolean, success: Boolean) -> Unit)? = null,
+    ) {
+        if (!requireSignIn() || song.videoId.isBlank()) {
+            onResult?.invoke(false, false)
             return
         }
         val identity = listenerKey()
-        if (!force && likedVideosLoadedFor == identity && _likedVideos.value is UiState.Success) return
-        if (_likedVideos.value !is UiState.Success) {
-            _likedVideos.value = UiState.Loading
+        val prevState = _watchLater.value
+        val prevTotal = _watchLaterTotalCount.value
+        val existingList = (prevState as? UiState.Success)?.data
+        val existingEntry = existingList?.firstOrNull { it.videoId == song.videoId }
+        val removing = existingEntry != null
+        viewModelScope.launch {
+            if (removing) {
+                var targetSetId = song.setVideoId ?: existingEntry?.setVideoId
+                if (targetSetId == null) {
+                    val refreshed = YtMusicRepository.youtubeWatchLater().getOrNull()
+                    targetSetId = refreshed?.songs?.firstOrNull { it.videoId == song.videoId }?.setVideoId
+                }
+                if (targetSetId == null) {
+                    onResult?.invoke(false, false)
+                    return@launch
+                }
+                if (existingList != null && identity == listenerKey()) {
+                    val updated = existingList.filterNot { it.videoId == song.videoId }
+                    _watchLater.value = if (updated.isEmpty()) UiState.Error(watchLaterFeed.emptyMessage) else UiState.Success(updated)
+                    _watchLaterTotalCount.value = ((prevTotal ?: existingList.size) - 1).coerceAtLeast(0)
+                }
+                val result = YtMusicRepository.removeFromWatchLater(song.videoId, targetSetId)
+                if (identity == listenerKey()) {
+                    result.fold(
+                        onSuccess = {
+                            watchLaterLoadedFor = null
+                            onResult?.invoke(false, true)
+                        },
+                        onFailure = {
+                            _watchLater.value = prevState
+                            _watchLaterTotalCount.value = prevTotal
+                            onResult?.invoke(false, false)
+                        },
+                    )
+                }
+            } else {
+                val entry = song.copy(isVideo = true)
+                if (existingList != null && identity == listenerKey()) {
+                    val updated = listOf(entry) + existingList.filterNot { it.videoId == song.videoId }
+                    _watchLater.value = UiState.Success(updated)
+                    _watchLaterTotalCount.value = (prevTotal ?: existingList.size) + 1
+                } else if (prevState is UiState.Error && identity == listenerKey()) {
+                    _watchLater.value = UiState.Success(listOf(entry))
+                    _watchLaterTotalCount.value = 1
+                }
+                val result = YtMusicRepository.addToWatchLater(song.videoId)
+                if (identity == listenerKey()) {
+                    result.fold(
+                        onSuccess = { newSetId ->
+                            if (newSetId != null) {
+                                val current = (_watchLater.value as? UiState.Success)?.data
+                                if (current != null) {
+                                    _watchLater.value = UiState.Success(
+                                        current.map { item ->
+                                            if (item.videoId == song.videoId) item.copy(setVideoId = newSetId) else item
+                                        },
+                                    )
+                                }
+                            }
+                            watchLaterLoadedFor = null
+                            onResult?.invoke(true, true)
+                        },
+                        onFailure = {
+                            _watchLater.value = prevState
+                            _watchLaterTotalCount.value = prevTotal
+                            onResult?.invoke(true, false)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadWebPlaylistFeed(feed: WebPlaylistFeed, force: Boolean = false) {
+        if (!_signedIn.value) {
+            feed.state.value = UiState.Error(text(R.string.history_sign_in_required))
+            return
+        }
+        val identity = listenerKey()
+        if (!force && feed.getLoadedFor() == identity && feed.state.value is UiState.Success) return
+        if (feed.state.value !is UiState.Success) {
+            feed.state.value = UiState.Loading
         }
         viewModelScope.launch {
-            val result = YtMusicRepository.youtubeLikedVideos()
+            val result = feed.fetch(null)
             if (identity != listenerKey()) return@launch
             result.fold(
                 onSuccess = { firstPage ->
-                    likedVideosLoadedFor = identity
-                    likedVideosContinuation = firstPage.continuation
+                    feed.setLoadedFor(identity)
+                    feed.setContinuation(firstPage.continuation)
                     if (firstPage.songs.isEmpty()) {
-                        _likedVideosTotalCount.value = 0
-                        _likedVideos.value = UiState.Error("No liked videos yet")
+                        feed.totalCount.value = 0
+                        feed.state.value = UiState.Error(feed.emptyMessage)
                         return@fold
                     }
-                    _likedVideos.value = UiState.Success(firstPage.songs)
+                    feed.state.value = UiState.Success(firstPage.songs)
                     val pageTotal = firstPage.totalCount
                     if (pageTotal != null) {
-                        _likedVideosTotalCount.value = maxOf(pageTotal, firstPage.songs.size)
+                        feed.totalCount.value = maxOf(pageTotal, firstPage.songs.size)
                     } else if (firstPage.continuation == null) {
-                        _likedVideosTotalCount.value = firstPage.songs.size
+                        feed.totalCount.value = firstPage.songs.size
                     } else {
-                        // Header count was absent and more than one page exists (~100 items):
-                        // follow remaining pages cleanly so the real total (>100) is shown.
                         val accumulated = firstPage.songs.toMutableList()
                         val seen = firstPage.songs.mapTo(HashSet()) { it.videoId }
                         var nextToken = firstPage.continuation
                         var pages = 0
                         while (nextToken != null && pages < 12 && identity == listenerKey()) {
                             pages++
-                            val more = YtMusicRepository.youtubeLikedVideos(continuation = nextToken).getOrNull() ?: break
+                            val more = feed.fetch(nextToken).getOrNull() ?: break
                             val fresh = more.songs.filter { seen.add(it.videoId) }
                             if (fresh.isEmpty()) {
                                 nextToken = null
@@ -2415,47 +2559,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             accumulated += fresh
                             nextToken = more.continuation
-                            likedVideosContinuation = nextToken
-                            _likedVideos.value = UiState.Success(accumulated.toList())
-                            _likedVideosTotalCount.value = accumulated.size
+                            feed.setContinuation(nextToken)
+                            feed.state.value = UiState.Success(accumulated.toList())
+                            feed.totalCount.value = accumulated.size
                         }
-                        if (_likedVideosTotalCount.value == null) {
-                            _likedVideosTotalCount.value = accumulated.size
+                        if (feed.totalCount.value == null) {
+                            feed.totalCount.value = accumulated.size
                         }
                     }
                 },
                 onFailure = {
-                    if (_likedVideos.value !is UiState.Success) {
-                        _likedVideos.value = UiState.Error(it.friendly())
+                    if (feed.state.value !is UiState.Success) {
+                        feed.state.value = UiState.Error(it.friendly())
                     }
                 },
             )
         }
     }
 
-    fun loadMoreLikedVideos() {
-        val token = likedVideosContinuation ?: return
-        if (_likedVideosLoadingMore.value) return
+    private fun loadMoreWebPlaylistFeed(feed: WebPlaylistFeed) {
+        val token = feed.getContinuation() ?: return
+        if (feed.loadingMore.value) return
         val identity = listenerKey() ?: return
-        val current = (_likedVideos.value as? UiState.Success)?.data ?: return
-        _likedVideosLoadingMore.value = true
+        val current = (feed.state.value as? UiState.Success)?.data ?: return
+        feed.loadingMore.value = true
         viewModelScope.launch {
             try {
-                YtMusicRepository.youtubeLikedVideos(continuation = token).onSuccess { nextPage ->
+                feed.fetch(token).onSuccess { nextPage ->
                     if (identity != listenerKey()) return@onSuccess
                     val existing = current.mapTo(HashSet()) { it.videoId }
                     val merged = current + nextPage.songs.filter { existing.add(it.videoId) }
-                    likedVideosContinuation = nextPage.continuation
-                    _likedVideos.value = UiState.Success(merged)
-                    val curTotal = _likedVideosTotalCount.value
-                    _likedVideosTotalCount.value = when {
+                    feed.setContinuation(nextPage.continuation)
+                    feed.state.value = UiState.Success(merged)
+                    val curTotal = feed.totalCount.value
+                    feed.totalCount.value = when {
                         nextPage.continuation == null -> maxOf(curTotal ?: 0, merged.size)
                         curTotal != null -> maxOf(curTotal, merged.size)
                         else -> merged.size
                     }
                 }
             } finally {
-                _likedVideosLoadingMore.value = false
+                feed.loadingMore.value = false
             }
         }
     }
@@ -4144,6 +4288,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             likedVideosLoadedFor = likedVideosLoadedFor,
             likedVideosTotalCount = _likedVideosTotalCount.value,
             likedVideosContinuation = likedVideosContinuation,
+            watchLater = _watchLater.value,
+            watchLaterLoadedFor = watchLaterLoadedFor,
+            watchLaterTotalCount = _watchLaterTotalCount.value,
+            watchLaterContinuation = watchLaterContinuation,
             subscriptions = _subscriptions.value,
             subscribedChannels = _subscribedChannels.value,
             playlists = _playlists.value,
@@ -4184,6 +4332,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _likedVideosLoadingMore.value = false
         likedVideosContinuation = null
         likedVideosLoadedFor = null
+        _watchLater.value = UiState.Loading
+        _watchLaterTotalCount.value = null
+        _watchLaterLoadingMore.value = false
+        watchLaterContinuation = null
+        watchLaterLoadedFor = null
         _subscriptions.value = UiState.Loading
         _subscribedChannels.value = emptyList()
         subscriptionsRequestedFor = null
@@ -4196,6 +4349,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             likedVideosLoadedFor = cached.likedVideosLoadedFor
             _likedVideosTotalCount.value = cached.likedVideosTotalCount
             likedVideosContinuation = cached.likedVideosContinuation
+            _watchLater.value = cached.watchLater
+            watchLaterLoadedFor = cached.watchLaterLoadedFor
+            _watchLaterTotalCount.value = cached.watchLaterTotalCount
+            watchLaterContinuation = cached.watchLaterContinuation
             _subscriptions.value = cached.subscriptions
             _subscribedChannels.value = cached.subscribedChannels
             _playlists.value = cached.playlists
@@ -4212,9 +4369,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             YtMusicRepository.invalidateHistoryCache()
             loadHome()
             loadAccount()
-            loadPlaylists()
             loadChannels(force = true)
             loadHistory()
+            loadWatchLater(force = true)
             loadLikedVideos(force = true)
             loadSubscriptions()
         }
@@ -4257,6 +4414,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _songMenu.value = null
         likedVideosLoadedFor = null
         _likedVideos.value = UiState.Error(text(R.string.history_sign_in_required))
+        watchLaterLoadedFor = null
+        watchLaterContinuation = null
+        _watchLaterTotalCount.value = null
+        _watchLater.value = UiState.Error(text(R.string.history_sign_in_required))
         _history.value = UiState.Error(text(R.string.history_sign_in_required))
         subscriptionsRequestedFor = null
         _subscriptions.value = UiState.Success(emptyList())

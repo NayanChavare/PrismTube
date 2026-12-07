@@ -484,22 +484,10 @@ object PlaylistSync {
         .setAutoCancel(true)
 }
 
-/** The scheduled half of [PlaylistSync]; every trigger ends up here. */
+/** The scheduled half of [PlaylistSync]; kept as a no-op so stale WorkManager rows on upgrades finish cleanly. */
 class PlaylistSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        // Turned off in a run of the app that died before it could cancel this.
-        if (!AppSettings.syncDownloadedPlaylists.value && !AppSettings.downloadLikedSongs.value) {
-            PlaylistSync.cancel(applicationContext)
-            return Result.success()
-        }
-        PlaylistSync.check(
-            applicationContext,
-            approved = inputData.getBoolean(PlaylistSync.KEY_APPROVED, false),
-            likedOnly = inputData.getBoolean(PlaylistSync.KEY_LIKED_ONLY, false),
-        )
-        // Never a retry: an incomplete check is due again when the app next
-        // opens, and a playlist that has been deleted online would otherwise
-        // have WorkManager retrying it for as long as the setting stays on.
+        PlaylistSync.cancel(applicationContext)
         return Result.success()
     }
 }

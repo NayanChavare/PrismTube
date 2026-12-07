@@ -65,4 +65,28 @@ class InnertubeLiveParserTest {
         ).jsonObject
         assertEquals("29:50", InnertubeParser.extractWebDurationOrLive(vodLength, "Streamed 2d ago"))
     }
+
+    @Test
+    fun `parseWebPlaylistSongs preserves setVideoId for Watch Later removal`() {
+        val response = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "playlistVideoRenderer": {
+                  "videoId": "hSMsjX3wEc4",
+                  "setVideoId": "SET123456789",
+                  "title": { "runs": [ { "text": "Test Video" } ] },
+                  "shortBylineText": { "runs": [ { "text": "Test Channel" } ] },
+                  "lengthText": { "simpleText": "10:15" }
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+        val songs = InnertubeParser.parseWebPlaylistSongs(response)
+        assertEquals(1, songs.size)
+        assertEquals("hSMsjX3wEc4", songs[0].videoId)
+        assertEquals("SET123456789", songs[0].setVideoId)
+        assertEquals("10:15", songs[0].durationText)
+    }
 }
