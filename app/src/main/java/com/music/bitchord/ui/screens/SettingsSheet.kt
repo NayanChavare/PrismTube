@@ -2,16 +2,11 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.data.innertube.MorpheClientType
 import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.wear.WatchInstaller
 import android.content.Context
 import androidx.annotation.StringRes
 import android.content.Intent
-import android.media.AudioFormat
-import android.media.audiofx.AudioEffect
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -37,63 +32,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Notes
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BlurOff
-import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness4
-import androidx.compose.material.icons.rounded.Cached
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.FilterAlt
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Gradient
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material.icons.rounded.MusicOff
-import androidx.compose.material.icons.rounded.MotionPhotosOff
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.SignalCellularAlt
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.SurroundSound
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.WebAssetOff
-import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Waves
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
-import com.music.bitchord.data.lyrics.translationLanguageName
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,16 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.positionChanged
-import kotlin.math.abs
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -145,26 +85,16 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.components.PillSegmentedControl
-import com.music.bitchord.ui.components.isGlassSupported
-import com.music.bitchord.ui.components.languageDisplayNameRes
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.SearchField
+import com.music.bitchord.ui.components.languageDisplayNameRes
 import com.music.bitchord.ui.components.thumbnailBorder
-import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
-import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
 import com.music.bitchord.data.model.Account
-import com.music.bitchord.data.LocalMediaRepository
-import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.settings.OutputPcmMode
-import com.music.bitchord.data.settings.BitPerfectMode
-import com.music.bitchord.playback.AudioOutputStatus
-import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.R
-import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.DownloadQuality
 import com.music.bitchord.data.settings.ThemeMode
@@ -172,10 +102,7 @@ import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.VideoQuality
 import com.music.bitchord.data.stats.Backup
-import com.music.bitchord.playback.AudioCache
-import com.music.bitchord.ui.player.fullBleedArtworkAvailable
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import java.util.Locale
 
 /**
@@ -188,43 +115,18 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    /** The window's width, for the gates that depend on it. */
     windowWidth: Dp,
     signedIn: Boolean,
     account: Account?,
     onSignIn: () -> Unit,
     onOpenAccount: () -> Unit,
-    onAccountScrobbling: () -> Unit,
-    onEqualizer: () -> Unit,
-    onOpenReplay: () -> Unit,
     /** Opens [DriveBackupScreen], under Backup and Restore. */
     onDriveBackup: () -> Unit,
-    onLyricsSources: () -> Unit,
-    onTranslationLanguage: () -> Unit,
-    onSources: () -> Unit,
-    onListenTogether: () -> Unit,
-    onWearOs: () -> Unit,
-    onSpotifyCanvasAuth: () -> Unit,
     onAppLanguage: () -> Unit,
-    onEditSignatureApi: () -> Unit,
-    /**
-     * Asks before [mode] is turned on: it hands volume to the DAC at full
-     * scale. Shown in the app's frosted alert, which needs the app's blur.
-     */
-    onConfirmBitPerfect: (BitPerfectMode) -> Unit,
-    /** Asks before a DAC with no settable volume may play at full scale. */
-    onConfirmFixedVolume: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    /**
-     * The category this page is, or null for the main page — which lists the
-     * categories rather than their rows, until something is typed into its
-     * search field.
-     */
     section: SettingsCategory? = null,
-    /** Opens one category as a page of its own. */
     onOpenSection: (SettingsCategory) -> Unit = {},
-    /** Opens a choice with more options than its row can show, as a page. */
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -239,116 +141,26 @@ fun SettingsScreen(
     val autoplay by AppSettings.autoplay.collectAsStateWithLifecycle()
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
-    val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
-    val directSourceStream by AppSettings.directSourceStream.collectAsStateWithLifecycle()
-    // A property of the hardware, so it is read once rather than remembered
-    // against a key that can never change — see [DeviceCodecs.playsDolbyAtmos],
-    // which caches the codec-list walk for the life of the process.
-    val dolbyAtmosSupported = DeviceCodecs.playsDolbyAtmos
-    val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
-    val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
-    val bestPart by AppSettings.showBestPart.collectAsStateWithLifecycle()
-    val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val disableBlendEffects by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val liquidGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
-    val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
-    val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
-    val liquidGlassSupported = isGlassSupported()
-    val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
-    val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
-    val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
-    val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
-    val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
-    val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
-    val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
-    val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
-    val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
-    val bitPerfectMode by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
-    val bitPerfectStatus by BitPerfectOutput.status.collectAsStateWithLifecycle()
-    val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
-    val dacVolume by BitPerfectOutput.hardwareVolume.collectAsStateWithLifecycle()
-    val usbAllowFixedVolume by AppSettings.usbAllowFixedVolume.collectAsStateWithLifecycle()
-    val convertForLimitedDac by AppSettings.convertForLimitedDac.collectAsStateWithLifecycle()
-    val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
-    val loudnessOffOnSpeaker by AppSettings.loudnessOffOnSpeaker.collectAsStateWithLifecycle()
-    val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
-    val playingFormat by NerdStats.current.collectAsStateWithLifecycle()
-    val playingDolbyAtmos = playingFormat?.isDolbyAtmos == true
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val morpheSpoofEnabled by AppSettings.morpheSpoofEnabled.collectAsStateWithLifecycle()
     val morpheSpoofClient by AppSettings.morpheSpoofClient.collectAsStateWithLifecycle()
-    val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
-    val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
-    val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
-    val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
-    val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
-    val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
-    val squareVideoThumbnails by AppSettings.squareVideoThumbnails.collectAsStateWithLifecycle()
-    val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
-    val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
-    val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
-    val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
-    val smartVersionAlignment by AppSettings.smartVersionAlignment.collectAsStateWithLifecycle()
-    val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
-    val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
-    val highPerformanceMode by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
-    val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
-    val currentDisplay = LocalView.current.display
-    val supportedRefreshRates = remember(currentDisplay) {
-        currentDisplay.supportedPerformanceRefreshRates()
-    }
-    val selectedPerformanceRefreshRate = remember(currentDisplay, performanceRefreshRate) {
-        currentDisplay.resolvePerformanceRefreshRate(performanceRefreshRate)
-    }
 
-    LaunchedEffect(selectedPerformanceRefreshRate, performanceRefreshRate) {
-        if (selectedPerformanceRefreshRate != performanceRefreshRate) {
-            AppSettings.setPerformanceRefreshRate(selectedPerformanceRefreshRate)
-        }
-    }
-
-    // Filters the rows below — see [SettingsSearch]. Blank shows everything,
-    // exactly as if the field weren't there.
-    // Saveable so a search survives a trip into one of the pages it found.
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    // What the last export or import did, shown on the row that did it rather
-    // than as a toast: a backup is the one action here whose outcome nobody can
-    // check by looking at the app afterwards. Held per direction, or an import's
-    // result reports itself under the word "Export".
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var importStatus by remember { mutableStateOf<String?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
     val backupScope = rememberCoroutineScope()
 
-    val localMusicFolderPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { folder ->
-        if (folder == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                folder,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        }
-        AppSettings.setLocalMusicFolderUri(folder.toString())
-    }
-
-    /**
-     * Both halves go through the system document picker rather than a path of
-     * this app's own choosing. That is what puts the file somewhere the user can
-     * actually find it — Drive, Files, a folder they already back up — and it
-     * means neither direction needs a storage permission, since the grant
-     * arrives with the document they picked.
-     */
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { target ->
@@ -385,17 +197,9 @@ fun SettingsScreen(
         }.getOrNull() ?: "1.0"
     }
 
-    // Made fresh on every pass rather than remembered: it tallies the rows
-    // that answered to the query, and that tally has to start from zero each
-    // time the query changes.
-    //
-    // A category page shows all of its rows, so it searches for nothing. The
-    // main page searches every category at once: typed into, it lays out the
-    // rows that answer from all of them, as the single page Settings once was.
     val search = SettingsSearch(if (section == null) searchQuery else "", inPage = section != null)
     val searching = section == null && searchQuery.isNotBlank()
     fun shows(category: SettingsCategory) = section == category || searching
-    val watchAvailable = remember { WatchInstaller.available(context) }
 
     // What is left after a keystroke is a different list, and the offset the
     // last one was scrolled to means nothing in it.
@@ -979,24 +783,7 @@ private fun AppFont.description(): String = stringResource(
     },
 )
 
-/**
- * Hands the device's own effect panel this app's audio session.
- *
- * Shared with [EqualizerScreen], which offers the same escape hatch a second
- * time next to the equaliser it might be an alternative to.
- */
-internal fun openEqualizer(context: Context, sessionId: Int) {
-    val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-        putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
-        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-    }
-    runCatching { context.startActivity(intent) }.onFailure {
-        Toast.makeText(context, context.getString(R.string.no_equalizer), Toast.LENGTH_SHORT).show()
-    }
-}
-
-/** Who you're signed in as, straight from YouTube Music's account menu. */
+/** Who you're signed in as, straight from YouTube's account menu. */
 @Composable
 internal fun AccountCard(
     signedIn: Boolean,
@@ -1078,116 +865,6 @@ internal fun AccountCard(
             Chevron()
         }
     }
-}
-
-/**
- * A setting the bit-perfect output bypasses, faded and closed to touch while
- * that output is ready. With the mode on but its DAC unplugged the setting
- * works, and looks it.
- *
- * Only the touches that would change something are taken, so the page still
- * scrolls when a swipe starts on one of these rows: the press and the
- * release (no ripple, no click, no switch flip) and a sideways drag (no
- * slider). A vertical drag is left alone, and the list's scrolling still
- * starts from a press that was taken, so it scrolls as from any other row.
- */
-@Composable
-private fun BypassedByBitPerfect(bypassed: Boolean, content: @Composable () -> Unit) {
-    val alpha by animateFloatAsState(if (bypassed) 0.38f else 1f, label = "bypassed")
-    // A Column, not a Box: a row can be several stacked pieces (a title row
-    // and its control), and a Box would draw them over one another.
-    Column(
-        Modifier
-            .alpha(alpha)
-            .then(
-                if (bypassed) {
-                    Modifier.pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                            var sideways: Boolean? = null
-                            var travel = Offset.Zero
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                event.changes.forEach { change ->
-                                    when {
-                                        change.changedToUpIgnoreConsumed() -> change.consume()
-                                        change.positionChanged() -> {
-                                            travel += change.positionChange()
-                                            if (sideways == null && travel.getDistance() > viewConfiguration.touchSlop / 2) {
-                                                sideways = abs(travel.x) > abs(travel.y)
-                                            }
-                                            if (sideways == true) change.consume()
-                                        }
-                                    }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-                } else {
-                    Modifier
-                },
-            ),
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun BitPerfectMode.localizedLabel(): String = stringResource(
-    when (this) {
-        BitPerfectMode.OFF -> R.string.off
-        BitPerfectMode.USB_ANDROID -> R.string.bit_perfect_mode_usb_android
-        BitPerfectMode.DAP_EXCLUSIVE -> R.string.bit_perfect_mode_dap_exclusive
-        BitPerfectMode.USB_DIRECT -> R.string.bit_perfect_mode_usb_direct
-    },
-)
-
-/** Whether this phone can use [this] at all, independent of what is plugged in. */
-private val BitPerfectMode.isSupported: Boolean
-    get() = when (this) {
-        BitPerfectMode.OFF -> true
-        BitPerfectMode.USB_ANDROID -> Build.VERSION.SDK_INT >= 34
-        BitPerfectMode.DAP_EXCLUSIVE -> Build.VERSION.SDK_INT >= 27
-        BitPerfectMode.USB_DIRECT -> true
-    }
-
-@Composable
-private fun BitPerfectMode.description(): String = stringResource(
-    when {
-        this == BitPerfectMode.USB_ANDROID && !isSupported -> R.string.bit_perfect_requires_android_14
-        this == BitPerfectMode.DAP_EXCLUSIVE && !isSupported -> R.string.bit_perfect_requires_android_8_1
-        this == BitPerfectMode.OFF -> R.string.bit_perfect_mode_off_subtitle
-        this == BitPerfectMode.USB_ANDROID -> R.string.bit_perfect_mode_usb_android_subtitle
-        this == BitPerfectMode.USB_DIRECT -> R.string.bit_perfect_mode_usb_direct_subtitle
-        else -> R.string.bit_perfect_mode_dap_exclusive_subtitle
-    },
-)
-
-/**
- * What the exclusive output is doing now, rather than what was asked of it:
- * a mode can be on while the playing track still goes through the mixer.
- */
-@Composable
-private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.Status): String = when {
-    mode == BitPerfectMode.OFF || !mode.isSupported -> mode.description()
-    status.active && status.dacLimited -> stringResource(
-        R.string.bit_perfect_status_dac_limited,
-        status.deviceName.orEmpty(),
-        "%.1f".format(status.sampleRateHz / 1000.0),
-        status.outputBits,
-    )
-    status.active && !status.exact -> stringResource(
-        R.string.bit_perfect_status_inexact,
-        status.deviceName.orEmpty(),
-    )
-    status.active -> stringResource(
-        R.string.bit_perfect_status_active,
-        status.deviceName.orEmpty(),
-        "%.1f".format(status.sampleRateHz / 1000.0),
-        status.outputBits,
-    )
-    status.fallbackReason != null -> stringResource(R.string.bit_perfect_status_unavailable, status.fallbackReason)
-    else -> stringResource(R.string.bit_perfect_status_waiting)
 }
 
 // ---- Building blocks --------------------------------------------------------
@@ -1740,7 +1417,6 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     AUDIO_QUALITY_WIFI(R.string.on_wifi),
     AUDIO_QUALITY_CELLULAR(R.string.on_mobile_data),
     DOWNLOAD_QUALITY(R.string.download_quality),
-    BIT_PERFECT(R.string.bit_perfect_output),
     FONT(R.string.font),
     SPOOF_CLIENT(R.string.morphe_spoof_client_title),
 }
@@ -1770,8 +1446,6 @@ private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
 fun SettingsChoicePage(
     choice: SettingsChoiceKind,
     onChosen: () -> Unit,
-    /** Asks before a bit-perfect mode is turned on — see [SettingsScreen]. */
-    onConfirmBitPerfect: (BitPerfectMode) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -1838,23 +1512,6 @@ fun SettingsChoicePage(
                 ) { quality ->
                     AppSettings.setDownloadQuality(quality)
                     onChosen()
-                }
-            }
-
-            SettingsChoiceKind.BIT_PERFECT -> {
-                val selected by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
-                ChoiceGroup(
-                    options = BitPerfectMode.entries,
-                    selected = selected,
-                    label = { it.localizedLabel() },
-                    detail = { it.description() },
-                    footer = stringResource(R.string.bit_perfect_sheet_warning),
-                    enabled = { it.isSupported },
-                ) { mode ->
-                    onChosen()
-                    // Leaving the mode needs no warning; entering it hands
-                    // volume to the DAC, at full scale.
-                    if (mode == BitPerfectMode.OFF) AppSettings.setBitPerfectMode(mode) else onConfirmBitPerfect(mode)
                 }
             }
 

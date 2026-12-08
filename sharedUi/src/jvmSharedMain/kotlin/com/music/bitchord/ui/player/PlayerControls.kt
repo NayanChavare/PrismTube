@@ -73,12 +73,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -130,11 +126,8 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.NerdStats
-import com.music.bitchord.data.listentogether.PartyMember
-import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.playback.AutoMixVisualPhase
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -157,14 +150,12 @@ private const val SHUFFLE_TAP_WINDOW_MS = 400L
 private const val AUTOPLAY_TAP_WINDOW_MS = 700L
 
 /**
- * "Playing from …", "Played by …" or the radio station — what the player is
+ * "Playing from …" or the radio station — what the player is
  * playing *out of*, in the words the caption uses.
  */
 @Composable
-internal fun playbackOriginText(song: Song, playedBy: String?): String =
-    playedBy?.let {
-        stringResource(Res.string.played_by, it)
-    } ?: song.radioName?.let {
+internal fun playbackOriginText(song: Song): String =
+    song.radioName?.let {
         stringResource(Res.string.playing_radio, it)
     } ?: stringResource(
         Res.string.playing_from,
@@ -262,8 +253,6 @@ internal fun PlayerTimelineSlot(
     shown: () -> Float,
     durationMs: Long,
     loading: Boolean,
-    mixing: Boolean,
-    transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
     highContrastVideo: Boolean = false,
@@ -276,8 +265,6 @@ internal fun PlayerTimelineSlot(
             shown = shown,
             durationMs = durationMs,
             loading = loading,
-            mixing = mixing,
-            transitionWindow = transitionWindow,
             onScrub = onScrub,
             onScrubFinished = onScrubFinished,
             highContrastVideo = highContrastVideo,
@@ -288,21 +275,13 @@ internal fun PlayerTimelineSlot(
 
 /**
  * The seek bar, with elapsed and remaining either side under it and
- * [centerLabel] — the quality badge — between them.
+ * [centerLabel] between them.
  */
 @Composable
 internal fun PlayerScrubber(
-    /**
-     * Where the handle is, read in here so the playhead's tick recomposes the
-     * bar and its two times rather than the player the bar sits in.
-     */
     shown: () -> Float,
     durationMs: Long,
-    /** A version switch's wait, drawn along the bar — see [ThinSlider.loading]. */
     loading: Boolean,
-    /** An analysed Automix handoff, drawn as a travelling sheen. */
-    mixing: Boolean,
-    transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
     highContrastVideo: Boolean = false,
@@ -311,14 +290,6 @@ internal fun PlayerScrubber(
     val shown = shown()
     val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
     val totalDuration = durationMs.takeIf { it > 0L }
-    // Held as a State and read only inside the bar's draw: the blend republishes
-    // every fade tick, and collecting it by value here would recompose the
-    // scrubber and its labels thirty times a second for a change only the
-    // canvas needs.
-    val mixBlend = PlayerSettings.smartMixBlend.collectAsStateWithLifecycle()
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // One clock for the bar and the "Mixing" label, so they breathe on the same beat.
-    val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
     Column(Modifier.fillMaxWidth()) {
         val ink = if (highContrastVideo) null else sliderInk()
         ThinSlider(
@@ -326,9 +297,6 @@ internal fun PlayerScrubber(
             onValueChange = onScrub,
             onValueChangeFinished = onScrubFinished,
             loading = loading,
-            mixing = mixing,
-            mixPulse = mixPulse,
-            transitionWindow = transitionWindow,
             vibrant = ink != null,
             activeColor = when {
                 highContrastVideo -> Color.White
@@ -340,20 +308,12 @@ internal fun PlayerScrubber(
                 ink != null -> ink.inactive
                 else -> Color.White.copy(alpha = 0.26f)
             },
-            markerColor = when {
-                highContrastVideo -> Color.White.copy(alpha = 0.78f)
-                ink != null -> ink.marker
-                else -> Color.White.copy(alpha = 0.5f)
-            },
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                // The slider's touch target extends well past the drawn bar,
-                // so pull the labels back up under it.
                 .offset(y = -SCRUBBER_LABEL_LIFT),
         ) {
-            // Dodged like the bottom row's glyphs — see [SCRUBBER_LABELS_DODGED].
             val chrome = LocalPlayerChrome.current && !highContrastVideo
             val dodged = chrome && SCRUBBER_LABELS_DODGED
             val timeColor = when {
@@ -382,64 +342,16 @@ internal fun PlayerScrubber(
                     color = timeColor,
                 )
             }
-            // Pinned to the box's own centre rather than squeezed into the gap
-            // between the two timestamps: that gap's width changes by a digit's
-            // worth every time a minute rolls over. Cross-faded with "Mixing"
-            // for as long as a blend holds the bar.
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { alpha = 1f - mixPulse.cover },
-            ) {
+            Box(modifier = Modifier.matchParentSize()) {
                 centerLabel()
-            }
-            val mixingShown by remember { derivedStateOf { mixPulse.cover > 0f } }
-            if (mixingShown) {
-                MixingLabel(mixPulse, Modifier.align(Alignment.Center))
             }
         }
     }
 }
 
-/**
- * "Mixing", in the quality badge's place while an Automix blend runs, breathing on the same
- * beat as the bar above it. Its opacity is read in a graphics layer, so the pulse redraws the
- * label every frame without recomposing it. Plain text in the badge's own type, no icon and
- * no glow: over artwork, a white haze reads as grey fog rather than light.
- */
-@Composable
-private fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(Res.string.mixing),
-        modifier = modifier
-            // Opens the mix view. Plain text that takes taps: no padding, no
-            // ripple, so it lays out exactly as the label always did and
-            // nothing around it moves when it appears.
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-            ) { MixViewRequest.open = true }
-            .graphicsLayer {
-                alpha = pulse.cover * pulse.alpha(1f, restShare = MIXING_LABEL_REST)
-                // A buffer to fade through would cut the blend below off from the backdrop.
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-            }
-            .additiveChrome(LocalPlayerChrome.current),
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Medium,
-            fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
-        ),
-        color = chromeWhite(0.85f),
-        maxLines = 1,
-    )
-}
-
 /** How far "Upgrading quality" fades between breaths, and how long each half takes. */
 private const val UPGRADING_PULSE_LOW = 0.4f
 private const val UPGRADING_PULSE_MS = 900
-
-/** The label dips only to half between beats: text fading further stops reading as a word. */
-private const val MIXING_LABEL_REST = 0.5f
 
 /**
  * Sp over labelMedium for the quality badge and what stands in for it. Was a
@@ -460,79 +372,38 @@ internal fun PlaybackQualityLabel(
     val wifiQuality by PlayerSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by PlayerSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by PlayerSettings.meteredConnection.collectAsStateWithLifecycle()
-    val ceilingOverride by PlayerSettings.streamCeilingOverride.collectAsStateWithLifecycle()
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
-    // Whether this playback session is even asking for a lossless stream — the
-    // same computation SourceResolver.requestForNow() makes, mirrored here so
-    // "Loading lossless" only appears when a lossless fetch is actually in
-    // flight, not on every buffering YouTube track. Override included: while
-    // the watch caps the stream nothing lossless is being looked for.
-    val chosenQuality = if (metered == true) cellularQuality else wifiQuality
-    val effectiveQuality = ceilingOverride
-        ?.takeIf { it.ordinal < chosenQuality.ordinal }
-        ?: chosenQuality
-    // Whether a module is still racing YouTube for this exact track — see
-    // [NerdStats.racingLossless]. YouTube can win that race and already be
-    // playing while the module lookup is still running detached, and the badge
-    // should keep saying "loading" through that stretch rather than going
-    // blank only to possibly say "loading" again a moment later.
-    val racingLossless by NerdStats.racingLossless.collectAsStateWithLifecycle()
+    val effectiveQuality = if (metered == true) cellularQuality else wifiQuality
     LosslessOrStats(
         isLoading = isLoading,
-        stillRacing = song.videoId in racingLossless,
+        stillRacing = false,
         losslessRequested = effectiveQuality == AudioQuality.LOSSLESS,
         nerdStats = nerdStats,
         modifier = modifier,
     )
 }
 
-/**
- * The foot of the sleeve: stats for nerds while that setting is on, and under
- * them the Best Part button while there is one to offer. Either can be there
- * without the other; with neither, nothing is drawn.
- */
 @Composable
 internal fun SleeveNerdStats(
     song: Song,
     modifier: Modifier = Modifier,
-    /** The button under the stats; nothing where the player offers none. */
-    bestPart: @Composable () -> Unit = {},
 ) {
     val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
+    if (!showNerdStats) return
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier,
     ) {
-        if (showNerdStats) NerdStatsLines(song)
-        bestPart()
+        NerdStatsLines(song)
     }
 }
 
 /**
- * Stats for nerds: the measured stream, and under it what Automix's analysis
- * is doing.
+ * Stats for nerds: the measured stream.
  */
 @Composable
 private fun NerdStatsLines(song: Song) {
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
-    val smartFadeOn by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
-    val smartAnalysis by PlayerSettings.smartAnalysis.collectAsStateWithLifecycle()
-    val automixDetail by PlayerSettings.automixDetail.collectAsStateWithLifecycle()
-    // A party doesn't mix, and doesn't analyse for one either — see
-    // [com.music.bitchord.playback.CrossfadeController]. So the two flows above
-    // simply stop moving there, and the stats line has to say why rather than
-    // leave their last values on screen as if they still described something.
-    //
-    // Read off the party rather than published as a third flow: it is the same
-    // fact the controller and the analyzer each read for themselves, and a
-    // mirror of it could only ever disagree.
-    val inParty by remember {
-        PlayerPlatform.host.party.map { it.inParty }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = PlayerPlatform.host.party.value.inParty)
-    // A plain white line reads fine over the usual dark tile, but a light
-    // stretch of an animated cover — sky, snow, a pale sleeve — washes it out
-    // entirely. The shadow costs nothing on a dark background and is what
-    // keeps it legible on a bright one.
     val nerdStyle = MaterialTheme.typography.labelSmall.copy(
         shadow = Shadow(
             color = Color.Black.copy(alpha = 0.55f),
@@ -540,178 +411,17 @@ private fun NerdStatsLines(song: Song) {
             blurRadius = 4f,
         ),
     )
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        nerdStats?.describe()?.let { stats ->
-            Text(
-                text = stats,
-                style = nerdStyle,
-                color = Color.White.copy(alpha = 0.65f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-        }
-        // Only when Automix is actually switched on: otherwise this would
-        // report on analysis nothing is going to use, which is noise rather
-        // than a stat.
-        if (smartFadeOn) {
-            Text(
-                // Both sides always named, even when they agree, so the line
-                // reads the same way every time and the eye can find the half
-                // it wants without re-parsing the sentence.
-                text = when {
-                    // Ahead of the video case because it is the broader one:
-                    // in a party nothing is analysed for any song, video or
-                    // not, so naming the video limitation there would describe
-                    // a rule that is not the one in force.
-                    inParty -> stringResource(Res.string.automix_stopped_in_party)
-                    song.isVideoOrigin ->
-                        stringResource(Res.string.automix_not_supported_video)
-                    // The detailed line once the controller has one: each song's
-                    // grid, then the planned mix — the loops and what cleared them.
-                    automixDetail != null -> automixDetail!!
-                    else -> stringResource(
-                        Res.string.automix_analysis_status,
-                        smartAnalysis.current.localizedLabel(),
-                        smartAnalysis.next.localizedLabel(),
-                    )
-                },
-                style = nerdStyle,
-                // Dimmer than the measured line above it: that one describes
-                // the audio, this one describes the app, and the ranking
-                // should show.
-                color = Color.White.copy(alpha = 0.5f),
-                // The detailed line runs long on a phone: a second line rather
-                // than an ellipsis through the part that says what the mix is.
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-        }
+    nerdStats?.describe()?.let { stats ->
+        Text(
+            text = stats,
+            style = nerdStyle,
+            color = Color.White.copy(alpha = 0.65f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
-
-/**
- * "Best Part": a glass pill on the artwork that skips to the part of the song
- * people replay most, or failing that to its chorus.
- *
- * Offered only while it is still ahead: once the playhead has reached the best
- * part, by the button or by just listening, it goes for the rest of the track.
- * A track with no best part known (no replay curve, no synced lyrics to find a
- * chorus in) never shows it, rather than guessing.
- *
- * The same material as the ⋯ menu: its frost, blurring the player under it,
- * with a light rim to read as glass over the artwork.
- */
-@Composable
-internal fun BestPartPill(
-    song: Song,
-    position: PlaybackPosition,
-    /** Blurred under the pill: the player's own haze. Null draws it flat. */
-    hazeState: HazeState?,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-    /**
-     * Whether a drawer or the ⋯ menu is up over the player. Those blur the
-     * player live themselves, so the pill goes flat under them rather than
-     * paying for a second live blur nobody can see.
-     */
-    overlayOpen: () -> Boolean = { false },
-) {
-    val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
-    if (!enabled) return
-    val start by produceState<Long?>(null, song.videoId) {
-        value = runCatching { PlayerPlatform.host.bestPartMs(song) }.getOrNull()
-    }
-    // Remembered per track: having been heard is what puts the button away.
-    var heard by remember(song.videoId) { mutableStateOf(false) }
-    val at = start
-    // Read through derivedStateOf, so the pill recomposes as the playhead
-    // crosses the best part, not on every tick of it.
-    val ahead by remember(at, position) {
-        derivedStateOf { at != null && position.positionMs < at - AHEAD_SLACK_MS }
-    }
-    val reaching by remember(at, position) {
-        // Only a playhead inside the best part counts as hearing it. Further on
-        // is a reading left over from the last track, or a skip past it, and
-        // the button should come back for a seek to before it.
-        derivedStateOf { at != null && position.positionMs in (at - AHEAD_SLACK_MS)..(at + HEARD_WINDOW_MS) }
-    }
-    LaunchedEffect(reaching) { if (reaching) heard = true }
-
-    // Not while Automix is mixing into the next track: what is ahead then is
-    // the next song, not this one's best part.
-    val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
-
-    val haptics = rememberHaptics()
-    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val autoMixHold = rememberAutoMixFrostHold()
-    AnimatedVisibility(
-        visible = at != null && ahead && !heard && !mixing,
-        // A fade either way. The room it takes opens and closes around the
-        // fade, so the stats over it glide instead of jumping.
-        enter = expandVertically(tween(BEST_PART_FADE_MS)) +
-            fadeIn(tween(BEST_PART_FADE_MS, delayMillis = BEST_PART_FADE_MS / 2)),
-        exit = fadeOut(tween(BEST_PART_FADE_MS)) +
-            shrinkVertically(tween(BEST_PART_FADE_MS, delayMillis = BEST_PART_FADE_MS / 2)),
-        modifier = modifier,
-    ) {
-        val shape = CircleShape
-        val label = stringResource(Res.string.best_part)
-        val description = stringResource(Res.string.best_part_description)
-        val chrome = LocalPlayerChrome.current
-        Box(
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .clip(shape)
-                .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen() || autoMixHold())
-                .clickable(role = Role.Button) {
-                    val target = at ?: return@clickable
-                    haptics.play(Haptic.Tap)
-                    heard = true
-                    onSeek(target)
-                }
-                .semantics { contentDescription = description },
-        ) {
-            // The star and ⋯ discs' own fill over the frost, so the three
-            // read as one material, then the rim over both.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .vibrantChrome(chrome)
-                    .background(discFill(chrome)),
-            )
-            Box(Modifier.matchParentSize().glassRim(shape))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp),
-            ) {
-                Icon(
-                    imageVector = BitChordIcons.MusicNote,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.W700,
-                    color = Color.White,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-/** Just short of the best part already counts as there, so the pill doesn't flash back on a late reading. */
-private const val AHEAD_SLACK_MS = 400L
-
-/** How far into the best part a playhead still counts as having heard it. */
-private const val HEARD_WINDOW_MS = 20_000L
-
-private const val BEST_PART_FADE_MS = 280
 
 /** Thinner than the menu's slab, so the glass reads as glass over the artwork. */
 private const val GLASS_SLAB_ALPHA = 0.38f
@@ -885,142 +595,70 @@ internal fun VolumeRow(
  */
 @Composable
 internal fun PlayerActionRow(
-    lyricsOpen: Boolean,
     queueOpen: Boolean,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     autoplayEnabled: Boolean,
-    onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleAutoplay: () -> Unit,
-    onOpenOutput: () -> Unit,
-    onListenTogether: () -> Unit,
-    /** Opens [ListenTogetherMembersSheet] rather than settings directly. */
-    onOpenListenTogetherMembers: () -> Unit,
 ) {
-    val showPartyButton by PlayerSettings.showListenTogetherButton.collectAsStateWithLifecycle()
-    val inParty = rememberPartyBadge().inParty
-    // Just the output glyph in the middle.
-    val compact = !queueOpen && !showPartyButton && !inParty
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Sized for the wider of the two capsules — the three-up one — whether
-        // that or the output/party one is up, so the lyrics and queue glyphs
-        // hold still as they swap. A lone output glyph is spaced as though the
-        // two-up capsule held it — closer in, without crowding — and they part
-        // again as the queue opens to make room.
-        val edgeInset = ((maxWidth - BOTTOM_ACTION_SIZE * 2 - pillWidth(3)) / 4).coerceAtLeast(0.dp)
-        val compactInset = ((maxWidth - BOTTOM_ACTION_SIZE * 2 - pillWidth(2)) / 4).coerceAtLeast(0.dp)
-        val closeIn = compactInset - edgeInset
-        // Held as State and read only in the glyphs' placement, so the slide
-        // re-places two glyphs a frame rather than recomposing and remeasuring
-        // the row — the capsule's own animation included — on every one.
-        val compactness = animateFloatAsState(
-            targetValue = if (compact) 1f else 0f,
-            // In step with the capsule's own width change.
-            animationSpec = tween(220),
-            label = "actionRowCompact",
-        )
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = edgeInset),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .offset { IntOffset((closeIn.toPx() * compactness.value).roundToInt(), 0) },
-            ) {
-                BottomGlyph(
-                    icon = BitChordIcons.LyricsQuote,
-                    contentDescription = stringResource(if (lyricsOpen) Res.string.close_lyrics else Res.string.open_lyrics),
-                    // Lyrics and the queue are two things to show in one place, so
-                    // opening either closes the other; lit to say which is up.
-                    onClick = onToggleLyrics,
-                    highlighted = lyricsOpen,
-                    vibrant = true,
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (queueOpen) {
+            Pill {
+                PillSegment(
+                    icon = BitChordIcons.Shuffle,
+                    contentDescription = stringResource(
+                        if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
+                    ),
+                    onClick = onToggleShuffle,
+                    highlighted = shuffleEnabled,
+                    haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+                    tapWindowMs = SHUFFLE_TAP_WINDOW_MS,
+                )
+                PillDivider()
+                PillSegment(
+                    icon = if (repeatMode == RepeatModes.ONE) null else BitChordIcons.Repeat,
+                    label = if (repeatMode == RepeatModes.ONE) "1" else null,
+                    contentDescription = when (repeatMode) {
+                        RepeatModes.ONE -> stringResource(Res.string.repeat_one)
+                        RepeatModes.ALL -> stringResource(Res.string.repeat_all)
+                        else -> stringResource(Res.string.repeat_off)
+                    },
+                    onClick = onCycleRepeat,
+                    highlighted = repeatMode != RepeatModes.OFF,
+                    haptic = when (repeatMode) {
+                        RepeatModes.OFF -> Haptic.ToggleOn
+                        RepeatModes.ONE -> Haptic.ToggleOff
+                        else -> Haptic.Select
+                    },
+                )
+                PillDivider()
+                PillSegment(
+                    icon = BitChordIcons.Infinity,
+                    contentDescription = stringResource(
+                        if (autoplayEnabled) Res.string.autoplay_on else Res.string.autoplay_off,
+                    ),
+                    onClick = onToggleAutoplay,
+                    highlighted = autoplayEnabled,
+                    haptic = if (autoplayEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+                    tapWindowMs = AUTOPLAY_TAP_WINDOW_MS,
                 )
             }
-            AnimatedContent(
-                targetState = queueOpen,
-                transitionSpec = {
-                    (fadeIn(tween(180, delayMillis = 140)) togetherWith fadeOut(tween(140)))
-                        // Unclipped: the capsule's own rounded ends are what
-                        // the eye follows through the width change, and the
-                        // default clip cuts them square while it happens.
-                        .using(SizeTransform(clip = false) { _, _ -> tween(220) })
-                },
-                label = "playerBottomPill",
-            ) { showQueueModes ->
-                if (showQueueModes) {
-                    // Spaced the same as the output/party capsule, so the two
-                    // read as one control growing a segment.
-                    Pill {
-                        PillSegment(
-                            icon = BitChordIcons.Shuffle,
-                            contentDescription = stringResource(
-                                if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
-                            ),
-                            onClick = onToggleShuffle,
-                            highlighted = shuffleEnabled,
-                            haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
-                            tapWindowMs = SHUFFLE_TAP_WINDOW_MS,
-                        )
-                        PillDivider()
-                        PillSegment(
-                            icon = if (repeatMode == RepeatModes.ONE) null else BitChordIcons.Repeat,
-                            label = if (repeatMode == RepeatModes.ONE) "1" else null,
-                            contentDescription = when (repeatMode) {
-                                RepeatModes.ONE -> stringResource(Res.string.repeat_one)
-                                RepeatModes.ALL -> stringResource(Res.string.repeat_all)
-                                else -> stringResource(Res.string.repeat_off)
-                            },
-                            onClick = onCycleRepeat,
-                            highlighted = repeatMode != RepeatModes.OFF,
-                            // Three states, so the buzz tracks the edges of the
-                            // cycle: leaving off rises, returning to off falls,
-                            // and the step between the two repeat modes is just
-                            // a selection.
-                            haptic = when (repeatMode) {
-                                RepeatModes.OFF -> Haptic.ToggleOn
-                                RepeatModes.ONE -> Haptic.ToggleOff
-                                else -> Haptic.Select
-                            },
-                        )
-                        PillDivider()
-                        PillSegment(
-                            icon = BitChordIcons.Infinity,
-                            contentDescription = stringResource(
-                                if (autoplayEnabled) Res.string.autoplay_on else Res.string.autoplay_off,
-                            ),
-                            onClick = onToggleAutoplay,
-                            highlighted = autoplayEnabled,
-                            haptic = if (autoplayEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
-                            tapWindowMs = AUTOPLAY_TAP_WINDOW_MS,
-                        )
-                    }
-                } else {
-                    OutputPartyPill(
-                        onOutput = onOpenOutput,
-                        onParty = onListenTogether,
-                        onOpenMembers = onOpenListenTogetherMembers,
-                    )
-                }
-            }
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset { IntOffset(-(closeIn.toPx() * compactness.value).roundToInt(), 0) },
-            ) {
-                BottomGlyph(
-                    icon = BitChordIcons.Queue,
-                    contentDescription = stringResource(Res.string.up_next),
-                    onClick = onToggleQueue,
-                    highlighted = queueOpen,
-                    haptic = if (queueOpen) Haptic.Tap else Haptic.Expand,
-                    vibrant = true,
-                )
-            }
+        }
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            BottomGlyph(
+                icon = BitChordIcons.Queue,
+                contentDescription = stringResource(Res.string.up_next),
+                onClick = onToggleQueue,
+                highlighted = queueOpen,
+                haptic = if (queueOpen) Haptic.Tap else Haptic.Expand,
+                vibrant = true,
+            )
         }
     }
 }
@@ -1180,28 +818,6 @@ private fun discFill(chrome: Boolean, alpha: Float = CIRCLE_DISC_ALPHA): Color =
         Color.White.copy(alpha = alpha)
     }
 
-/**
- * Whether an AutoMix transition is armed or mixing. The glass goes flat for it, as it
- * does under a drawer: re-blurring a playing Canvas (and, while armed, a standby
- * decoder warming up behind it) every frame cost the GPU most of its frame budget
- * through the handover. Read in composition, but only changes at the phase edges.
- */
-@Composable
-internal fun rememberAutoMixFrostHold(): () -> Boolean {
-    val feed = PlayerPlatform.host.autoMixVisualState ?: return { false }
-    val visual = feed.collectAsStateWithLifecycle()
-    val hold = remember(visual) {
-        derivedStateOf { visual.value?.let { it.mixActive || it.phase == AutoMixVisualPhase.ARMED } == true }
-    }
-    return { hold.value }
-}
-
-/**
- * Glass's body: the ⋯ menu's frost, blurring the player live under a thin
- * charcoal slab. [flat] (dynamic blur reduced, or a drawer or the ⋯ menu up
- * over it, which blur the player live themselves) and a missing [hazeState]
- * draw the slab alone, thicker, and blur nothing.
- */
 internal fun Modifier.glassFrost(hazeState: HazeState?, flat: Boolean): Modifier =
     if (flat || hazeState == null) {
         background(MenuFrostDark.copy(alpha = GLASS_FLAT_ALPHA))
@@ -1209,29 +825,20 @@ internal fun Modifier.glassFrost(hazeState: HazeState?, flat: Boolean): Modifier
         liveMenuFrost(hazeState, MenuFrostDark, alpha = GLASS_SLAB_ALPHA)
     }
 
-/**
- * The star and ⋯ discs beside the credits, behind one frost between them.
- *
- * One blur, cut to both circles, rather than one per disc: the two always move
- * together (a skip's slide, the collapse), and each would otherwise be blurred
- * again on every frame of it, side by side, from the same source.
- */
 @Composable
 internal fun GlassDiscPair(
     hazeState: HazeState?,
-    /** See [BestPartPill]'s, which goes flat for the same reason. */
     overlayOpen: () -> Boolean,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val autoMixHold = rememberAutoMixFrostHold()
     Box(modifier) {
         Box(
             Modifier
                 .matchParentSize()
                 .clip(DiscPairShape)
-                .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen() || autoMixHold()),
+                .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen()),
         )
         Row(verticalAlignment = Alignment.CenterVertically, content = content)
     }
@@ -1490,101 +1097,6 @@ private fun PillDivider() {
  * quality — the same kind of choice, offered the same way. This capsule is
  * back to the two icons it always otherwise had, at their original spacing.
  */
-@Composable
-private fun OutputPartyPill(
-    onOutput: () -> Unit,
-    onParty: () -> Unit,
-    /** Who's in it, before the settings page — see [ListenTogetherMembersSheet]. */
-    onOpenMembers: () -> Unit,
-) {
-    val badge = rememberPartyBadge()
-    val shown by PlayerSettings.showListenTogetherButton.collectAsStateWithLifecycle()
-    val output = rememberOutputGlyph()
-    // Party half hidden only outside a party: once in one, this is the way to
-    // who's in it. Without it the output glyph stands alone, drawn like the
-    // lyrics and queue glyphs either side rather than as half a capsule.
-    if (!shown && !badge.inParty) {
-        BottomGlyph(
-            icon = output.icon,
-            iconSize = output.size * (BOTTOM_ICON_SIZE / PILL_OUTPUT_SIZE),
-            contentDescription = stringResource(Res.string.audio_output),
-            onClick = onOutput,
-            vibrant = true,
-        )
-        return
-    }
-    Pill {
-        PillSegment(
-            icon = output.icon,
-            iconSize = output.size,
-            contentDescription = stringResource(Res.string.audio_output),
-            onClick = onOutput,
-            vibrant = true,
-        )
-        PillDivider()
-        PillSegment(
-            // Person rather than Groups: the three-person glyph is drawn half
-            // the height of Headphones and wider than the segment holding it,
-            // so the two halves of the capsule never looked like a pair.
-            icon = Icons.Rounded.Person,
-            iconSize = PILL_PARTY_SIZE,
-            // The count is here and nowhere else: spoken, it is the whole
-            // point of the control; drawn, it would cost the capsule its
-            // symmetry for something the caption below already implies.
-            contentDescription = if (badge.inParty) {
-                stringResource(Res.string.listen_together_open_count, badge.members)
-            } else {
-                stringResource(Res.string.listen_together_open)
-            },
-            // Already in a party, this opens who's in it rather than the
-            // settings page directly; there is nothing to create or join once
-            // there is a party, so [onParty] only ever fires beforehand.
-            onClick = if (badge.inParty) onOpenMembers else onParty,
-            highlighted = badge.inParty,
-            trailingLabel = badge.members.takeIf { badge.inParty }?.toString(),
-        )
-    }
-}
-
-/**
- * What the output segment shows: the thing the music is coming out of, the way
- * Apple Music's AirPlay button does — the phone, buds, a speaker — rather than
- * headphones whatever is actually playing it.
- *
- * Off-device first: while casting or on the watch, the phone's own route is
- * not where anybody is listening.
- */
-@Composable
-private fun rememberOutputGlyph(): OutputGlyph {
-    val cast by PlayerPlatform.host.castState.collectAsStateWithLifecycle()
-    val watch by PlayerPlatform.host.watchOutput.collectAsStateWithLifecycle()
-    val active = rememberAudioOutputs().firstOrNull { it.isActive }
-    return when {
-        cast.connectedName != null -> OutputGlyph(Icons.Rounded.CastConnected, PILL_OUTPUT_WIDE_SIZE)
-        watch.active -> OutputGlyph(Icons.Rounded.Watch, PILL_OUTPUT_TALL_SIZE)
-        else -> when (active?.kind) {
-            // No active row is the phone too — the caption under the pill
-            // says "This phone" in the same case. AirPlay rather than a phone:
-            // on the phone itself the button's job is to send it elsewhere.
-            null, AudioOutputKind.PHONE -> OutputGlyph(BitChordIcons.AirPlay, PILL_OUTPUT_AIRPLAY_SIZE)
-            AudioOutputKind.BLUETOOTH -> when (active.form) {
-                BluetoothForm.BUDS -> OutputGlyph(vectorResource(Res.drawable.ic_output_buds), PILL_OUTPUT_BUDS_SIZE)
-                BluetoothForm.SPEAKER -> OutputGlyph(vectorResource(Res.drawable.ic_output_speaker))
-                BluetoothForm.CAR -> OutputGlyph(Icons.Rounded.DirectionsCar)
-                // Headphones doubles as the neutral "some audio device" glyph:
-                // a device that won't say what it is gets that, not a guess.
-                BluetoothForm.HEADPHONES, BluetoothForm.UNKNOWN -> OutputGlyph(Icons.Rounded.Headphones)
-            }
-            AudioOutputKind.WIRED, AudioOutputKind.USB -> OutputGlyph(Icons.Rounded.Headphones)
-            AudioOutputKind.HDMI -> OutputGlyph(Icons.Rounded.Tv, PILL_OUTPUT_WIDE_SIZE)
-            AudioOutputKind.OTHER -> OutputGlyph(vectorResource(Res.drawable.ic_output_speaker))
-        }
-    }
-}
-
-/** An output glyph and the size that makes it match the others — see [PILL_OUTPUT_SIZE]. */
-private data class OutputGlyph(val icon: ImageVector, val size: Dp = PILL_OUTPUT_SIZE)
-
 /**
  * One control inside a [Pill] — [BottomGlyph]'s twin, squared off.
  *
@@ -1690,116 +1202,6 @@ private fun PillSegment(
             }
         }
     }
-}
-
-/**
- * The line under the transport: normally the output, and the party's name
- * whenever there is one.
- *
- * A party overrides the output rather than sitting beside it because the two
- * are not the same kind of fact. "Kushagra's Phone" answers which speaker in
- * this room; once there are four devices playing the same song, the room is no
- * longer what the listener is checking. The tap follows the label — whichever
- * one is on screen is the thing it opens.
- */
-@Composable
-internal fun OutputCaption(
-    accountName: String?,
-    onOpenOutput: () -> Unit,
-    /** Who's in it, before the settings page — see [ListenTogetherMembersSheet]. */
-    onOpenMembers: () -> Unit,
-) {
-    val badge = rememberPartyBadge()
-    val outputName = rememberAudioOutputName(accountName)
-    val outputFormat by PlayerPlatform.host.outputFormat.collectAsStateWithLifecycle()
-    // The shine means one thing: the DAC has this track to itself, bit-perfect
-    // or at the most the DAC can take. Anything weaker — a hi-res stream on a
-    // float-capable route — still passes through Android's mixer, which may
-    // resample it, so it no longer earns the same mark.
-    // The host's first name, exactly as the output line already shortens the
-    // account's — "Kushagra's Jam" alongside "Kushagra's Phone".
-    val jamName = badge.hostFirstName
-        ?.let { stringResource(Res.string.listen_together_jam, it) }
-        ?: stringResource(Res.string.listen_together_jam_unnamed)
-    val captionModifier = Modifier
-        .fillMaxWidth(0.65f)
-        .additiveChrome(LocalPlayerChrome.current)
-        .clickable { if (badge.inParty) onOpenMembers() else onOpenOutput() }
-    if (!badge.inParty && (outputFormat.bitPerfect || outputFormat.dacLimited)) {
-        ShimmerText(
-            text = outputName,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            ),
-            modifier = captionModifier,
-        )
-    } else {
-        Text(
-            text = if (badge.inParty) jamName else outputName,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = chromeWhite(0.55f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = captionModifier,
-        )
-    }
-}
-
-/** The three fields of a party the player draws — see [OutputPartyPill]. */
-private data class PartyBadge(
-    val inParty: Boolean,
-    val members: Int,
-    val hostFirstName: String?,
-)
-
-private fun PartyUi.badge(): PartyBadge = PartyBadge(
-    inParty = inParty,
-    members = members.size,
-    hostFirstName = members.firstOrNull(PartyMember::isHost)
-        ?.displayName
-        ?.trim()
-        ?.split(Regex("\\s+"))
-        ?.firstOrNull()
-        ?.takeIf { it.isNotBlank() },
-)
-
-/**
- * Whether the host has taken control of the party this device is listening in.
- *
- * Same `distinctUntilChanged` treatment as [rememberPartyBadge], and for the
- * same reason: this answer changes about twice a party, while the state it is
- * read from is replaced every few seconds.
- *
- * @see ListenTogether.State.controlsLocked
- */
-@Composable
-internal fun rememberControlsLocked(): Boolean {
-    val locked = remember {
-        PlayerPlatform.host.party.map { it.controlsLocked }.distinctUntilChanged()
-    }
-    return locked
-        .collectAsStateWithLifecycle(initialValue = PlayerPlatform.host.party.value.controlsLocked)
-        .value
-}
-
-/**
- * [PartyBadge] as it changes, and only when it actually does.
- *
- * `distinctUntilChanged` is the point of this: the party's own state is
- * replaced on every heartbeat and every position report, none of which move any
- * of these three fields.
- */
-@Composable
-private fun rememberPartyBadge(): PartyBadge {
-    val badges = remember {
-        PlayerPlatform.host.party.map { it.badge() }.distinctUntilChanged()
-    }
-    return badges
-        .collectAsStateWithLifecycle(initialValue = PlayerPlatform.host.party.value.badge())
-        .value
 }
 
 @Composable
@@ -2510,14 +1912,4 @@ private fun codecLabel(mimeType: String?): String? = when {
     mimeType.endsWith("flac") -> "FLAC"
     mimeType.endsWith("alac") -> "ALAC"
     else -> mimeType.substringAfter('/').uppercase(Locale.ROOT)
-}
-
-/** Wording for the stats line; see [TrackAnalysisState]. */
-@Composable
-private fun TrackAnalysisState.localizedLabel(): String = when (this) {
-    TrackAnalysisState.ANALYSED -> stringResource(Res.string.analysis_complete)
-    TrackAnalysisState.REFINING -> stringResource(Res.string.analysis_refining)
-    TrackAnalysisState.ANALYSING -> stringResource(Res.string.analysis_in_progress)
-    TrackAnalysisState.WAITING -> stringResource(Res.string.waiting)
-    TrackAnalysisState.FAILED -> stringResource(Res.string.failed)
 }

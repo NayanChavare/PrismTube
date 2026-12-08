@@ -229,11 +229,10 @@ object MediaTagger {
         uri: Uri,
         track: Song,
         extension: String,
-        lyrics: LyricsTag.Embeddable? = null,
         artwork: Artwork? = null,
     ) {
         if (!carriesTags(extension)) return
-        taggingLock.withLock { embedNow(context, uri, track, extension, lyrics, artwork) }
+        taggingLock.withLock { embedNow(context, uri, track, extension, artwork) }
     }
 
     private fun embedNow(
@@ -241,18 +240,10 @@ object MediaTagger {
         uri: Uri,
         track: Song,
         extension: String,
-        lyrics: LyricsTag.Embeddable?,
         artwork: Artwork?,
     ) {
-        // The portable field and this app's own. Split here rather than inside
-        // each tagger so all three agree on which string goes where.
-        val plain = lyrics?.plain
-        val words = lyrics?.enhanced
-
-        // FLAC is the format worth not doing in memory, and the only one that
-        // can be done any other way — see [tagFlacStreaming].
         if (extension == "flac" &&
-            tagFlacStreaming(context, uri, track, plain, words, artwork)
+            tagFlacStreaming(context, uri, track, null, null, artwork)
         ) {
             return
         }
@@ -260,38 +251,32 @@ object MediaTagger {
         val original = readAll(context, uri) ?: return
         val tagged = runCatching {
             when (extension) {
-                // Indexed first: a fragmented file saved without a `sidx`
-                // plays but cannot seek. Returns [original] when it has
-                // nothing to add, so the identity check below still holds.
                 "m4a" -> Mp4Tagger.tag(
                     Mp4Sidx.ensure(original),
                     track.title,
                     track.artist,
                     track.albumName,
-                    plain,
+                    null,
                     artwork?.bytes,
                     coverIsPng = false,
-                    wordLyrics = words,
                 )
                 "flac" -> FlacTagger.tag(
                     original,
                     track.title,
                     track.artist,
                     track.albumName,
-                    plain,
+                    null,
                     artwork?.bytes,
                     artwork?.mime ?: "image/jpeg",
-                    wordLyrics = words,
                 )
                 else -> WebmTagger.tag(
                     original,
                     track.title,
                     track.artist,
                     track.albumName,
-                    plain,
+                    null,
                     artwork?.bytes,
                     artwork?.mime ?: "image/jpeg",
-                    wordLyrics = words,
                 )
             }
         }.onFailure {

@@ -4,8 +4,6 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.DownloadQuality
-import com.music.bitchord.data.sources.SourceResolver
-import com.music.bitchord.data.sources.StreamRequest
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.Downloader
 import com.music.bitchord.download.Downloads
@@ -140,37 +138,6 @@ class DownloadStoreTest {
 
     // ---- What quality is kept ----------------------------------------------
 
-    /**
-     * Only the top rung is worth a source's own file. The rungs below it are AAC
-     * rungs, and YouTube's AAC ladder is the more reliable fetch for those — so
-     * asking a module for a transcode it would have to make is worse on both
-     * counts.
-     */
-    @Test
-    fun `only lossless asks a source for the file it holds`() {
-        assertEquals(
-            StreamRequest.Lossless,
-            SourceResolver.requestForDownload(DownloadQuality.LOSSLESS),
-        )
-        assertEquals(StreamRequest.Best, SourceResolver.requestForDownload(DownloadQuality.HIGH))
-        assertEquals(
-            StreamRequest.Capped(128),
-            SourceResolver.requestForDownload(DownloadQuality.STANDARD),
-        )
-    }
-
-    /**
-     * High means "the best rung there is", and the sentinel that says so must
-     * not survive into a request as a literal 2-billion-kbps cap — the
-     * difference between a ceiling nothing exceeds and no ceiling at all is
-     * invisible until something starts formatting the number.
-     */
-    @Test
-    fun `high is uncapped rather than capped very high`() {
-        assertEquals(Int.MAX_VALUE, DownloadQuality.HIGH.maxKbps)
-        assertTrue(SourceResolver.requestForDownload(DownloadQuality.HIGH) !is StreamRequest.Capped)
-    }
-
     /** Every rung has to say what it costs, or the picker shows a blank line. */
     @Test
     fun `every download rung is describable`() {
@@ -215,25 +182,15 @@ class DownloadStoreTest {
         }
     }
 
-    /**
-     * The two settings are independent on purpose, and this is the pairing that
-     * proves it: a capped mobile-data *stream* must not quietly downgrade a
-     * *file*. It used to — the ceiling was what decided whether a download could
-     * be lossless, so someone with their own FLAC server streamed the FLAC and
-     * downloaded a transcode of the same recording.
-     */
     @Test
-    fun `a capped streaming ceiling no longer decides what a download keeps`() {
+    fun `a capped streaming ceiling does not block high download quality`() {
         val cellular = AppSettings.audioQualityCellular.value
         val metered = AppSettings.meteredConnection.value
         try {
             AppSettings.audioQualityCellular.value = AudioQuality.LOW
             AppSettings.meteredConnection.value = true
             assertEquals(AudioQuality.LOW, AppSettings.effectiveAudioQuality)
-            assertEquals(
-                StreamRequest.Lossless,
-                SourceResolver.requestForDownload(DownloadQuality.LOSSLESS),
-            )
+            assertEquals(Int.MAX_VALUE, DownloadQuality.HIGH.maxKbps)
         } finally {
             AppSettings.audioQualityCellular.value = cellular
             AppSettings.meteredConnection.value = metered

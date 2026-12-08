@@ -25,77 +25,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImagePainter
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
-import com.music.bitchord.data.canvas.CanvasArtwork
-import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.model.PLAYER_ART_MEMORY_CACHE_KEY_EXTRA
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The looping clip some releases publish alongside their cover, for [song], or
- * null — a miss is the normal answer.
- */
-@Composable
-internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
-    val canvasEnabled by PlayerSettings.animatedCanvas.collectAsStateWithLifecycle()
-    val canvasOverCellular by PlayerSettings.canvasOverCellular.collectAsStateWithLifecycle()
-    val disableSpotifyCanvas by PlayerSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
-    val prioritizeSpotifyCanvas by PlayerSettings.prioritizeSpotifyCanvas.collectAsStateWithLifecycle()
-    val meteredConnection by PlayerSettings.meteredConnection.collectAsStateWithLifecycle()
-    // The switch turns the feature off outright; this is the narrower "not
-    // over cellular" case — see [PlayerSettings.canvasOverCellular] for why a
-    // clip's own loop makes that worth guarding separately from a still image.
-    val canvasAllowedNow = !song.isVideo && canvasEnabled && (meteredConnection != true || canvasOverCellular)
-    // Keyed on the song's identity rather than its videoId: a version switch
-    // swaps the videoId for another cut of the *same* song, and a canvas is
-    // searched for by title and artist — resetting here threw the clip out
-    // mid-loop, blanked the player down to the still sleeve and restarted it,
-    // which is the flicker. A different song keys differently and starts
-    // clean; the same-titled-impostor case is guarded where the clip is
-    // adopted, by [CanvasArtwork.matches].
-    var canvas by remember(song.title, song.artist) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(song.videoId, song.albumName, canvasAllowedNow, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
-        if (!canvasAllowedNow) {
-            canvas = null
-            return@LaunchedEffect
-        }
-        // Anything already settled for this track paints immediately: a
-        // reopened player, or a track coming round again in the queue.
-        //
-        // Across a version switch the clip found for the last cut is carried
-        // over rather than dropped — same title and artist, so the same
-        // search, so the same clip — and only while it still *answers* to
-        // what is playing: [CanvasArtwork.matches] is what stops a preserved
-        // clip from being a different song's that happens to share a title.
-        canvas = PlayerPlatform.host.cachedCanvas(song)
-            ?: canvas?.takeIf {
-                (!disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY) &&
-                    it.matches(song.title, song.artist, song.albumName)
-            }
-
-        // The album name is looked up separately and lands a moment after the
-        // player opens, and it is the field that makes the catalogue searches
-        // match. Give it that moment: if it arrives, this effect restarts and
-        // all that was spent waiting is the wait. If it never does — a track
-        // with no album, or a lookup that failed — the search still goes out,
-        // just a beat later, which is imperceptible for decoration.
-        if (canvas == null && song.albumName == null) delay(ALBUM_SETTLE_MS)
-        // Keep what an earlier pass found if this one comes back empty, rather
-        // than pulling a playing clip out from under itself.
-        canvas = PlayerPlatform.host.canvasFor(song) ?: canvas
-    }
-
-    return canvas?.takeIf { canvasAllowedNow && (!disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY) }
-}
-
-/**
- * The full-size cover request, shared by the player and the AutoMix prepared cover so
- * a prepared decode is the entry the player then reads. Coil leaves size out of the
+ * The full-size cover request. Coil leaves size out of the
  * memory-cache key, and the blur and palette reads load the same URL at thumbnail
  * sizes; under a URL-only key their small decode could replace the full one, and the
  * next track's hold-over placeholder came up pixelated. The extra keeps the full-size
@@ -148,15 +87,6 @@ internal class PlayerArtwork(
 
     /** This cover's memory-cache entry, once it has been drawn. */
     private var shown: MemoryCache.Key? = null
-    private var decodedCover: DecodedAutoMixCover? = null
-    private var decodedDuringMix: Long? = null
-
-    fun decodedCoverBefore(generation: Long): DecodedAutoMixCover? =
-        decodedCover?.takeIf { decodedDuringMix != generation }
-
-    fun noteDisplayedCover(cover: DecodedAutoMixCover) {
-        shown = cover.cacheKey
-    }
 
     /**
      * What the next cover should stand on while it loads: this one, or, if it
@@ -208,8 +138,6 @@ internal class PlayerArtwork(
         if (state is AsyncImagePainter.State.Success) {
             failed = false
             shown = state.result.memoryCacheKey
-            decodedCover = state.result.decodedAutoMixCover()
-            decodedDuringMix = PlayerPlatform.host.autoMixVisualState?.value?.takeIf { it.mixActive }?.generation
         }
         if (state is AsyncImagePainter.State.Error) failed = true
     }

@@ -19,6 +19,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -203,6 +204,7 @@ object MorpheStreamResolver {
     private val preferredAudioTracks = ConcurrentHashMap<String, String>()
     private val clientFetchCache = ConcurrentHashMap<String, Pair<ClientFetchResult, Long>>()
     private val inFlightClientFetch = ConcurrentHashMap<String, Deferred<ClientFetchResult?>>()
+    private val inFlightLive = ConcurrentHashMap<String, Deferred<LiveHlsMatch?>>()
     private val liveHlsCache = ConcurrentHashMap<String, Pair<LiveHlsMatch, Long>>()
     private val liveHeadersByVideoId = ConcurrentHashMap<String, Pair<String, Map<String, String>>>()
     private const val CLIENT_FETCH_TTL_MS = 30_000L
@@ -288,6 +290,7 @@ object MorpheStreamResolver {
     fun onRefusedLiveVideo(videoId: String): Boolean {
         val active = liveHeadersByVideoId.remove(videoId)
         liveHlsCache.remove(videoId)
+        inFlightLive.remove(videoId)
         LiveDashProtocol.forget(videoId)
         pairedAudioCache.remove(videoId)
         minted.entries.removeAll { it.value.videoId == videoId }
@@ -297,6 +300,56 @@ object MorpheStreamResolver {
             return true
         }
         return false
+    }
+
+    private fun cachedLiveMatch(videoId: String, excludedSet: Set<String>): LiveHlsMatch? {
+        val entry = liveHlsCache[videoId] ?: return null
+        val (cached, at) = entry
+        if (MonotonicClock.nowMs() - at > CLIENT_FETCH_TTL_MS || cached.clientType.name in excludedSet) {
+            liveHlsCache.remove(videoId, entry)
+            return null
+        }
+        if (cached.mimeType.contains("dash", ignoreCase = true) &&
+            LiveDashProtocol.manifestBytesForUri(cached.url) == null
+        ) {
+            liveHlsCache.remove(videoId, entry)
+            return null
+        }
+        liveHeadersByVideoId.putIfAbsent(videoId, cached.clientType.name to cached.headers)
+        return cached
+    }
+
+    /**
+     * Shares one live stream probe (HLS or synthesized dynamic DASH MPD) between concurrent
+     * audio and video resolvers so both players read the exact same live timeline epoch.
+     */
+    private suspend fun coalesceLiveMatch(
+        videoId: String,
+        excludedSet: Set<String>,
+        clientType: MorpheClientType,
+        fetched: ClientFetchResult,
+        fallbackResolve: suspend () -> LiveHlsMatch?,
+    ): LiveHlsMatch? {
+        cachedLiveMatch(videoId, excludedSet)?.let { return it }
+        inFlightLive[videoId]?.let { existing ->
+            val resolved = runCatching { existing.await() }.getOrNull()
+            if (resolved != null && resolved.clientType.name !in excludedSet) return resolved
+        }
+        var ref: Deferred<LiveHlsMatch?>? = null
+        val deferred = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                cachedLiveMatch(videoId, excludedSet)
+                    ?: verifiedLiveMatch(videoId, clientType, fetched)
+                    ?: fallbackResolve()
+            } finally {
+                ref?.let { inFlightLive.remove(videoId, it) }
+            }
+        }
+        ref = deferred
+        val prev = inFlightLive.putIfAbsent(videoId, deferred)
+        if (prev != null) deferred.cancel()
+        val match = runCatching { (prev ?: deferred).await() }.getOrNull()
+        return match?.takeIf { it.clientType.name !in excludedSet }
     }
 
     fun onRefused(url: String): String? {
@@ -343,6 +396,10 @@ object MorpheStreamResolver {
         val entries = excluded[videoId] ?: return emptySet()
         val now = MonotonicClock.nowMs()
         entries.entries.removeAll { it.value <= now }
+        if (entries.isEmpty()) {
+            excluded.remove(videoId)
+            return emptySet()
+        }
         return entries.keys.toSet()
     }
 
@@ -405,11 +462,12 @@ object MorpheStreamResolver {
             }
             coolDownIfBlocked(clientType, fetched)
             if (fetched.isLive) {
-                val directMatch = verifiedLiveMatch(videoId, clientType, fetched)
-                    ?: if (!triedLiveResolve) {
+                val directMatch = coalesceLiveMatch(videoId, excludedSet, clientType, fetched) {
+                    if (!triedLiveResolve) {
                         triedLiveResolve = true
                         resolveLiveHlsStream(videoId, excludedSet)
                     } else null
+                }
                 if (directMatch != null) {
                     _lastBotBlocked.value = false
                     return recordExtractedLiveAudio(videoId, directMatch)
@@ -602,11 +660,12 @@ object MorpheStreamResolver {
             coolDownIfBlocked(clientType, fetched)
             if (fetched.isLive) {
                 sawLive = true
-                val match = verifiedLiveMatch(videoId, clientType, fetched)
-                    ?: if (!triedLiveResolve) {
+                val match = coalesceLiveMatch(videoId, excludedSet, clientType, fetched) {
+                    if (!triedLiveResolve) {
                         triedLiveResolve = true
                         resolveLiveHlsStream(videoId, excludedSet)
                     } else null
+                }
                 if (match != null) {
                     _lastBotBlocked.value = false
                     TrackLog.d(TAG, "live ${match.mimeType} video resolved via ${match.clientType.name}", about = videoId)
@@ -712,7 +771,7 @@ object MorpheStreamResolver {
                             profileId = clientType.name,
                             headers = headers,
                         )
-                        pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+                        cachePairedAudio(videoId, extractedAudio)
                         if (minted.size >= MAX_REMEMBERED) minted.clear()
                         minted[audioUri] = extractedAudio
                         audioUri
@@ -741,7 +800,7 @@ object MorpheStreamResolver {
                         profileId = clientType.name,
                         headers = headers,
                     )
-                    pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+                    cachePairedAudio(videoId, extractedAudio)
                     if (minted.size >= MAX_REMEMBERED) minted.clear()
                     minted[pickedAudio.url] = extractedAudio
                     pickedAudio.url
@@ -919,9 +978,18 @@ object MorpheStreamResolver {
         return extracted
     }
 
+    private fun cachePairedAudio(videoId: String, extractedAudio: Extracted) {
+        val now = MonotonicClock.nowMs()
+        if (pairedAudioCache.size >= MAX_REMEMBERED) {
+            pairedAudioCache.entries.removeAll { now - it.value.second > 30_000L }
+            if (pairedAudioCache.size >= MAX_REMEMBERED) pairedAudioCache.clear()
+        }
+        pairedAudioCache[videoId] = extractedAudio to now
+    }
+
     private fun videoStreamFromLiveHls(videoId: String, match: LiveHlsMatch): VideoStream {
         val extractedAudio = recordExtractedLiveAudio(videoId, match)
-        pairedAudioCache[videoId] = extractedAudio to MonotonicClock.nowMs()
+        cachePairedAudio(videoId, extractedAudio)
         return VideoStream(
             videoId = videoId,
             url = match.url,

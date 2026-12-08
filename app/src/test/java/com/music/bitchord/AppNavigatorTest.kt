@@ -43,21 +43,21 @@ class AppNavigatorTest {
     }
 
     @Test
-    fun backUnwindsAPlaylistOpenedFromSpotifyUnderSettings() {
+    fun backUnwindsRoutesAndReleasesUnderSettings() {
         navigator.push(AppRoute.Settings)
-        navigator.push(AppRoute.AccountScrobbling)
-        navigator.push(AppRoute.Spotify)
-        releases += "spotify:playlist"
-        releases += "artist"
+        navigator.push(AppRoute.Account)
+        navigator.push(AppRoute.Downloads)
+        releases += "playlist"
+        releases += "channel"
         assertNull(navigator.visibleEntry())
 
         assertTrue(navigator.pop())
-        assertEquals(listOf("spotify:playlist"), releases)
+        assertEquals(listOf("playlist"), releases)
         assertNull(navigator.visibleRoute())
         assertTrue(navigator.pop())
-        assertEquals(AppRoute.Spotify, navigator.visibleRoute())
+        assertEquals(AppRoute.Downloads, navigator.visibleRoute())
         assertTrue(navigator.pop())
-        assertEquals(AppRoute.AccountScrobbling, navigator.visibleRoute())
+        assertEquals(AppRoute.Account, navigator.visibleRoute())
         assertTrue(navigator.pop())
         assertEquals(AppRoute.Settings, navigator.visibleRoute())
         assertTrue(navigator.pop())
@@ -98,33 +98,33 @@ class AppNavigatorTest {
     @Test
     fun pushAllStartsFromWhicheverRouteIsShowing() {
         navigator.push(AppRoute.Settings)
-        navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
-        assertEquals(listOf(AppRoute.Settings, AppRoute.ListenTogether), navigator.entries.map { it.route })
-        navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
+        navigator.pushAll(AppRoute.Settings, AppRoute.Downloads)
+        assertEquals(listOf(AppRoute.Settings, AppRoute.Downloads), navigator.entries.map { it.route })
+        navigator.pushAll(AppRoute.Settings, AppRoute.Downloads)
         assertEquals(2, navigator.entries.size)
     }
 
     @Test
     fun clearAndResetLeaveNothingBehind() {
-        navigator.push(AppRoute.Spotify)
-        releases += "spotify:playlist"
+        navigator.push(AppRoute.Search)
+        releases += "playlist"
         navigator.clear()
         assertTrue(navigator.entries.isEmpty())
         assertTrue(releases.isEmpty())
         assertFalse(navigator.pop())
 
         releases += "album"
-        navigator.reset(AppRoute.Settings, AppRoute.ListenTogether)
+        navigator.reset(AppRoute.Settings, AppRoute.Downloads)
         assertTrue(releases.isEmpty())
-        assertEquals(AppRoute.ListenTogether, navigator.visibleRoute())
+        assertEquals(AppRoute.Downloads, navigator.visibleRoute())
     }
 
     @Test
-    fun showAllIsARouteLikeAnyOther() {
-        navigator.push(AppRoute.LibraryShowAll(HomeShelf("Playlists", emptyList())))
-        assertTrue(navigator.visibleRoute() is AppRoute.LibraryShowAll)
+    fun routeWithReleaseStacksCleanly() {
+        navigator.push(AppRoute.History)
+        assertEquals(AppRoute.History, navigator.visibleRoute())
         releases += "playlist"
         assertTrue(navigator.pop())
-        assertTrue(navigator.visibleRoute() is AppRoute.LibraryShowAll)
+        assertEquals(AppRoute.History, navigator.visibleRoute())
     }
 }

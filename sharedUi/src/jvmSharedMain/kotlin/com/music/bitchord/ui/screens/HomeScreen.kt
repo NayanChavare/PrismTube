@@ -70,8 +70,6 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.TopPick
-import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import java.util.Locale
 import com.music.bitchord.data.model.artworkAt
@@ -138,37 +136,10 @@ fun HomeScreen(
     recentlyPlayedLoading: Boolean = false,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
-    /**
-     * The "Top Picks for You" row above Recents. Null while it has not been
-     * built yet, empty when there is nothing to pick from. The row is only
-     * drawn by a caller that can act on it, i.e. passes [onTopPickClick].
-     */
-    topPicks: List<TopPick>? = null,
-    topPicksLoading: Boolean = false,
-    /** The signed-in account's name, for the personal station's "Name's Station". */
-    listenerName: String? = null,
-    onTopPickClick: ((TopPick, String) -> Unit)? = null,
-    onTopPickLongPress: ((TopPick) -> Unit)? = null,
-    /** A Find Your Mood tile, and its name. The shelf is only drawn when this is set. */
-    onMoodClick: ((TopPickMood, String) -> Unit)? = null,
-    /** Find Your Mood's Show all: every mood and activity. */
-    onMoodsShowAll: () -> Unit = {},
-    /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
+    /** Whether artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
-    /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
-    replayYear: ReplayYearBadge? = null,
     onChannelClick: ((ShelfItem) -> Unit)? = null,
 ) {
-    // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
-    val feedReady = state !is UiState.Loading
-    CompositionLocalProvider(
-        LocalArtworkMotion provides (artworkMotion && feedReady),
-        LocalArtworkImages provides feedReady,
-    ) {
-    // The loops also hold still while the feed is being scrolled — see
-    // LocalArtworkScrolling for why that is asked rather than provided.
-    PausedWhileScrolling(listState) {
-
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val videoColumns = when {
         maxWidth >= 900.dp -> 3
@@ -196,7 +167,7 @@ fun HomeScreen(
             },
         ) {
             if (title != null) {
-                item { HomeTitle(title, replayYear) }
+                item { HomeTitle(title) }
             }
             if (!signedIn && onSignIn != null) {
                 item {
@@ -205,21 +176,8 @@ fun HomeScreen(
                     SignInBanner(
                         onSignIn = onSignIn,
                         modifier = Modifier.padding(bottom = 8.dp),
-                        motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+                        motion = artworkMotion && state !is UiState.Loading && !listState.isScrollInProgress,
                     )
-                }
-            }
-            if (onTopPickClick != null) {
-                when {
-                    !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
-                        TopPicksShelf(
-                            picks = topPicks,
-                            listenerName = listenerName,
-                            onClick = onTopPickClick,
-                            onLongPress = onTopPickLongPress,
-                        )
-                    }
-                    topPicks == null && topPicksLoading -> topPicksSkeleton()
                 }
             }
             when (state) {
@@ -239,8 +197,6 @@ fun HomeScreen(
                     itemsIndexedShelves(
                         shelves = state.data,
                         videoColumns = videoColumns,
-                        onMoodClick = onMoodClick,
-                        onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         onChannelClick = onChannelClick,
@@ -251,9 +207,6 @@ fun HomeScreen(
                 }
             }
         }
-    }
-    }
-
     }
     }
 
@@ -286,8 +239,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     onChannelClick: ((ShelfItem) -> Unit)? = null,
     currentSong: Song?,
     isPlaying: Boolean,
-    onMoodClick: ((TopPickMood, String) -> Unit)? = null,
-    onMoodsShowAll: () -> Unit = {},
 ) {
     shelves.forEachIndexed { index, shelf ->
         // Regular YouTube video feeds render as responsive 16:9 vertical cards (1 col on phone, 2-3 cols on tablet).
@@ -352,10 +303,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 }
             }
             return@forEachIndexed
-        }
-        // Find Your Mood follows the lead shelf, as on Apple Music's Home.
-        if (index == 1 && onMoodClick != null) {
-            item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
         }
         item(key = shelf.title + index) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
@@ -538,7 +485,6 @@ fun CompactTrackRow(
 @Composable
 private fun HomeTitle(
     title: String,
-    replayYear: ReplayYearBadge? = null,
     modifier: Modifier = Modifier,
 ) {
     val style = MaterialTheme.typography.headlineMedium
@@ -562,10 +508,6 @@ private fun HomeTitle(
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )
-        if (replayYear != null) {
-            Spacer(Modifier.width(12.dp))
-            ReplayYearButton(replayYear, height = logoSize * 0.72f)
-        }
     }
 }
 

@@ -112,18 +112,6 @@ class AuthStore(context: Context) {
     val isSignedIn: Boolean
         get() = activeSession?.cookie?.let { hasApiSid(it) } == true
 
-    /** The Discord account's bearer token. See DiscordRPC for why a user token. */
-    var discordToken: String?
-        get() = prefs.getString(KEY_DISCORD_TOKEN, null)
-        set(value) = prefs.edit().putString(KEY_DISCORD_TOKEN, value).apply()
-
-    /**
-     * A credential that belongs to a setting: a scrobbler session key, the
-     * Spotify session cookie, a lyrics API key. Kept here, beside the other
-     * credentials, rather than in the settings file — that file goes into
-     * Android's Auto Backup, and this one never does. Prefixed so a settings
-     * key can never collide with one of this store's own.
-     */
     fun settingSecret(key: String): String? = prefs.getString(SETTING_PREFIX + key, null)
 
     fun setSettingSecret(key: String, value: String?) {
@@ -133,24 +121,6 @@ class AuthStore(context: Context) {
     }
 
     fun hasSettingSecret(key: String): Boolean = prefs.contains(SETTING_PREFIX + key)
-
-    /**
-     * The WebDAV server password. Encrypted like every other credential here:
-     * a backup export carries the server URL and username in plain prefs, but
-     * never this.
-     */
-    var webdavPassword: String?
-        get() = prefs.getString(KEY_WEBDAV_PASSWORD, null)
-        set(value) = prefs.edit().putString(KEY_WEBDAV_PASSWORD, value).apply()
-
-    /**
-     * The SMB share password. Encrypted like every other credential here:
-     * exports carry the server, share and username in plain prefs, but never
-     * this.
-     */
-    var smbPassword: String?
-        get() = prefs.getString(KEY_SMB_PASSWORD, null)
-        set(value) = prefs.edit().putString(KEY_SMB_PASSWORD, value).apply()
 
     /**
      * The channel the listener chose to act as, if they chose one.
@@ -282,9 +252,6 @@ class AuthStore(context: Context) {
         private const val KEY_PENDING_TRANSITION_FROM = "pending_transition_from"
         private const val KEY_PENDING_TRANSITION_TO = "pending_transition_to"
         private const val KEY_TRANSITION_STARTED_AT = "transition_started_at"
-        private const val KEY_DISCORD_TOKEN = "discord_token"
-        private const val KEY_WEBDAV_PASSWORD = "webdav_password"
-        private const val KEY_SMB_PASSWORD = "smb_password"
         private const val SETTING_PREFIX = "setting."
     }
 }

@@ -151,7 +151,7 @@ internal fun YouTubeWatchLayout(
     expandFraction: Float = 1f,
     onDragDown: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
-    activeCaptionText: String? = null,
+    activeCaptionText: () -> String? = { null },
     captionsAvailable: Boolean = false,
     captionsActive: Boolean = false,
     onOpenCaptions: () -> Unit = {},
@@ -175,6 +175,8 @@ internal fun YouTubeWatchLayout(
     var holding2x by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<VideoSeekFeedback?>(null) }
     val latestOnHoldSpeed2x by rememberUpdatedState(onHoldSpeed2x)
+    val latestOnDragDown by rememberUpdatedState(onDragDown)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
     val watchScope = rememberCoroutineScope()
 
     DisposableEffect(Unit) {
@@ -297,7 +299,7 @@ internal fun YouTubeWatchLayout(
                         heroBounds = Rect(origin, coords.size.toSize())
                     }
                 }
-                .pointerInput(onDragDown, onDragEnd) {
+                .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragStart = { startOffset ->
                             velocityTracker.resetTracking()
@@ -308,13 +310,13 @@ internal fun YouTubeWatchLayout(
                             val deltaY = rootPos.y - lastRootY
                             lastRootY = rootPos.y
                             velocityTracker.addPosition(change.uptimeMillis, rootPos)
-                            if (deltaY != 0f) onDragDown(deltaY)
+                            if (deltaY != 0f) latestOnDragDown(deltaY)
                         },
                         onDragEnd = {
                             val vy = runCatching { velocityTracker.calculateVelocity().y }.getOrDefault(0f)
-                            onDragEnd(vy)
+                            latestOnDragEnd(vy)
                         },
-                        onDragCancel = { onDragEnd(0f) },
+                        onDragCancel = { latestOnDragEnd(0f) },
                     )
                 }
                 .videoPlayerGestures(
@@ -323,9 +325,11 @@ internal fun YouTubeWatchLayout(
                     onDoubleTapSeek = { forward ->
                         if (!isLive) {
                             onSeekBy(if (forward) 10_000L else -10_000L)
+                            val prev = seekFeedback
                             seekFeedback = VideoSeekFeedback(
-                                id = (seekFeedback?.id ?: 0) + 1,
+                                id = (prev?.id ?: 0) + 1,
                                 forward = forward,
+                                seconds = if (prev != null && prev.forward == forward) prev.seconds + 10 else 10,
                             )
                         }
                     },
@@ -420,7 +424,7 @@ internal fun YouTubeWatchLayout(
                 topPadding = 12.dp,
                 modifier = Modifier.fillMaxSize(),
             )
-            VideoCaptionOverlay(
+            ActiveVideoCaptionOverlay(
                 text = activeCaptionText,
                 fullscreen = false,
                 modifier = Modifier

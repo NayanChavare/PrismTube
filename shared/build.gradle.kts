@@ -27,11 +27,7 @@ kotlin {
         val jvmSharedMain by creating {
             dependsOn(commonMain.get())
             dependencies {
-                // Compile-only: the two applications supply the runtime artifact themselves.
-                compileOnly("com.microsoft.onnxruntime:onnxruntime:1.20.0")
-                // The network stack the lyrics providers and the YouTube Music
-                // client run on, at the phone's versions — both applications
-                // now call the same code, so they resolve the same libraries.
+                // The network stack the YouTube client runs on, at the phone's versions.
                 api("io.ktor:ktor-client-core:3.5.2")
                 api("io.ktor:ktor-client-okhttp:3.5.2")
                 api("io.ktor:ktor-client-websockets:3.5.2")

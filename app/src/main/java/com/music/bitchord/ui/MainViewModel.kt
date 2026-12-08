@@ -12,58 +12,34 @@ import com.music.bitchord.auth.profileId
 import com.music.bitchord.auth.sessionId
 import com.music.bitchord.auth.adjacentProfile
 import com.music.bitchord.data.AppUpdateChecker
-import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
-import com.music.bitchord.data.TopPicks
-import com.music.bitchord.data.AppleArtistPhotos
-import com.music.bitchord.data.model.ArtistRef
-import com.music.bitchord.data.model.TopPick
-import com.music.bitchord.data.stats.ListeningStats
-import com.music.bitchord.data.stats.ReplayPeriod
 import android.util.Log
-import java.io.File
-import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
-import com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX
-import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
-import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
-import com.music.bitchord.data.spotify.SpotifyImporter
-import com.music.bitchord.data.spotify.SpotifyLibrary
-import com.music.bitchord.data.spotify.SpotifyTrack
-import com.music.bitchord.data.lyrics.EmbeddedLyrics
-import com.music.bitchord.data.lyrics.LyricLine
-import com.music.bitchord.data.lyrics.LyricsRepository
-import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.navigation.AppNavigator
 import com.music.bitchord.data.innertube.Innertube
-import com.music.bitchord.data.innertube.PlaybackTracker
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.auth.CapturedSession
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.BrowserSession
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.withoutRepeatsOf
-import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.LikeStatus
-import com.music.bitchord.data.model.MoodGenre
-import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
-import com.music.bitchord.data.model.ShelfItem
-import com.music.bitchord.data.model.KeyedMix
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
 import com.music.bitchord.data.model.SubscriptionState
@@ -82,7 +58,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -94,33 +69,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import com.music.bitchord.data.sources.AddonSource
-import com.music.bitchord.data.sources.SourceKind
-import com.music.bitchord.data.sources.SourceRegistry
-import com.music.bitchord.data.sources.SourceResolver
-import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.BoundedContextRequests
-import com.music.bitchord.playback.DirectSourceGate
 import com.music.bitchord.playback.contextEntryKey
-import com.music.bitchord.playback.StreamChoice
-import com.music.bitchord.data.LocalGroup
-import com.music.bitchord.data.LocalGroups
-import com.music.bitchord.data.OfflinePlaylists
-import com.music.bitchord.data.matchesSearch
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
-
-/** What the Search tab searches: YouTube Music, or the Local Music folder on this device. */
-enum class SearchSource { YOUTUBE, LIBRARY, ADDONS }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -349,30 +306,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _subscriptionsLoadingMore = MutableStateFlow(false)
     val subscriptionsLoadingMore: StateFlow<Boolean> = _subscriptionsLoadingMore.asStateFlow()
 
-    /**
-     * Home's "Top Picks for You" row: null until built, empty if there was
-     * nothing to build it from. Declared ahead of [init] for the same reason
-     * as [homeContinuation] — [loadHome] reaches it synchronously.
-     */
-    private val _topPicks = MutableStateFlow<List<TopPick>?>(null)
-    val topPicks: StateFlow<List<TopPick>?> = _topPicks.asStateFlow()
-    private val _topPicksLoading = MutableStateFlow(false)
-    val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
-    private var topPicksJob: Job? = null
-
-    private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
-    val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
-
-    /** The signed-in "Mixed for you" cards: My Mixes, Supermix, the mood mixes. */
-    private val _mixes = MutableStateFlow<UiState<List<KeyedMix>>>(UiState.Loading)
-    val mixes: StateFlow<UiState<List<KeyedMix>>> = _mixes.asStateFlow()
-
-    private val _selectedMoodGenre = MutableStateFlow<MoodGenre?>(null)
-    val selectedMoodGenre: StateFlow<MoodGenre?> = _selectedMoodGenre.asStateFlow()
-
-    private val _moodGenreShelves = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
-    val moodGenreShelves: StateFlow<UiState<List<HomeShelf>>> = _moodGenreShelves.asStateFlow()
-
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
@@ -420,46 +353,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val _typeaheadResults = MutableStateFlow<List<SearchResult>>(emptyList())
     val typeaheadResults: StateFlow<List<SearchResult>> = _typeaheadResults.asStateFlow()
-
-    /** Where the Search tab looks — see [setSearchSource]. */
-    private val _searchSource = MutableStateFlow(SearchSource.YOUTUBE)
-    val searchSource: StateFlow<SearchSource> = _searchSource.asStateFlow()
-
-    /**
-     * The Addons source's answer for the submitted query: every enabled addon
-     * searched at once and their rows interleaved. Null until something has
-     * been submitted. These songs carry source track keys, so a tap plays the
-     * addon's own stream with no YouTube lookup in between.
-     */
-    private val _addonResults = MutableStateFlow<UiState<List<Song>>?>(null)
-    val addonResults: StateFlow<UiState<List<Song>>?> = _addonResults.asStateFlow()
-    private var addonSearchJob: Job? = null
-
-    /** The words typed into the Addons search before, newest first. */
-    val addonSearchHistory: StateFlow<List<String>> = SearchHistory.addonRecent
-
-    fun removeAddonSearch(query: String) = SearchHistory.removeAddonQuery(query)
-
-    fun clearAddonSearchHistory() = SearchHistory.clearAddonQueries()
-
-    /** Every track in the Local Music folder, read when the Library source is picked. */
-    private val _librarySongs = MutableStateFlow<UiState<List<Song>>>(UiState.Loading)
-
-    /**
-     * The Library source's answer for the current query: the Local Music
-     * folder narrowed by the same match its own filter box uses, so the two
-     * places never disagree about what is on the device. Null while the field
-     * is empty — there is nothing asked yet.
-     */
-    val libraryResults: StateFlow<UiState<List<Song>>?> = combine(_librarySongs, _query) { state, query ->
-        val term = query.trim()
-        when {
-            term.isEmpty() -> null
-            state is UiState.Success -> UiState.Success(state.data.filter { it.matchesSearch(term) })
-            else -> state
-        }
-    }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // The search pipeline's own state. Declared here, above [init], because
     // that is where the collector is started from and a property declared
@@ -516,269 +409,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val searchCache = LruCache<String, SearchCacheEntry>(SEARCH_CACHE_ENTRIES)
     private var searchSession: SearchSession? = null
 
-    /** Synced lyrics for whatever is playing; null while unknown or absent. */
-    private val _lyrics = MutableStateFlow<List<LyricLine>?>(null)
-    val lyrics: StateFlow<List<LyricLine>?> = _lyrics.asStateFlow()
-
-    /** Which of the four databases [lyrics] came from, for the panel's credit. */
-    private val _lyricsSource = MutableStateFlow<LyricsSource?>(null)
-    val lyricsSource: StateFlow<LyricsSource?> = _lyricsSource.asStateFlow()
-
-    /**
-     * Whether the lookup for the current track has finished. [lyrics] alone
-     * can't tell "still looking" apart from "looked, found nothing" — both
-     * are null — and the player needs that distinction to show "Lyrics not
-     * available" only once it actually means that.
-     */
-    private val _lyricsChecked = MutableStateFlow(false)
-    val lyricsChecked: StateFlow<Boolean> = _lyricsChecked.asStateFlow()
-
-    private var lyricsJob: Job? = null
-    private val manualLyricsJobs = mutableMapOf<LyricsSource, Job>()
-
-    private val _lyricsProviderStates = MutableStateFlow(
-        LyricsSource.entries.associateWith { LyricsProviderState.NOT_FETCHED },
-    )
-    val lyricsProviderStates: StateFlow<Map<LyricsSource, LyricsProviderState>> =
-        _lyricsProviderStates.asStateFlow()
-
-    /** Completed hits are retained for the playing track so choosing one is instant. */
-    private val lyricsProviderResults = ConcurrentHashMap<LyricsSource, LyricsRepository.Result>()
-
-    private data class LyricsRequest(
-        val videoId: String,
-        val title: String,
-        val artist: String,
-        val durationMs: Long,
-        val album: String?,
-    )
-
-    private var currentLyricsRequest: LyricsRequest? = null
-    private var lyricsGeneration = 0L
-    private var selectedLyricsSource: LyricsSource? = null
-
-    /**
-     * What the loaded lyrics are for. Both the track *and* the settings that
-     * chose them, so switching a source on or off re-runs the lookup rather
-     * than leaving the last answer sitting on a player that would now find a
-     * different one.
-     */
-    private var lyricsFor: List<Any>? = null
-
-    /**
-     * Called as the playing track changes; cheap no-op when already loaded.
-     *
-     * [localUri] is the file this track plays from when it is on the device,
-     * and it is tried before the network: a downloaded track had its lyrics
-     * fetched once already and written into its own file (see `LyricsTag`), so
-     * asking the same servers again is a round trip to arrive at a string that
-     * is on disk — and one that fails outright with the connection off, which
-     * is what made a downloaded song show nothing offline.
-     */
-    fun loadLyrics(
-        videoId: String,
-        title: String,
-        artist: String,
-        durationMs: Long,
-        album: String? = null,
-        localUri: String? = null,
-        isVideo: Boolean = false,
-    ) {
-        if (isVideo) {
-            lyricsJob?.cancel()
-            manualLyricsJobs.values.forEach(Job::cancel)
-            manualLyricsJobs.clear()
-            lyricsProviderResults.clear()
-            currentLyricsRequest = null
-            selectedLyricsSource = null
-            lyricsFor = listOf("video", videoId)
-            _lyrics.value = null
-            _lyricsSource.value = null
-            _lyricsProviderStates.value = emptyMap()
-            _lyricsChecked.value = true
-            return
-        }
-        val sources = if (AppSettings.syncedLyrics.value) {
-            AppSettings.lyricsSources.value
-        } else {
-            emptySet()
-        }
-        val key = lyricsLookupKey(
-            videoId, sources, AppSettings.lyricsSourceOrder.value, AppSettings.prioritizeSyllableSync.value,
-        )
-        if (lyricsFor == key) return
-        // The duration lands a beat after the track, and a database match needs
-        // it. Turned away here rather than inside the job below: claiming the
-        // lookup first and giving it up asynchronously means the very re-trigger
-        // that carries the duration can arrive while the claim still stands, be
-        // dropped as a duplicate, and leave the track marked as being looked up
-        // by nobody — which is what left a paused track loading for ever, since
-        // pausing is when the duration is most likely to arrive a frame late.
-        if (localUri == null && durationMs <= 0L) return
-        lyricsFor = key
-        lyricsGeneration += 1
-        val generation = lyricsGeneration
-        currentLyricsRequest = LyricsRequest(videoId, title, artist, durationMs, album)
-        selectedLyricsSource = null
-        manualLyricsJobs.values.forEach(Job::cancel)
-        manualLyricsJobs.clear()
-        lyricsProviderResults.clear()
-        _lyricsProviderStates.value =
-            LyricsSource.entries.associateWith { LyricsProviderState.NOT_FETCHED }
-        _lyrics.value = null
-        _lyricsSource.value = null
-        lyricsJob?.cancel()
-        if (sources.isEmpty()) {
-            // Switched off, or every source unticked. Nothing to look up, and
-            // nothing to say about it — the player drops the lyric strip
-            // rather than reporting a track with no lyrics.
-            _lyricsChecked.value = true
-            return
-        }
-        _lyricsChecked.value = false
-        lyricsJob = viewModelScope.launch {
-            // The file first, and without the duration gate below: a length is
-            // only needed to *match* a track against a stranger's database, and
-            // nothing is being matched here — these lyrics were written into
-            // this exact file, for this exact recording.
-            // Plain words from the file: shown at once, but they only stand in
-            // until a source answers with timing. Most taggers store lyrics
-            // untimed (an MP3's USLT nearly always is), and ending the lookup
-            // on them would cost every such file the synced lyrics it got
-            // before the file's own words were read at all.
-            var embeddedPlain: List<LyricLine>? = null
-            if (localUri != null) {
-                EmbeddedLyrics.forUri(getApplication(), localUri)?.let { embedded ->
-                    _lyrics.value = embedded
-                    // No source to name: what the file records is the lyrics,
-                    // not which of the eight services they came from months ago.
-                    _lyricsSource.value = null
-                    _lyricsChecked.value = true
-                    if (EmbeddedLyrics.isSynced(embedded)) return@launch
-                    embeddedPlain = embedded
-                }
-            }
-            if (durationMs <= 0L) {
-                // Duration arrives a beat after the track does; wait for it.
-                lyricsFor = null
-                return@launch
-            }
-            val found = LyricsRepository.lyrics(
-                videoId, title, artist, durationMs, album, sources,
-                AppSettings.lyricsSourceOrder.value, AppSettings.prioritizeSyllableSync.value,
-                onSourceStarted = { source -> providerStarted(generation, source) },
-                onSourceResult = { source, result ->
-                    providerFinished(generation, source, result)
-                },
-                onSourceCancelled = { source -> providerCancelled(generation, source) },
-            )
-            val picked = selectedLyricsSource?.let(lyricsProviderResults::get)
-            // The file's own words beat a stranger's untimed copy; only timing,
-            // or a provider the listener picked by hand, displaces them.
-            val selected = picked
-                ?: found?.takeIf { embeddedPlain == null || EmbeddedLyrics.isSynced(it.lines) }
-            if (selected == null && embeddedPlain != null) {
-                _lyrics.value = embeddedPlain
-                _lyricsSource.value = null
-            } else {
-                _lyrics.value = selected?.lines
-                _lyricsSource.value = selected?.source
-            }
-            _lyricsChecked.value = true
-        }
-    }
-
-    /**
-     * Selects a provider from the player drawer. Completed hits are applied
-     * from memory; misses are inert; only an untouched provider goes online.
-     */
-    fun selectLyricsProvider(source: LyricsSource) {
-        val request = currentLyricsRequest ?: return
-        when (_lyricsProviderStates.value[source]) {
-            LyricsProviderState.FOUND -> {
-                selectedLyricsSource = source
-                lyricsProviderResults[source]?.let(::showLyricsResult)
-            }
-            LyricsProviderState.FETCHING -> {
-                // Apply it as soon as the already-running automatic attempt completes.
-                selectedLyricsSource = source
-            }
-            LyricsProviderState.NOT_FETCHED, null -> {
-                selectedLyricsSource = source
-                fetchLyricsProvider(request, lyricsGeneration, source)
-            }
-            LyricsProviderState.NOT_FOUND -> Unit
-        }
-    }
-
-    private fun fetchLyricsProvider(
-        request: LyricsRequest,
-        generation: Long,
-        source: LyricsSource,
-    ) {
-        if (manualLyricsJobs[source]?.isActive == true) return
-        manualLyricsJobs[source] = viewModelScope.launch {
-            LyricsRepository.lyrics(
-                videoId = request.videoId,
-                title = request.title,
-                artist = request.artist,
-                durationMs = request.durationMs,
-                album = request.album,
-                sources = setOf(source),
-                order = listOf(source),
-                prioritizeSyllableSync = false,
-                onSourceStarted = { provider -> providerStarted(generation, provider) },
-                onSourceResult = { provider, result ->
-                    providerFinished(generation, provider, result)
-                },
-                onSourceCancelled = { provider -> providerCancelled(generation, provider) },
-            )
-        }
-    }
-
-    private fun providerStarted(generation: Long, source: LyricsSource) {
-        if (generation != lyricsGeneration) return
-        _lyricsProviderStates.update { it + (source to LyricsProviderState.FETCHING) }
-    }
-
-    private fun providerFinished(
-        generation: Long,
-        source: LyricsSource,
-        result: LyricsRepository.Result?,
-    ) {
-        if (generation != lyricsGeneration) return
-        if (result == null) {
-            _lyricsProviderStates.update { it + (source to LyricsProviderState.NOT_FOUND) }
-            return
-        }
-        lyricsProviderResults[source] = result
-        _lyricsProviderStates.update { it + (source to LyricsProviderState.FOUND) }
-        if (selectedLyricsSource == source) showLyricsResult(result)
-    }
-
-    private fun providerCancelled(generation: Long, source: LyricsSource) {
-        if (generation != lyricsGeneration) return
-        _lyricsProviderStates.update { states ->
-            if (states[source] == LyricsProviderState.FETCHING) {
-                states + (source to LyricsProviderState.NOT_FETCHED)
-            } else {
-                states
-            }
-        }
-        // A tap may have selected a provider while the priority race was still
-        // using it. If that race then cancels the loser, honour the tap with a
-        // dedicated request instead of leaving the row stuck at "Fetching".
-        if (selectedLyricsSource == source) {
-            currentLyricsRequest?.let { fetchLyricsProvider(it, generation, source) }
-        }
-    }
-
-    private fun showLyricsResult(result: LyricsRepository.Result) {
-        _lyrics.value = result.lines
-        _lyricsSource.value = result.source
-        _lyricsChecked.value = true
-    }
-
     private val _account = MutableStateFlow<Account?>(null)
     val account: StateFlow<Account?> = _account.asStateFlow()
 
@@ -821,13 +451,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var historyStale = false
     private var historyLoadedFor: String? = null
 
-    private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
-    val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
-
     /** In-memory cache is partitioned by account and profile; it is never shared. */
     private data class ListenerSnapshot(
         val account: Account?,
-        val library: UiState<LibraryPage>,
         val history: UiState<List<Song>>,
         val likedVideos: UiState<List<Song>>,
         val likedVideosLoadedFor: String?,
@@ -849,8 +475,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val accountSwitching: StateFlow<Boolean> = _accountSwitching.asStateFlow()
 
     /**
-     * Album / artist / playlist pages, as a stack — opening an artist from an
-     * album page and pressing back returns to the album, not to search.
+     * Channel / playlist pages, as a stack — opening a channel from a
+     * playlist page and pressing back returns to the playlist, not to search.
      */
     private val _detailStack = MutableStateFlow<List<DetailPage>>(emptyList())
     val detailStack: StateFlow<List<DetailPage>> = _detailStack.asStateFlow()
@@ -858,7 +484,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * The app's back stack: the routes pushed over the tabs, interleaved with
      * [detailStack]. Held here so it survives a configuration change along
-     * with the release pages it is ordered against.
+     * with the pages it is ordered against.
      */
     val navigator = AppNavigator(
         detailDepth = { _detailStack.value.size },
@@ -869,68 +495,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** UI-side continuation fetches that can be handed to the playback service. */
     private val fillInJobs = mutableMapOf<String, Job>()
 
-    private val _releaseLibrary = MutableStateFlow<Map<String, LibraryState>>(emptyMap())
-
-    /**
-     * Library state of releases that are only a card on some page — the artist
-     * page's top release — keyed by browse id. They have no page of their own on
-     * the stack to carry it, so it is read off the release and kept here.
-     */
-    val releaseLibrary: StateFlow<Map<String, LibraryState>> = _releaseLibrary.asStateFlow()
-
-    /** Reads whether the release [browseId] is saved, once; a no-op if already known. */
-    fun loadReleaseLibrary(browseId: String) {
-        if (browseId in _releaseLibrary.value) return
-        viewModelScope.launch {
-            YtMusicRepository.releaseLibraryState(browseId).getOrNull()?.let { state ->
-                _releaseLibrary.value += (browseId to state)
-            }
-        }
-    }
-
-    /** Saves the release [browseId] to the library or takes it out, as [toggleLibrary] does for a page. */
-    fun toggleReleaseLibrary(browseId: String) {
-        if (!requireSignIn()) return
-        viewModelScope.launch {
-            val current = _releaseLibrary.value[browseId]
-                ?: YtMusicRepository.releaseLibraryState(browseId).getOrNull()
-                ?: return@launch
-            val target = !current.saved
-            _releaseLibrary.value += (browseId to current.copy(saved = target))
-            if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
-                libraryStale = true
-            } else {
-                _releaseLibrary.value += (browseId to current)
-            }
-        }
-    }
-
-
     /** Set once per launch if GitHub has a release newer than this build. */
     val updateAvailable: StateFlow<AppUpdateChecker.UpdateInfo?> = AppUpdateChecker.available
 
-    // ---- Ratings, library and playlists -------------------------------------
+    // ---- Ratings and playlists ----------------------------------------------
 
-    /**
-     * Ratings this session has set, which win over whatever the library feed
-     * last said.
-     *
-     * Kept apart from the library rather than folded into it because the two
-     * answer different questions: Liked Music is what YouTube knew when the
-     * page was fetched, and this is what the user has done since. Layering
-     * them ([likeStatuses]) means a tap shows immediately without the library
-     * having to be re-fetched, and a later refresh can't undo it.
-     */
-    /** Every rating known for this account: the library's, then this session's. */
+    /** Every rating known for this account: liked videos and this session's overrides. */
     val likeStatuses: StateFlow<Map<String, LikeStatus>> =
-        combine(_library, _likedVideos, LikeState.overrides) { library, likedVideos, overrides ->
-            val likedMusic = (library as? UiState.Success)?.data?.likedSongs
-                ?.associate { it.videoId to LikeStatus.LIKE }
-                .orEmpty()
+        combine(_likedVideos, LikeState.overrides) { likedVideos, overrides ->
             val likedYT = (likedVideos as? UiState.Success)?.data
                 ?.associate { it.videoId to LikeStatus.LIKE }
                 .orEmpty()
-            likedMusic + likedYT + overrides
+            likedYT + overrides
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     fun likeStatusOf(videoId: String): LikeStatus =
@@ -962,15 +538,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             YtMusicRepository.rate(videoId, status).fold(
                 onSuccess = {
-                    // Liked Music is now out of date either way.
-                    libraryStale = true
                     likedVideosLoadedFor = null
                     if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
-                    // Clearing the heart means forgetting the song, not
-                    // demoting it — see [forgetFromLibrary].
-                    val unliked = previous == LikeStatus.LIKE &&
-                        status == LikeStatus.INDIFFERENT
-                    if (unliked) forgetFromLibrary(videoId)
                 },
                 onFailure = {
                     LikeState.set(videoId, previous)
@@ -980,52 +549,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Takes an un-liked track out of the library as well, and reports whether
-     * it did.
-     *
-     * Liking and saving are two independent flags on YouTube's side, and
-     * clearing only the first leaves the song saved — still feeding the
-     * Library tab's Artists shelf, still in the library feeds, with nowhere
-     * left in this app to reach it and finish the job. Clearing the heart
-     * reads as "forget this song", so it clears both.
-     *
-     * The token is fetched here rather than taken from [songMenu] because the
-     * heart in the player never opens a menu, so there is often nothing
-     * cached to take. One extra request, on an action nobody performs in bulk.
-     * A song that was never saved has no removal token and this is a no-op.
-     */
-    private suspend fun forgetFromLibrary(videoId: String): Boolean {
-        val menu = YtMusicRepository.songMenu(videoId).getOrNull() ?: return false
-        val token = menu.removeFromLibraryToken?.takeIf { menu.inLibrary } ?: return false
-        if (YtMusicRepository.setLibraryStatus(token).isFailure) return false
-        // The menu may be the one on screen; don't leave it offering a
-        // removal that has already happened.
-        _songMenu.value = _songMenu.value?.copy(inLibrary = false)
-        return true
-    }
-
-    /**
-     * Takes an un-liked track out of the lists that exist *because* it was
-     * liked — the Library tab's Liked Music section, and the Liked Music page
-     * itself if it happens to be open.
-     *
-     * Marking the library stale isn't enough on its own: that only acts when
-     * the tab is next opened, and un-liking is nearly always done from inside
-     * one of these two lists, looking straight at the row. Leaving it there
-     * reads as the tap not having worked — the menu says "Like" again while
-     * the song sits in Liked Music.
-     *
-     * Only ever removes. A track liked from somewhere else doesn't get spliced
-     * into a list that YouTube orders for itself; the next fetch places it.
-     */
     private fun dropFromLikedLists(videoId: String) {
-        val library = (_library.value as? UiState.Success)?.data
-        if (library != null && library.likedSongs.any { it.videoId == videoId }) {
-            _library.value = UiState.Success(
-                library.copy(likedSongs = library.likedSongs.filterNot { it.videoId == videoId }),
-            )
-        }
         val likedVideosList = (_likedVideos.value as? UiState.Success)?.data
         if (likedVideosList != null && likedVideosList.any { it.videoId == videoId }) {
             _likedVideos.value = UiState.Success(likedVideosList.filterNot { it.videoId == videoId })
@@ -1079,21 +603,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val target = !current.saved
         setSavedOnPage(browseId, target)
         viewModelScope.launch {
-            if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
-                // The Library tab's Albums/Playlists shelf is now out of date.
-                libraryStale = true
-            } else {
+            if (YtMusicRepository.setSaved(current.playlistId, target).isFailure) {
                 setSavedOnPage(browseId, current.saved)
             }
         }
     }
 
     /**
-     * Subscribes to the artist page [browseId]'s channel, or unsubscribes.
-     *
-     * The release equivalent is [toggleLibrary], and this behaves the same way:
-     * optimistic, rolled back on refusal, and a no-op on a page whose header
-     * never offered a subscribe button — a signed-out response among them.
+     * Subscribes to the channel page [browseId], or unsubscribes.
      */
     fun toggleSubscription(browseId: String) {
         if (!requireSignIn()) return
@@ -1103,7 +620,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         setSubscribedOnPage(browseId, target)
         viewModelScope.launch {
             if (YtMusicRepository.setSubscribed(current.channelId, target).isSuccess) {
-                libraryStale = true
                 _subscribedChannels.value = if (target) {
                     val existing = _subscribedChannels.value
                     if (existing.any { it.channelId == current.channelId }) existing
@@ -1158,9 +674,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val songMenu: StateFlow<SongMenu?> = _songMenu.asStateFlow()
 
     private var songMenuJob: Job? = null
-
-    /** In-flight liked-library continuation sync — see [syncLikedMusic]. */
-    private var likedSyncJob: Job? = null
 
     /**
      * Loads the account state behind an opening track menu — the library
@@ -1226,36 +739,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * (a first playlist has no shelf to add to), and one left empty is dropped —
      * see [LibraryScreen], which draws the create tile with or without a shelf.
      */
-    private fun editPlaylistShelf(edit: (List<ShelfItem>) -> List<ShelfItem>) {
-        val page = (_library.value as? UiState.Success)?.data ?: return
-        val existing = page.shelves.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
-        val items = edit(existing?.items.orEmpty())
-        if (items == existing?.items) return
-        val shelves = when {
-            existing == null && items.isEmpty() -> return
-            // No shelf yet: this is the account's first playlist, so the feed
-            // has never had one to send. Leads the page, as the feed orders it.
-            existing == null ->
-                listOf(HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, items)) + page.shelves
-            // Emptied by deleting the last playlist. Dropped rather than left as
-            // a heading over nothing; the create tile is drawn either way.
-            items.isEmpty() -> page.shelves.filterNot { it === existing }
-            else -> page.shelves.map { if (it === existing) existing.copy(items = items) else it }
-        }
-        _library.value = UiState.Success(page.copy(shelves = shelves))
-    }
-
-    /**
-     * Restates a playlist's name everywhere it is currently drawn: its card in
-     * the library, the picker's list, and its own open page — header and top
-     * bar both, which read [DetailPage.title].
-     */
     private fun setPlaylistTitle(playlist: UserPlaylist, title: String) {
         _playlists.value = _playlists.value.map {
             if (it.playlistId == playlist.playlistId) it.copy(title = title) else it
-        }
-        editPlaylistShelf { items ->
-            items.map { if (it.browseId == playlist.browseId) it.copy(title = title) else it }
         }
         _detailStack.value = _detailStack.value.map {
             if (it.browseId == playlist.browseId) it.copy(title = title) else it
@@ -1320,7 +806,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 missing.chunked(50).forEach { chunk ->
                     YtMusicRepository.addToPlaylist(playlist.playlistId, chunk.map { it.videoId }).fold(
                         onSuccess = { returned ->
-                            libraryStale = true
                             addedCount += chunk.size
                             chunk.forEach { song ->
                                 appendToOpenPlaylist(playlist.browseId, song, returned[song.videoId])
@@ -1344,7 +829,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (known?.any { it.videoId == song.videoId } == true) return AddOutcome.ALREADY_THERE
         return YtMusicRepository.addToPlaylist(playlist.playlistId, listOf(song.videoId)).fold(
             onSuccess = { added ->
-                libraryStale = true
                 // The playlist's page may be open behind the picker — it is
                 // reachable from a row's own menu on it — so the track goes
                 // into it for the same reason [addSuggestedSong] does.
@@ -1450,7 +934,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         // The account owns a playlist it has just created; no lookup needed.
         setPlaylistOwned("VL$playlistId", true)
-        libraryStale = true
         val created = UserPlaylist(
             playlistId = playlistId,
             title = title,
@@ -1459,17 +942,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         _playlists.value = listOf(created) +
             _playlists.value.filterNot { it.playlistId == created.playlistId }
-        editPlaylistShelf { items ->
-            listOf(
-                ShelfItem(
-                    title = created.title,
-                    subtitle = created.subtitle,
-                    thumbnailUrl = created.thumbnailUrl,
-                    videoId = null,
-                    browseId = created.browseId,
-                ),
-            ) + items.filterNot { it.browseId == created.browseId }
-        }
     }
 
     fun createPlaylistWithVideoIds(
@@ -1477,7 +949,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         privacy: PlaylistPrivacy,
         videoIds: List<String>,
         songs: List<Song> = emptyList(),
-        /** [savedLocally] is true when the playlist went to this device, not YouTube Music. */
         onResult: ((browseId: String?, title: String, savedLocally: Boolean) -> Unit)? = null,
     ) {
         val name = title.trim().ifBlank { text(R.string.new_playlist) }
@@ -1496,36 +967,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         setPlaylistOwned("VL$playlistId", true)
-                        libraryStale = true
                         val created = UserPlaylist(
                             playlistId = playlistId,
                             title = name,
-                            subtitle = "${videoIds.size} songs",
+                            subtitle = "${videoIds.size} videos",
                             thumbnailUrl = null,
                         )
                         _playlists.value = listOf(created) +
                             _playlists.value.filterNot { it.playlistId == created.playlistId }
-                        editPlaylistShelf { items ->
-                            listOf(
-                                ShelfItem(
-                                    title = created.title,
-                                    subtitle = created.subtitle,
-                                    thumbnailUrl = created.thumbnailUrl,
-                                    videoId = null,
-                                    browseId = created.browseId,
-                                ),
-                            ) + items.filterNot { it.browseId == created.browseId }
-                        }
                         onResult?.invoke(created.browseId, created.title, false)
                     },
                     onFailure = {
-                        val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
-                        onResult?.invoke(local.browseId, local.title, true)
+                        onResult?.invoke(null, name, false)
                     },
                 )
             } else {
-                val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
-                onResult?.invoke(local.browseId, local.title, true)
+                onResult?.invoke(null, name, false)
             }
         }
     }
@@ -1544,7 +1001,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 listOf(setVideoId to song.videoId),
             ).fold(
                 onSuccess = {
-                    libraryStale = true
                     _detailStack.value = _detailStack.value.map { page ->
                         val songs = (page.songs as? UiState.Success)?.data
                         if (page.browseId != browseId || songs == null) {
@@ -1586,7 +1042,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             YtMusicRepository.addToPlaylist(playlistId, listOf(song.videoId)).fold(
                 onSuccess = { added ->
-                    libraryStale = true
                     _detailStack.value = _detailStack.value.map { page ->
                         if (page.browseId != browseId) {
                             page
@@ -1654,7 +1109,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             YtMusicRepository.renamePlaylist(playlist.playlistId, name).fold(
                 onSuccess = {
                     setPlaylistTitle(playlist, name)
-                    libraryStale = true
                 },
                 onFailure = {},
             )
@@ -1692,7 +1146,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 target = reordered.mapNotNull { it.setVideoId },
             ).fold(
                 onSuccess = {
-                    libraryStale = true
                     _detailStack.value = _detailStack.value.map { page ->
                         if (page.browseId != playlist.browseId || page.songs !is UiState.Success) {
                             page
@@ -1714,19 +1167,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onSuccess = {
                     _playlists.value = _playlists.value
                         .filterNot { it.playlistId == playlist.playlistId }
-                    // The card in the library tab, which is the surface the
-                    // deletion was almost certainly ordered from — and which the
-                    // re-fetch that used to stand in for this left in place; see
-                    // [editPlaylistShelf].
-                    editPlaylistShelf { items ->
-                        items.filterNot { it.browseId == playlist.browseId }
-                    }
                     // Its page may be the one open; a deleted playlist has
                     // nothing left to show.
                     _detailStack.value = _detailStack.value
                         .filterNot { it.browseId == playlist.browseId }
                     navigator.onDetailStackShrunk(_detailStack.value.size)
-                    libraryStale = true
                 },
                 onFailure = {},
             )
@@ -1813,22 +1258,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun requireSignIn(): Boolean = _signedIn.value
 
-    /**
-     * Whether the library needs re-fetching. Set by every write above and
-     * acted on when the tab is next opened, for the same reason [homeStale]
-     * exists: rearranging a page under whoever is reading it is worse than
-     * showing it a moment out of date.
-     */
-    private var libraryStale = false
-
-    /** Call when the library tab becomes visible. */
-    fun onLibraryShown() {
-        loadPlaylists()
-        if (!libraryStale) return
-        libraryStale = false
-        if (_library.value is UiState.Success) refresh(Feed.LIBRARY)
-    }
-
     init {
         val watchPrefs = getApplication<android.app.Application>()
             .getSharedPreferences("local_watch_history", android.content.Context.MODE_PRIVATE)
@@ -1840,9 +1269,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
         loadHome()
-        // Explore waits for its tab (see [onExploreShown]): its category list
-        // and the dozen-odd artwork browses after it went out at launch with
-        // Home's own requests, to the same host, for a page not yet opened.
         if (_signedIn.value) {
             restoreWatchLaterDiskCache(listenerKey())
             loadAccount()
@@ -1868,30 +1294,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             BoundedContextRequests.snapshot.collect { snapshot ->
                 snapshot?.let(::applyBoundedContextSnapshot)
             }
-        }
-        viewModelScope.launch {
-            AppSettings.filterNonMusicAudio.drop(1).collect {
-                if (_detailStack.value.any { page -> page.browseId == "local:all" }) {
-                    reloadLocalDetail("local:all")
-                }
-            }
-        }
-        viewModelScope.launch {
-            AppSettings.webdavUrl.drop(1).collect {
-                reloadRemoteDetail(com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID)
-            }
-        }
-        viewModelScope.launch {
-            combine(
-                AppSettings.smbHost,
-                AppSettings.smbShare,
-                AppSettings.smbBasePath,
-                AppSettings.smbUsername,
-                AppSettings.smbPassword,
-            ) { fields -> fields.toList() }
-                .drop(1)
-                .debounce(300)
-                .collect { reloadRemoteDetail(com.music.bitchord.data.smb.SmbConfig.BROWSE_ID) }
         }
         viewModelScope.launch {
             // A leftover APK only means "Install Now" for the session that
@@ -1970,7 +1372,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * as one flag: a pull on Library while Home is still refreshing in the
      * background shouldn't leave the wrong tab showing a loader.
      */
-    enum class Feed { HOME, SHORTS, SUBSCRIPTIONS, EXPLORE, LIBRARY, MIXES }
+    enum class Feed { HOME, SHORTS, SUBSCRIPTIONS }
 
     private val _refreshing = MutableStateFlow(emptySet<Feed>())
     val refreshing: StateFlow<Set<Feed>> = _refreshing.asStateFlow()
@@ -1978,12 +1380,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Re-fetches [feed] in place. Unlike the `load*` entry points this leaves
      * the current content on screen rather than dropping back to the loading
-     * state — a refresh that swapped the page for a spinner would be a worse
-     * experience than the stale content it replaces.
+     * state.
      */
     fun refresh(feed: Feed) {
         if (feed in _refreshing.value) return
-        if ((feed == Feed.LIBRARY || feed == Feed.MIXES || feed == Feed.SUBSCRIPTIONS) && !_signedIn.value) return
+        if (feed == Feed.SUBSCRIPTIONS && !_signedIn.value) return
         val identity = listenerKey()
         _refreshing.value = _refreshing.value + feed
         viewModelScope.launch {
@@ -1991,9 +1392,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Feed.HOME -> refreshHome(identity)
                 Feed.SHORTS -> fetchShorts(refresh = true)
                 Feed.SUBSCRIPTIONS -> fetchSubscriptions(identity, refresh = true)
-                Feed.EXPLORE -> fetchExplore()
-                Feed.LIBRARY -> fetchLibrary(identity)
-                Feed.MIXES -> fetchMixes(identity)
             }
             _refreshing.value = _refreshing.value - feed
         }
@@ -2170,115 +1568,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadExplore() {
-        exploreRequested = true
-        _explore.value = UiState.Loading
-        viewModelScope.launch { fetchExplore() }
-    }
-
-    private var exploreRequested = false
-
-    /** Call when the Explore tab becomes visible; loads it the first time. */
-    fun onExploreShown() {
-        if (!exploreRequested) loadExplore()
-    }
-
-    /** Whose mixes are on screen, so an account switch loads the new listener's. */
-    private var mixesRequestedFor: String? = null
-    private var mixesRequested = false
-
-    fun loadMixes() {
-        mixesRequested = true
-        val identity = listenerKey()
-        mixesRequestedFor = identity
-        _mixes.value = UiState.Loading
-        viewModelScope.launch { fetchMixes(identity) }
-    }
-
-    /**
-     * Call when the mixes page becomes visible, and again whenever the account
-     * may have changed; loads only the first time, or for a different listener.
-     */
-    fun onMixesShown() {
-        if (!_signedIn.value) return
-        if (!mixesRequested || mixesRequestedFor != listenerKey()) loadMixes()
-    }
-
-    private suspend fun fetchMixes(identity: String?) {
-        val state: UiState<List<KeyedMix>> = YtMusicRepository.mixedForYouKeyed().fold(
-            onSuccess = { UiState.Success(it) },
-            onFailure = { UiState.Error(it.friendly()) },
-        )
-        // A switch while this was in flight has already asked for the new
-        // listener's; this answer is for someone who is no longer here.
-        if (identity == listenerKey()) _mixes.value = state
-    }
-
-    private suspend fun fetchExplore() {
-        val state = YtMusicRepository.moodAndGenres().fold(
-            onSuccess = { sections ->
-                if (sections.isEmpty()) {
-                    UiState.Error(text(R.string.nothing_to_explore))
-                } else {
-                    UiState.Success(sections)
-                }
-            },
-            onFailure = { UiState.Error(it.friendly()) },
-        )
-        _explore.value = state
-        (state as? UiState.Success)?.data?.let(::loadMoodGenreArtwork)
-    }
-
-    /**
-     * Category buttons do not carry thumbnails themselves. Resolve a small
-     * number at a time from the shelves they open, so the grid gains real art
-     * without saturating the browse client or delaying the category list.
-     */
-    private fun loadMoodGenreArtwork(sections: List<MoodGenreSection>) {
-        viewModelScope.launch {
-            val limiter = Semaphore(4)
-            coroutineScope {
-                sections.flatMap(MoodGenreSection::items).forEach { item ->
-                    launch {
-                        val artwork = limiter.withPermit {
-                            YtMusicRepository.moodGenreArtwork(item.browseId, item.params).getOrNull()
-                        } ?: return@launch
-                        val current = (_explore.value as? UiState.Success)?.data ?: return@launch
-                        _explore.value = UiState.Success(current.map { section ->
-                            section.copy(items = section.items.map { currentItem ->
-                                if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
-                                    currentItem.copy(thumbnailUrl = artwork)
-                                } else {
-                                    currentItem
-                                }
-                            })
-                        })
-                    }
-                }
-            }
-        }
-    }
-
-    fun openMoodGenre(item: MoodGenre) {
-        _selectedMoodGenre.value = item
-        _moodGenreShelves.value = UiState.Loading
-        viewModelScope.launch {
-            _moodGenreShelves.value = YtMusicRepository.moodGenreShelves(item.browseId, item.params).fold(
-                onSuccess = { shelves ->
-                    if (shelves.isEmpty()) UiState.Error(text(R.string.nothing_to_explore))
-                    else UiState.Success(shelves)
-                },
-                onFailure = { UiState.Error(it.friendly()) },
-            )
-        }
-    }
-
-    fun closeMoodGenre(): Boolean {
-        if (_selectedMoodGenre.value == null) return false
-        _selectedMoodGenre.value = null
-        return true
-    }
-
     /** Tapping a tab should leave any pushed page behind. */
     fun clearDetail() {
         if (_detailStack.value.isNotEmpty()) _detailStack.value = emptyList()
@@ -2318,94 +1607,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Puts the Top Picks row on screen. A row lasts one hour of the clock —
-     * 3:00 to 4:00, not sixty minutes from whenever it was first built — and
-     * the first open in a new hour builds the next one. Until that's ready the
-     * last row stays up, so Home never waits on it; within the hour an open
-     * makes no requests for it at all. [rebuild] builds one regardless.
-     */
-    private fun loadTopPicks(identity: String?, rebuild: Boolean) {
-        topPicksJob?.cancel()
-        val file = File(getApplication<Application>().filesDir, TOP_PICKS_FILE)
-        val slot = topPicksSlot()
-        topPicksJob = viewModelScope.launch {
-            val stored = withContext(Dispatchers.IO) {
-                runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()?.let(TopPicks::decode)
-            }?.takeIf { it.listener == identity && it.picks.isNotEmpty() }
-            stored?.let { AppleArtistPhotos.seed(it.photos) }
-            if (stored != null) {
-                _topPicks.value = stored.picks
-                topPicksSlotShown = stored.day
-            } else if (!rebuild) {
-                _topPicks.value = null
-            }
-            if (!rebuild && stored?.day == slot) {
-                _topPicksLoading.value = false
-                return@launch
-            }
-            _topPicksLoading.value = _topPicks.value == null
-            val picks = buildTopPicks()?.takeIf { it.isNotEmpty() }
-            if (identity != listenerKey()) return@launch
-            _topPicksLoading.value = false
-            if (picks == null) {
-                if (_topPicks.value == null) _topPicks.value = emptyList()
-                return@launch
-            }
-            _topPicks.value = picks
-            topPicksSlotShown = slot
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    file.writeText(TopPicks.encode(TopPicks.Stored(identity, slot, picks, AppleArtistPhotos.snapshot())))
-                }
-            }
-        }
-    }
-
-    /** The hour the row on screen was built in, e.g. `2026-10-21T15`. */
-    private var topPicksSlotShown: String? = null
-
-    /**
-     * Called when the app comes back to the foreground: if the clock has
-     * crossed into a new hour since the row on screen was built, build the
-     * next one. A no-op otherwise, and while one is building.
-     */
-    fun refreshTopPicksIfStale() {
-        if (topPicksJob?.isActive == true) return
-        if (topPicksSlotShown == null || topPicksSlotShown == topPicksSlot()) return
-        loadTopPicks(listenerKey(), rebuild = false)
-    }
-
-    /** Which hour of the clock [now] falls in: the date and the hour, 00 to 23. */
-    private fun topPicksSlot(now: LocalDateTime = LocalDateTime.now()): String =
-        "${now.toLocalDate()}T%02d".format(now.hour)
-
-    private suspend fun buildTopPicks(): List<TopPick>? {
-        // Home's first page may already hold the account's mixes; give it a
-        // moment to land so the builder reads them off it instead of asking.
-        val shelves = withTimeoutOrNull(8_000L) { _home.first { it !is UiState.Loading } }
-            .let { (it as? UiState.Success)?.data.orEmpty() }
-        return try {
-            TopPicks.build(shelves, localTaste())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("BitChord", "topPicks failed: ${e.message}")
-            null
-        }
-    }
-
-    /** This app's own Replay chart for the month — Top Picks' second opinion, and all it has signed out. */
-    private suspend fun localTaste(): TopPicks.LocalTaste {
-        val month = runCatching { ListeningStats.summary(ReplayPeriod.THIS_MONTH) }.getOrNull()
-            ?: return TopPicks.LocalTaste()
-        return TopPicks.LocalTaste(
-            artists = month.artists.take(10).map { ArtistRef(name = it.title, browseId = it.browseId) },
-            songs = month.songs.take(5).map { it.song },
-            genres = month.genres.take(3).map { it.title },
-        )
-    }
-
-    /**
      * One of the parallel first-page requests has finished. Ignored once a newer
      * load has taken over, which has already reset the count for its own fan-out.
      */
@@ -2420,8 +1621,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun publishHomeShelves(shelves: List<HomeShelf>, prepend: Boolean = false) {
         val existing = (_home.value as? UiState.Success)?.data.orEmpty()
         if (prepend) {
-            // YouTube's core home can also contain a stale "Recently played"
-            // shelf. The dedicated history endpoint wins and replaces it.
             val replacing = shelves.map { it.title.lowercase(Locale.ROOT) }.toSet()
             homeSeenTitles.addAll(replacing)
             _home.value = UiState.Success(shelves + existing.filterNot {
@@ -2463,59 +1662,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadLibrary() {
-        if (!_signedIn.value) return
-        val identity = listenerKey()
-        _library.value = UiState.Loading
-        viewModelScope.launch { fetchLibrary(identity) }
-    }
-
-    private suspend fun fetchLibrary(identity: String?) {
-        val next = YtMusicRepository.library().fold(
-            onSuccess = { page ->
-                // Liked Music is published with just its first page on the tab;
-                // the rest of the collection is synced into LikeState here, in
-                // this ViewModel's scope, so it is cancelled with the screen and
-                // a liked track past the first page still reads as liked.
-                page.likedContinuation?.let { token -> syncLikedMusic(identity, token) }
-                if (page.isEmpty) UiState.Error(text(R.string.library_empty))
-                else UiState.Success(page.copy(likedContinuation = null))
-            },
-            onFailure = { UiState.Error(it.friendly()) },
-        )
-        if (identity == listenerKey()) _library.value = next
-    }
-
     /**
-     * Follows Liked Music's continuation chain to exhaustion, seeding each
-     * page's ids into [LikeState] so every liked track reads as liked.
-     *
-     * Scoped to [viewModelScope] — a re-fetch of the library cancels and
-     * replaces it, and it dies with the screen. It only ever seeds ids, never
-     * retaining the full songs for pages already behind the tab.
-     *
-     * [identity] is the listener this token belongs to, checked before every
-     * page: [LikeState] is a single shared map, not scoped per account, so a
-     * sync still in flight when the listener switches must stop rather than
-     * go on seeding the old account's likes into the new one's session.
-     */
-    private fun syncLikedMusic(identity: String?, token: String) {
-        likedSyncJob?.cancel()
-        likedSyncJob = viewModelScope.launch {
-            YtMusicRepository.syncLikedMusic(token) { next ->
-                if (identity != listenerKey()) null else YtMusicRepository.moreSongs(next).getOrNull()
-            }
-        }
-    }
-
-    /**
-     * The account's listening history.
+     * The account's watch history.
      *
      * Loaded on each visit rather than cached: it is a page whose whole subject
      * is what happened most recently, and one that opened showing the state it
-     * was in last time would be answering a different question. Guests get the
-     * signed-out message straight away, since there is no account to have a
-     * history on.
+     * was in last time would be answering a different question. Guests get local
+     * watch history or the signed-out message.
      */
     fun loadHistory(force: Boolean = false) {
         if (!_signedIn.value) {
@@ -2923,20 +2076,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _suggestions.value = emptyList()
             _typeaheadResults.value = emptyList()
             _results.value = null
-            addonSearchJob?.cancel()
-            _addonResults.value = null
-            // The list is about to switch from search results to recent
-            // searches (or the empty state) — without this it can keep
-            // whatever scroll offset the results list was left at, landing
-            // the new, much shorter list somewhere other than the top.
             _searchScrollReset.value += 1
             return
         }
         // Reset the submission gate so typeahead pipelines fire again.
         searchSubmitted = false
-        // The Library source answers from the device on every keystroke (see
-        // [libraryResults]); YouTube's completions have nothing to add to it.
-        if (_searchSource.value != SearchSource.YOUTUBE) return
         // While typing, surface text completions — the pipeline already feeds
         // them through [suggestRequests] and publishes results via typeahead.
         suggestRequests.tryEmit(newValue)
@@ -2948,93 +2092,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun submitSearch() {
         val q = _query.value.trim()
-        if (q.isEmpty() || _searchSource.value == SearchSource.LIBRARY) return
+        if (q.isEmpty()) return
         searchSubmitted = true
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
-        if (_searchSource.value == SearchSource.ADDONS) {
-            runAddonSearch(q)
-            return
-        }
         runSearch(refresh = true)
-    }
-
-    /**
-     * Asks every enabled addon for [q] in parallel. A slow or failing addon
-     * only costs its own rows; the list is the rest of them, round-robin so
-     * no single catalogue buries the others.
-     */
-    private fun runAddonSearch(q: String) {
-        SearchHistory.recordAddonQuery(q)
-        addonSearchJob?.cancel()
-        _searchScrollReset.value += 1
-        // Every enabled addon, including ones the connection's quality setting
-        // skips for playback: their rows are still worth seeing, and the
-        // search page dims them and says why on a tap — see `isBlocked` there.
-        val addons = SourceRegistry.active().filterIsInstance<AddonSource>()
-        if (addons.isEmpty()) {
-            _addonResults.value = UiState.Error(text(R.string.search_addons_none))
-            return
-        }
-        _addonResults.value = UiState.Loading
-        addonSearchJob = viewModelScope.launch {
-            val perAddon = coroutineScope {
-                addons.map { addon ->
-                    async {
-                        withTimeoutOrNull(ADDON_SEARCH_TIMEOUT_MS) {
-                            runCatching { addon.search(q, limit = ADDON_SEARCH_LIMIT) }.getOrDefault(emptyList())
-                        } ?: emptyList()
-                    }
-                }.map { it.await() }
-            }
-            val merged = buildList {
-                val longest = perAddon.maxOfOrNull { it.size } ?: 0
-                for (i in 0 until longest) perAddon.forEach { rows -> rows.getOrNull(i)?.let(::add) }
-            }
-            _addonResults.value = UiState.Success(merged)
-        }
-    }
-
-    /**
-     * Points the Search tab at YouTube Music or at the Local Music folder.
-     *
-     * The query carries over: whatever is in the field is answered again by
-     * the source just picked, so flipping is a way to compare the two rather
-     * than a reset.
-     */
-    fun setSearchSource(source: SearchSource) {
-        if (_searchSource.value == source) return
-        _searchSource.value = source
-        _suggestions.value = emptyList()
-        _typeaheadResults.value = emptyList()
-        _searchScrollReset.value += 1
-        when (source) {
-            SearchSource.LIBRARY -> loadLibrarySongs()
-            SearchSource.YOUTUBE -> submitSearch()
-            SearchSource.ADDONS -> if (_query.value.isNotBlank()) submitSearch()
-        }
-    }
-
-    /**
-     * Reads the Local Music folder for the Library source. Re-read on every
-     * switch to it, so files added since — or a permission granted since —
-     * are in the next answer; the last list stays up meanwhile.
-     */
-    fun loadLibrarySongs() {
-        viewModelScope.launch {
-            val context = getApplication<Application>()
-            _librarySongs.value = if (!LocalMediaRepository.hasStoragePermission(context)) {
-                UiState.Error(text(R.string.storage_required_read))
-            } else {
-                runCatching { LocalMediaRepository.getLocalMusic(context) }.fold(
-                    onSuccess = { songs ->
-                        if (songs.isEmpty()) UiState.Error(text(R.string.no_local_audio_found))
-                        else UiState.Success(songs)
-                    },
-                    onFailure = { UiState.Error(text(R.string.no_local_audio_found)) },
-                )
-            }
-        }
     }
 
     fun onFilterChange(value: SearchFilter) {
@@ -3272,7 +2334,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (rows.isEmpty()) return UiState.Error(text(R.string.no_results))
         searchCache.put(key, SearchCacheEntry(rows, page.continuation))
         searchSession = SearchSession(key, requestId, _filter.value, page.continuation)
-        prefetchTopResult(rows)
         return UiState.Success(rows)
     }
 
@@ -3282,119 +2343,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         is SearchResult.Browse -> "b:${row.item.browseId}"
     }
 
-    /**
-     * The enabled non-YouTube sources, asked at the same time and returned
-     * split at YouTube's own place in the order.
-     *
-     * The split is what makes the Sources screen's ordering visible where it
-     * matters most. A library server ranked above YouTube puts its own copies
-     * at the top of the results — which is the whole point of ranking it there —
-     * and one ranked below appears under them instead.
-     *
-     * Only the Songs filter fans out: albums, artists and playlists are
-     * browse-shaped, and [MusicSource] deliberately answers for tracks only.
-     *
-     * Asked of the playback list rather than every enabled source, so a result
-     * offered here is one this connection's ceiling would actually let play —
-     * a row that can only be tapped into a YouTube stream is a lie about where
-     * the track is coming from.
-     */
-    private suspend fun sourceResults(
-        query: String,
-        filter: SearchFilter,
-    ): Pair<List<SearchResult>, List<SearchResult>> = coroutineScope {
-        if (filter != SearchFilter.SONGS) return@coroutineScope emptyList<SearchResult>() to emptyList()
-        val active = SourceRegistry.activeForPlayback()
-        val youtubeRank = active.indexOfFirst { it.kind == SourceKind.YOUTUBE }
-            .let { if (it < 0) active.size else it }
-
-        val answers = active
-            .filter { it.kind != SourceKind.YOUTUBE }
-            .map { source ->
-                source to async {
-                    // Per-source, so one slow or unreachable server delays the
-                    // results by at most this much rather than for as long as
-                    // its socket takes to give up.
-                    runCatching {
-                        withTimeout(SOURCE_SEARCH_TIMEOUT_MS) { source.search(query, SOURCE_SEARCH_LIMIT) }
-                    }.getOrDefault(emptyList())
-                }
-            }
-
-        val above = mutableListOf<SearchResult>()
-        val below = mutableListOf<SearchResult>()
-        answers.forEach { (source, job) ->
-            val rows = job.await().map { SearchResult.Track(it) }
-            val rank = active.indexOfFirst { it.configId == source.configId }
-            if (rank in 0 until youtubeRank) above += rows else below += rows
-        }
-        above to below
-    }
-
-    /**
-     * Warms the stream URL for the top song result the instant results land,
-     * not when it's tapped. [AudioCache] gives a head start to whatever's
-     * already queued; a fresh search has nothing queued yet, and the top
-     * result is overwhelmingly what gets tapped — see [play][MainActivity.play].
-     * The exact search result is warmed because video tracks now play their
-     * own audio by default; catalogue matching is only requested manually.
-     */
-    private fun prefetchTopResult(rows: List<SearchResult>) {
-        val song = rows.firstNotNullOfOrNull {
-            when (it) {
-                is SearchResult.TopTrack -> it.song
-                is SearchResult.Track -> it.song
-                is SearchResult.Browse -> null
-            }
-        } ?: return
-        // Direct Source Stream fetches nothing before it is played. Warming
-        // here would also pin JioSaavn's quick answer ahead of the addon.
-        if (DirectSourceGate.isActive()) return
-        viewModelScope.launch {
-            runCatching {
-                val audio = song
-                // A source-backed row resolves through its own source already
-                // and never takes the YouTube path — warming either half of
-                // this for one would be work nothing asks for.
-                if (SourceRegistry.parseTrackKey(audio.videoId) != null) return@runCatching
-                // JioSaavn first, on the same reasoning as the queue's
-                // read-ahead: it is the copy that will actually be played if it
-                // has the track, so warming YouTube's URL instead warms the one
-                // that loses. Pinned through [StreamChoice] so playback opens
-                // this very stream rather than racing for it again — see
-                // [SourceResolver.prefetchSubstitute], which requires it.
-                val warmed = SourceResolver.prefetchSubstitute(
-                    TrackMatcher.Target(
-                        title = audio.title,
-                        artist = audio.artist,
-                        durationSec = TrackMatcher.secondsOf(audio.durationText),
-                        album = audio.albumName,
-                        isExplicit = audio.isExplicit,
-                        isVideo = audio.isVideo,
-                    ),
-                )
-                if (warmed != null) {
-                    StreamChoice.remember(audio.videoId, warmed, substituted = true)
-                    return@runCatching
-                }
-                // Disabled, or hasn't got it: the tap path falls back to
-                // YouTube, so that is what is worth having ready.
-                StreamResolver.resolve(audio.videoId)
-            }
-        }
-    }
-
     companion object {
-        /** Today's Top Picks row, kept so the next launch paints it before any request. */
-        private const val TOP_PICKS_FILE = "top_picks_v4.json"
-
-        /** Per-addon budget for the Addons search tab; a slow addon is left out, not waited on. */
-        private const val ADDON_SEARCH_TIMEOUT_MS = 12_000L
-        private const val ADDON_SEARCH_LIMIT = 20
-
-        /** How many Spotify tracks are looked up on YouTube Music at once. */
-        private const val SPOTIFY_MATCH_PARALLELISM = 6
-
         /**
          * How long a keystroke waits before the typeahead is asked about it.
          *
@@ -3465,50 +2414,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?.takeIf { !it.playlist }
                     ?.let { BrowseType.ALBUM }
                     ?: BrowseType.PLAYLIST
-            browseId.startsWith(LocalGroups.PREFIX) -> LocalGroups.typeOf(browseId) ?: fallback
-            browseId.startsWith(OfflinePlaylists.PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith("UC") -> BrowseType.ARTIST
             browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") -> BrowseType.ALBUM
             browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseType.PLAYLIST
             else -> fallback
-        }
-    }
-
-    /**
-     * A remote file library behind a `local:` page: how to list it and what
-     * an empty listing says. One entry per library keeps the detail loader,
-     * the refresher and the queue collector from each repeating the switch —
-     * a third library adds one line here and nothing anywhere else.
-     */
-    private data class RemoteLibrary(
-        val emptyRes: Int,
-        val songs: suspend () -> List<Song>,
-    )
-
-    private fun remoteLibrary(browseId: String): RemoteLibrary? = when (browseId) {
-        com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID ->
-            RemoteLibrary(
-                R.string.webdav_empty,
-                com.music.bitchord.data.webdav.WebDavRepository::getSongs,
-            )
-        com.music.bitchord.data.smb.SmbConfig.BROWSE_ID ->
-            RemoteLibrary(
-                R.string.smb_empty,
-                com.music.bitchord.data.smb.SmbRepository::getSongs,
-            )
-        else -> null
-    }
-
-    private suspend fun remoteSongsState(remote: RemoteLibrary): UiState<List<Song>> =
-        com.music.bitchord.data.remote.RemoteListing.state(runCatching { remote.songs() }, text(remote.emptyRes))
-
-    /**
-     * Re-reads an open remote-library page after its server settings change.
-     * A no-op when the page isn't open — the next visit lists fresh anyway.
-     */
-    private fun reloadRemoteDetail(browseId: String) {
-        if (_detailStack.value.any { page -> page.browseId == browseId }) {
-            reloadLocalDetail(browseId)
         }
     }
 
@@ -3519,19 +2428,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         thumbnailUrl: String? = null,
         type: BrowseType = BrowseType.OTHER,
     ) {
-        // A fast double tap used to push two identical loading pages and launch
-        // two identical browse requests. Besides wasting the connection, both
-        // completions then raced to update every matching browse id in the
-        // stack. The page is pushed synchronously, so this closes that window
-        // without suppressing a deliberate revisit after the first page loads.
         if (_detailStack.value.lastOrNull()?.let {
                 it.browseId == browseId && it.songs is UiState.Loading
             } == true
         ) return
-        if (browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
-            openSpotifyPage(browseId, title, subtitle, thumbnailUrl)
-            return
-        }
         val resolved = browseTypeOf(browseId, type)
         _detailStack.value += DetailPage(
             browseId = browseId,
@@ -3543,29 +2443,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             var sections = emptyList<HomeShelf>()
-            // Callers that open an artist from a track — the player, the
-            // long-press menu — only have that track's cover art and its full
-            // credit ("A, B & C") to hand, so the page swaps in the artist's
-            // own picture and name once they arrive.
             var artwork: String? = null
             var name: String? = null
-            /**
-             * The credit line, when the page had to supply its own.
-             *
-             * Only a link tapped outside the app arrives with neither — see
-             * [com.music.bitchord.playback.MusicLink]. Every other caller was
-             * looking at a card that already said this.
-             */
             var credit: String? = null
-            /** Set when the track list carries on past its first response. */
             var more: String? = null
-            /** Tracks YouTube offers to round the playlist out — see [DetailPage.suggestedSongs]. */
             var suggested: List<Song> = emptyList()
-            /** Whether this release is already saved — see [DetailPage.library]. */
             var library: LibraryState? = null
-            /** YouTube's own "About" blurb — see [DetailPage.description]. */
             var description: String? = null
-            /** Artist header stats — see [DetailPage.subscriberCountText]. */
             var subscriberCountText: String? = null
             var monthlyListenerCount: String? = null
             var bannerUrl: String? = null
@@ -3573,16 +2457,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var videoCountText: String? = null
             var channelPlaylists: List<ShelfItem> = emptyList()
             var channelShorts: List<ShortVideo> = emptyList()
-            /** Whether this artist is subscribed to — see [DetailPage.subscription]. */
             var subscription: SubscriptionState? = null
-            val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
-            val remote = remoteLibrary(browseId)
-            // A release downloaded whole and opened by its YouTube id — the
-            // Playlists shelf, a search hit — used to wait on the network for
-            // tracks already on the device, and showed an error with no
-            // connection at all. Its downloaded copy goes up first; the
-            // online listing replaces it if and when that arrives.
-            val onDevice = if (localPlaylist == null && remote == null && !browseId.startsWith("local:")) {
+            val onDevice = if (!browseId.startsWith("local:")) {
                 downloadedCopyOf(browseId)
             } else {
                 emptyList()
@@ -3592,24 +2468,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (it.browseId == browseId && it.songs is UiState.Loading) it.copy(songs = UiState.Success(onDevice)) else it
                 }
             }
-            if (localPlaylist != null) {
-                name = localPlaylist.title
-                credit = getApplication<Application>().getString(R.string.local_playlist_subtitle, localPlaylist.songs.size)
-                artwork = localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
-            }
-            // Named by the store rather than by whatever opened it, which
-            // may be a "Playing from" label from before a rename.
-            OfflinePlaylists.get(browseId)?.let { name = it.title }
             val local = localPageState(browseId)
-            // Reopened by id alone — the player's "Playing from" — a page off
-            // the device arrives with only its title, and offline nothing from
-            // YouTube or Apple ever lends it a cover. It takes the cover and
-            // credit its own card had instead.
             if (local is UiState.Success) {
                 val record = Downloads.recordIdOf(browseId)?.let { Downloads.collections.value[it] }
-                val group = LocalGroups.groupOf(browseId, local.data)
-                if (thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
-                if (subtitle.isBlank()) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
+                if (thumbnailUrl == null) artwork = record?.thumbnailUrl
+                if (subtitle.isBlank()) credit = record?.subtitle?.ifBlank { null }
             }
             val state = when {
                 local != null -> local
@@ -3719,110 +2582,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * A Spotify playlist opened as an ordinary playlist page.
-     *
-     * Spotify's rows go up as soon as they are read, each marked as still
-     * waiting on its YouTube Music version (see [isMatchPending]); the matches
-     * then arrive in order and swap the rows in place, so the page is usable
-     * before the last song has been found.
-     */
-    private fun openSpotifyPage(browseId: String, title: String, subtitle: String, thumbnailUrl: String?) {
-        _detailStack.value += DetailPage(
-            browseId = browseId,
-            title = title,
-            subtitle = subtitle,
-            thumbnailUrl = thumbnailUrl,
-            songs = UiState.Loading,
-            type = BrowseType.PLAYLIST,
-        )
-        viewModelScope.launch {
-            val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
-            fun open() = _detailStack.value.any { it.browseId == browseId }
-            fun setSongs(songs: UiState<List<Song>>) {
-                _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId) it.copy(songs = songs) else it
-                }
-            }
-            // The list only had a thumbnail; the full-size cover replaces it
-            // once this page has asked for it.
-            launch {
-                val cover = runCatching { SpotifyLibrary.cover(playlistId) }.getOrNull() ?: return@launch
-                _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId) it.copy(thumbnailUrl = cover) else it
-                }
-            }
-            val tracks = runCatching {
-                SpotifyLibrary.tracks(playlistId) { soFar ->
-                    setSongs(UiState.Success(soFar.map { it.asPendingSong() }))
-                }
-            }.getOrElse {
-                setSongs(UiState.Error(it.message ?: text(R.string.failed)))
-                return@launch
-            }
-            if (tracks.isEmpty()) {
-                setSongs(UiState.Error(text(R.string.spotify_empty_tracks)))
-                return@launch
-            }
-            val gate = Semaphore(SPOTIFY_MATCH_PARALLELISM)
-            coroutineScope {
-                tracks.forEachIndexed { index, track ->
-                    launch {
-                        gate.withPermit {
-                            if (!open()) return@withPermit
-                            val match = runCatching { SpotifyImporter.matchTrack(track) }.getOrNull()
-                            val found = match?.copy(thumbnailUrl = match.thumbnailUrl ?: track.imageUrl)
-                                ?: track.asPendingSong().let {
-                                    it.copy(videoId = SPOTIFY_MISSING_PREFIX + track.id)
-                                }
-                            _detailStack.value = _detailStack.value.map { page ->
-                                val list = (page.songs as? UiState.Success<List<Song>>)?.data
-                                if (page.browseId == browseId && list != null && index < list.size) {
-                                    page.copy(songs = UiState.Success(list.toMutableList().also { it[index] = found }))
-                                } else page
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun SpotifyTrack.asPendingSong() = Song(
-        videoId = SPOTIFY_PENDING_PREFIX + id,
-        title = title,
-        artist = artist,
-        thumbnailUrl = imageUrl,
-        durationText = durationMs.takeIf { it > 0 }?.let { ms ->
-            "%d:%02d".format(ms / 60000, ms / 1000 % 60)
-        },
-        albumName = album,
-    )
-
-    /**
-     * Pushes one album, playlist or artist out of a device folder as a page of
-     * its own, with the rows the folder already had in hand — so it opens on
-     * its tracks rather than on a skeleton while the folder is read again.
-     * [reloadLocalDetail] keeps it current from there, like any `local:` page.
-     */
-    fun openLocalGroup(group: LocalGroup) {
-        if (_detailStack.value.lastOrNull()?.browseId == group.browseId) return
-        _detailStack.value += DetailPage(
-            browseId = group.browseId,
-            title = group.title,
-            subtitle = group.subtitle,
-            thumbnailUrl = group.thumbnailUrl,
-            songs = if (group.songs.isEmpty()) UiState.Error(text(R.string.no_tracks_here)) else UiState.Success(group.songs),
-            type = group.type,
-        )
-    }
-
-    /** Renames an open page in place — a device playlist, whose title is the store's. */
-    fun retitleDetail(browseId: String, title: String) {
-        if (title.isBlank()) return
-        _detailStack.value = _detailStack.value.map { if (it.browseId == browseId) it.copy(title = title) else it }
-    }
-
     fun reloadLocalDetail(browseId: String) {
         viewModelScope.launch {
             val state = localPageState(browseId) ?: return@launch
@@ -3835,51 +2594,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * The listing behind a page whose tracks come from this device or a file
-     * server rather than YouTube — a device folder, a release downloaded whole,
-     * a playlist in the app's own store, a remote library, or one album or
-     * artist grouped out of a folder — or null for every other page.
-     *
-     * The one place each of those is read, so opening a page, refreshing it
-     * and queueing it from a menu can't disagree about what is on it.
+     * The listing behind a downloaded collection or the downloads page, or null
+     * for ordinary online pages.
      */
     private suspend fun localPageState(browseId: String): UiState<List<Song>>? {
         val context = getApplication<Application>()
         fun nonEmpty(songs: List<Song>, empty: () -> String): UiState<List<Song>> =
             if (songs.isEmpty()) UiState.Error(empty()) else UiState.Success(songs)
 
-        if (OfflinePlaylists.isOfflinePlaylist(browseId)) {
-            // A playlist deleted while its page was still reachable — from
-            // "Playing from", say — is an empty page, not a YouTube lookup.
-            val playlist = OfflinePlaylists.get(browseId) ?: return UiState.Error(text(R.string.no_tracks_here))
-            return nonEmpty(LocalMediaRepository.present(context, playlist.songs)) {
-                text(if (playlist.isLiked) R.string.offline_liked_empty else R.string.offline_playlist_empty)
-            }
-        }
-        com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)?.let { playlist ->
-            return nonEmpty(playlist.songs) { text(R.string.spotify_import_empty_playlist) }
-        }
-        remoteLibrary(browseId)?.let { return remoteSongsState(it) }
-        LocalGroups.folderOf(browseId)?.let { folderId ->
-            // Read off a fresh listing of the folder it came from: a grouping
-            // has nothing of its own to read, and whatever the folder says
-            // when it can't be listed is what this page says too.
-            return when (val folder = localPageState(folderId)) {
-                is UiState.Success -> nonEmpty(LocalGroups.songsOf(browseId, folder.data)) { text(R.string.no_tracks_here) }
-                null -> UiState.Error(text(R.string.no_tracks_here))
-                else -> folder
-            }
-        }
         return when {
             Downloads.recordIdOf(browseId) != null ->
                 nonEmpty(downloadedPlaylist(browseId)) { text(R.string.downloaded_playlist_empty) }
             browseId == "local:downloads" ->
                 nonEmpty(Downloads.getDownloadedSongs(context)) { "No downloaded videos" }
-            browseId == "local:all" -> if (!LocalMediaRepository.hasStoragePermission(context)) {
-                UiState.Error(text(R.string.storage_required_read))
-            } else {
-                nonEmpty(LocalMediaRepository.getLocalMusic(context)) { text(R.string.no_local_audio_found) }
-            }
             else -> null
         }
     }
@@ -4346,10 +3073,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val from = _activeAccountId.value
             authStore.beginTransition(from, targetAccountId)
             try {
-                // Detach the account being left. Party membership is released
-                // first so a switch cannot carry A's party into B's session.
                 if (from != null) {
-                    runCatching { com.music.bitchord.data.listentogether.ListenTogether.leaveParty() }
                     // Preserve A's cache under A's key so it restores on return;
                     // B cannot read it (different key) and the screen is cleared below.
                     cacheCurrentListener()
@@ -4459,7 +3183,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val key = listenerKey() ?: return
         listenerCache[key] = ListenerSnapshot(
             account = _account.value,
-            library = _library.value,
             history = _history.value,
             likedVideos = _likedVideos.value,
             likedVideosLoadedFor = likedVideosLoadedFor,
@@ -4480,14 +3203,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _activeProfileId.value?.let { profileId -> listenerCacheKey(accountId, profileId) }
     }
 
-    /**
-     * Drops what is cached for an account that is no longer signed in.
-     *
-     * The cache is in memory only, so this is not about the disk — it is about a
-     * removed login's library, history and playlists staying readable in the
-     * process after the account itself is gone. Removing an account is a
-     * lifecycle boundary; the data behind it leaves with it.
-     */
     private fun forgetListenerCache(accountId: String) {
         listenerCache.keys -= listenerCacheKeysOf(listenerCache.keys, accountId)
     }
@@ -4495,14 +3210,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearListenerState(restoreCached: Boolean = false) {
         _account.value = null
         _channels.value = emptyList()
-        likedSyncJob?.cancel()
         LikeState.clear()
         _playlistsLoading.value = false
         _playlists.value = emptyList()
         _playlistOwned.value = emptyMap()
         ownershipInFlight.clear()
         _songMenu.value = null
-        _library.value = UiState.Loading
         _history.value = UiState.Loading
         historyLoadedFor = null
         historyStale = false
@@ -4524,7 +3237,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val cached = listenerCache[listenerKey()]
             if (cached != null) {
                 _account.value = cached.account
-                _library.value = cached.library
                 _history.value = cached.history
                 _likedVideos.value = cached.likedVideos
                 likedVideosLoadedFor = cached.likedVideosLoadedFor
@@ -4571,7 +3283,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             removeAccount(current)
             return
         }
-        viewModelScope.launch { runCatching { com.music.bitchord.data.listentogether.ListenTogether.leaveParty() } }
         authStore.signOut()
         listenerCache.clear()
         Innertube.cookie = null
@@ -4588,10 +3299,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _googleAccounts.value = emptyList()
         _activeAccountId.value = null
         _activeProfileId.value = null
-        _library.value = UiState.Loading
         // Ratings and playlists belong to the account that just left; keeping
-        // them would show the next signed-in user someone else's hearts.
-        likedSyncJob?.cancel()
+        // them would show the next signed-in user someone else's likes.
         LikeState.clear()
         _playlists.value = emptyList()
         _playlistOwned.value = emptyMap()
@@ -4654,10 +3363,3 @@ internal fun listenerCacheKey(accountId: String, profileId: String): String = "$
 /** Every cache key still holding [accountId]'s listener data. */
 internal fun listenerCacheKeysOf(keys: Collection<String>, accountId: String): List<String> =
     keys.filter { key -> key.startsWith("$accountId:") }
-
-internal fun lyricsLookupKey(
-    videoId: String,
-    sources: Set<LyricsSource>,
-    order: List<LyricsSource>,
-    prioritizeSyllableSync: Boolean,
-): List<Any> = listOf(videoId, sources, order, prioritizeSyllableSync)

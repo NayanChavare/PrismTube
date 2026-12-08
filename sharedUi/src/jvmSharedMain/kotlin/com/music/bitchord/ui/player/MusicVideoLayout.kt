@@ -107,7 +107,7 @@ internal fun FullscreenVideoPlayer(
     onOpenSpeed: () -> Unit = {},
     onSeekBy: (Long) -> Unit = {},
     onHoldSpeed2x: (Boolean) -> Unit = {},
-    activeCaptionText: String? = null,
+    activeCaptionText: () -> String? = { null },
     captionsAvailable: Boolean = false,
     captionsActive: Boolean = false,
     onOpenCaptions: () -> Unit = {},
@@ -155,9 +155,11 @@ internal fun FullscreenVideoPlayer(
                 onDoubleTapSeek = { forward ->
                     if (!isLive) {
                         onSeekBy(if (forward) 10_000L else -10_000L)
+                        val prev = seekFeedback
                         seekFeedback = VideoSeekFeedback(
-                            id = (seekFeedback?.id ?: 0) + 1,
+                            id = (prev?.id ?: 0) + 1,
                             forward = forward,
+                            seconds = if (prev != null && prev.forward == forward) prev.seconds + 10 else 10,
                         )
                     }
                 },
@@ -200,7 +202,7 @@ internal fun FullscreenVideoPlayer(
             modifier = Modifier.fillMaxSize(),
         )
 
-        VideoCaptionOverlay(
+        ActiveVideoCaptionOverlay(
             text = activeCaptionText,
             fullscreen = true,
             modifier = Modifier
@@ -307,36 +309,42 @@ internal fun formatPlaybackSpeed(speed: Float): String {
     }
 }
 
-internal data class VideoSeekFeedback(val id: Int, val forward: Boolean)
+internal data class VideoSeekFeedback(val id: Int, val forward: Boolean, val seconds: Int = 10)
 
+@Composable
 internal fun Modifier.videoPlayerGestures(
     enabled: Boolean,
     onTap: () -> Unit,
     onDoubleTapSeek: (forward: Boolean) -> Unit,
     onHoldChanged: (holding: Boolean) -> Unit,
-): Modifier = pointerInput(enabled) {
-    if (!enabled) return@pointerInput
-    var holding = false
-    detectTapGestures(
-        onTap = { onTap() },
-        onDoubleTap = { offset ->
-            onDoubleTapSeek(offset.x >= size.width / 2f)
-        },
-        onLongPress = {
-            holding = true
-            onHoldChanged(true)
-        },
-        onPress = {
-            try {
-                tryAwaitRelease()
-            } finally {
-                if (holding) {
-                    holding = false
-                    onHoldChanged(false)
+): Modifier {
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnDoubleTapSeek by rememberUpdatedState(onDoubleTapSeek)
+    val latestOnHoldChanged by rememberUpdatedState(onHoldChanged)
+    return pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        var holding = false
+        detectTapGestures(
+            onTap = { latestOnTap() },
+            onDoubleTap = { offset ->
+                latestOnDoubleTapSeek(offset.x >= size.width / 2f)
+            },
+            onLongPress = {
+                holding = true
+                latestOnHoldChanged(true)
+            },
+            onPress = {
+                try {
+                    tryAwaitRelease()
+                } finally {
+                    if (holding) {
+                        holding = false
+                        latestOnHoldChanged(false)
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 @Composable
@@ -403,7 +411,7 @@ internal fun VideoGestureFeedbackOverlay(
                             modifier = Modifier.size(22.dp),
                         )
                         Text(
-                            text = if (active.forward) "+10s" else "-10s",
+                            text = if (active.forward) "+${active.seconds}s" else "-${active.seconds}s",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -720,6 +728,19 @@ fun VideoAudioTracksSheet(
             }
         }
     }
+}
+
+@Composable
+internal fun ActiveVideoCaptionOverlay(
+    text: () -> String?,
+    modifier: Modifier = Modifier,
+    fullscreen: Boolean = false,
+) {
+    VideoCaptionOverlay(
+        text = text(),
+        modifier = modifier,
+        fullscreen = fullscreen,
+    )
 }
 
 @Composable

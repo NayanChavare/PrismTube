@@ -88,18 +88,16 @@ object Backup {
      */
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun writeTo(out: OutputStream, pretty: Boolean): Int = withContext(Dispatchers.IO) {
-        val buckets = ListeningStats.exportAll()
         val file = BackupFile(
             versionName = BuildConfig.VERSION_NAME,
             exportedAt = Instant.now().toString(),
             settings = AppSettings.exportPrefs().mapNotNull { (key, value) ->
                 PrefValue.of(value)?.let { key to it }
             }.toMap(),
-            listening = buckets,
         )
         (if (pretty) json else compactJson).encodeToStream(BackupFile.serializer(), file, out)
         out.flush()
-        buckets.size
+        0
     }
 
     /**
@@ -132,13 +130,12 @@ object Backup {
             "That backup was written by a newer version of BitChord"
         }
 
-        ListeningStats.importAll(file.listening)
         AppSettings.importPrefs(file.settings.mapValues { it.value.decoded() })
         // Shares AppSettings' preference file, so it has already been
         // overwritten by the line above — it just doesn't know yet.
         SearchHistory.reload()
         Summary(
-            months = file.listening.size,
+            months = 0,
             settings = file.settings.size,
             from = file.versionName,
             at = file.exportedAt,
@@ -170,7 +167,6 @@ object Backup {
         val versionName: String = "",
         val exportedAt: String = "",
         val settings: Map<String, PrefValue> = emptyMap(),
-        val listening: List<StoredBucket> = emptyList(),
     )
 
     /** One preference, with the type it has to be restored as. */

@@ -5,10 +5,6 @@ import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.stats.Backup
-import com.music.bitchord.data.stats.BucketMath
-import com.music.bitchord.data.stats.ListeningStats
-import com.music.bitchord.data.stats.PeerListening
-import com.music.bitchord.data.stats.StoredBucket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -218,12 +214,6 @@ object ReplaySync {
         val ownManifestFile = listing.manifests[deviceId]
         val ownManifest = ownManifestFile?.let { runCatching { readManifest(token, it) }.getOrNull() }
         if (SyncPlanner.supersededBy(me, ownManifest, ownManifestFile?.modifiedAt)) {
-            val unsynced = ListeningStats.exportAll().mapNotNull { month ->
-                val before = synced(context, month.month)
-                val left = if (before != null) BucketMath.minus(month, before) else month
-                left.takeUnless(BucketMath::isEmpty)
-            }
-            ListeningStats.importAll(unsynced)
             clearSynced(context)
             val name = "${me.deviceName.ifBlank { DriveBackup.deviceName() }} (2)"
             me = me.copy(deviceId = UUID.randomUUID().toString(), deviceName = name, adoptedManifestAt = null)
@@ -231,42 +221,14 @@ object ReplaySync {
         }
         val myId = me.deviceId!!
 
-        var uploaded = 0
         if (push) {
-            val own = ListeningStats.exportAll()
-            val bytes = own.associate { it.month to BucketMath.canonicalBytes(it) }
-            val hashes = bytes.mapValues { BucketMath.hash(it.value) }
-            val remoteOwn = listing.months[myId].orEmpty()
-            val plan = SyncPlanner.push(
-                local = hashes,
-                synced = hashes.keys.mapNotNull { m -> syncedHash(context, m)?.let { m to it } }.toMap(),
-                remote = remoteOwn.keys,
-            )
-            plan.upload.forEachIndexed { index, month ->
-                onStep(Step.Uploading(index, plan.upload.size))
-                DriveApi.put(
-                    token = token,
-                    name = "replay-$myId-$month.json.gz",
-                    bytes = gzip(bytes.getValue(month)),
-                    properties = mapOf(KIND to KIND_REPLAY, DEVICE_ID to myId, MONTH to month),
-                    existingId = remoteOwn[month]?.id,
-                )
-                writeSynced(context, month, bytes.getValue(month))
-                uploaded++
-            }
-            plan.delete.forEach { month ->
-                remoteOwn[month]?.let { DriveApi.delete(token, it.id) }
-                File(syncedDir(context), "$month.json").delete()
-            }
-            // Last, so a peer never reads a month list ahead of its months.
-            onStep(Step.Uploading(plan.upload.size, plan.upload.size))
+            onStep(Step.Uploading(0, 1))
             val manifest = DeviceManifest(
                 deviceId = myId,
                 name = me.deviceName,
                 ownerInstall = me.installId,
                 updatedAt = System.currentTimeMillis(),
                 versionName = BuildConfig.VERSION_NAME,
-                months = hashes,
                 settings = AppSettings.exportPrefs().mapNotNull { (k, v) -> Backup.PrefValue.of(v)?.let { k to it } }.toMap(),
             )
             val written = DriveApi.put(
@@ -276,141 +238,52 @@ object ReplaySync {
                 properties = mapOf(KIND to KIND_DEVICE, DEVICE_ID to myId),
                 existingId = listing.manifests[myId]?.id,
             )
-            // This install now owns the manifest outright.
             me = me.copy(adoptedManifestAt = written.modifiedAt)
+            syncedDir(context).mkdirs()
+            File(syncedDir(context), ".synced").writeText(me.adoptedManifestAt.orEmpty())
+            onStep(Step.Uploading(1, 1))
             listing = Listing(DriveApi.listAll(token))
         }
 
         val devices = devicesOf(token, listing)
-        val downloaded = pull(context, token, listing, devices, myId, onStep)
-        Report(identity = me, uploaded = uploaded, downloaded = downloaded, devices = devices, forkedTo = forkedTo)
+        Report(identity = me, uploaded = if (push) 1 else 0, downloaded = 0, devices = devices, forkedTo = forkedTo)
     }
 
-    /** Brings every other device's changed months down, and drops what has gone. */
-    private suspend fun pull(
-        context: Context,
-        token: String,
-        listing: Listing,
-        devices: List<RemoteDevice>,
-        myId: String,
-        onStep: (Step) -> Unit,
-    ): Int {
-        var downloaded = 0
-        var changed = false
-        val held = PeerListening.peers().associateBy { it.deviceId }
-        // Gone from Drive, or now this phone's own partition.
-        held.keys.filter { id -> id == myId || devices.none { it.deviceId == id } }.forEach {
-            PeerListening.removeDevice(it)
-            changed = true
-        }
-        devices.filter { it.deviceId != myId }.forEach { device ->
-            val files = listing.months[device.deviceId].orEmpty()
-            val plan = SyncPlanner.pull(
-                listed = device.manifest.months.keys,
-                remoteMd5 = files.mapValues { it.value.md5 },
-                held = held[device.deviceId]?.months.orEmpty(),
-            )
-            PeerListening.touch(device.deviceId, device.name, device.updatedAt)
-            plan.download.forEachIndexed { index, month ->
-                onStep(Step.Downloading(device.name, index, plan.download.size))
-                val file = files.getValue(month)
-                val bytes = gunzip(DriveApi.download(token, file.id, file.sizeBytes))
-                // Parsed before it is kept: a month this build can't read is
-                // left out rather than breaking the Replay it would be added to.
-                if (runCatching { BucketMath.decode(bytes) }.isSuccess) {
-                    PeerListening.putMonth(device.deviceId, device.name, device.updatedAt, month, bytes, file.md5.orEmpty())
-                    downloaded++
-                    changed = true
-                }
-            }
-            plan.drop.forEach {
-                PeerListening.removeMonth(device.deviceId, it)
-                changed = true
-            }
-        }
-        if (changed) ListeningStats.peersChanged()
-        return downloaded
-    }
-
-    // ---- Restore as ---------------------------------------------------------
-
-    /**
-     * Makes this phone [device]: its months and settings replace this phone's,
-     * and this install becomes the one that writes them.
-     *
-     * With [keepLocal] — a phone that has never synced, whose listening is in
-     * no partition yet — this phone's own months are *added* to the adopted
-     * ones rather than lost. Otherwise they already live in Drive under the
-     * device this phone was until now, which stays there as a device of its
-     * own, and would be counted twice if they were kept here too.
-     */
     suspend fun restoreAs(
         context: Context,
         token: String,
         identity: DeviceIdentity,
         device: RemoteDevice,
-        keepLocal: Boolean,
+        @Suppress("UNUSED_PARAMETER") keepLocal: Boolean,
         onStep: (Step) -> Unit,
     ): Pair<DeviceIdentity, Backup.Summary> = withContext(Dispatchers.IO) {
         val listing = Listing(DriveApi.listAll(token))
         val manifestFile = listing.manifests[device.deviceId] ?: error("That device is no longer in Google Drive")
         val manifest = readManifest(token, manifestFile)
-        val files = listing.months[device.deviceId].orEmpty()
-        val months = manifest.months.keys.filter { it in files }.sorted()
-
-        val remote = months.mapIndexed { index, month ->
-            onStep(Step.Downloading(manifest.name, index, months.size))
-            val bytes = gunzip(DriveApi.download(token, files.getValue(month).id))
-            month to BucketMath.decode(bytes)
-        }.toMap()
         onStep(Step.Restoring)
 
-        val local = if (keepLocal) ListeningStats.exportAll().associateBy { it.month } else emptyMap()
-        val combined: List<StoredBucket> = (remote.keys + local.keys).sorted().map { month ->
-            val a = remote[month]
-            val b = local[month]
-            when {
-                // Counter by counter, the larger of the two rather than their
-                // sum. A phone that has never synced can still hold an older
-                // copy of this very device — Android's own backup brings the
-                // listening folder back on a reinstall — and summing would
-                // count all of that twice. What this phone played on its own
-                // is still kept: it is whatever it has beyond the download.
-                a != null && b != null -> BucketMath.plus(a, BucketMath.minus(b, a))
-                else -> a ?: b!!
-            }
-        }
-        ListeningStats.importAll(combined)
         AppSettings.importPrefs(manifest.settings.mapValues { it.value.decoded() })
         SearchHistory.reload()
 
-        // What is in Drive for this partition is exactly what came down, so
-        // the next sync uploads only what this phone adds to it.
         clearSynced(context)
-        remote.forEach { (month, bucket) -> writeSynced(context, month, BucketMath.canonicalBytes(bucket)) }
-        PeerListening.removeDevice(device.deviceId)
-        ListeningStats.peersChanged()
-
         val adopted = identity.copy(
             deviceId = device.deviceId,
             deviceName = manifest.name,
             adoptedManifestAt = manifestFile.modifiedAt,
         )
         adopted to Backup.Summary(
-            months = combined.size,
+            months = 0,
             settings = manifest.settings.size,
             from = manifest.versionName,
             at = manifest.updatedAt.toString(),
         )
     }
 
-    /** Deletes [device]'s files from Drive, so its listening leaves every Replay. */
+    /** Deletes [device]'s files from Drive. */
     suspend fun remove(token: String, device: RemoteDevice) {
         val listing = Listing(DriveApi.listAll(token))
         listing.months[device.deviceId].orEmpty().values.forEach { DriveApi.delete(token, it.id) }
         listing.manifests[device.deviceId]?.let { DriveApi.delete(token, it.id) }
-        PeerListening.removeDevice(device.deviceId)
-        ListeningStats.peersChanged()
     }
 
     /** Forgets what was last uploaded: a new partition starts from nothing. */
@@ -418,30 +291,10 @@ object ReplaySync {
         syncedDir(context).deleteRecursively()
     }
 
-    /** Whether this phone has uploaded any listening as its current device. */
+    /** Whether this phone has uploaded settings as its current device. */
     fun hasSynced(context: Context): Boolean = syncedDir(context).listFiles()?.isNotEmpty() == true
 
-    // ---- Last-uploaded copies ----------------------------------------------
-
     private fun syncedDir(context: Context) = File(context.filesDir, SYNCED_DIR)
-
-    private fun synced(context: Context, month: String): StoredBucket? =
-        File(syncedDir(context), "$month.json").takeIf { it.exists() }
-            ?.let { runCatching { BucketMath.decode(it.readBytes()) }.getOrNull() }
-
-    private fun syncedHash(context: Context, month: String): String? =
-        File(syncedDir(context), "$month.json").takeIf { it.exists() }?.let { BucketMath.hash(it.readBytes()) }
-
-    private fun writeSynced(context: Context, month: String, bytes: ByteArray) {
-        val dir = syncedDir(context).apply { mkdirs() }
-        val temporary = File(dir, "$month.json.tmp")
-        temporary.writeBytes(bytes)
-        val file = File(dir, "$month.json")
-        if (!temporary.renameTo(file)) {
-            file.delete()
-            temporary.renameTo(file)
-        }
-    }
 
     // ---- Bytes --------------------------------------------------------------
 

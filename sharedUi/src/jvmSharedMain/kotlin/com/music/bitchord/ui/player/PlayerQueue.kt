@@ -380,11 +380,6 @@ internal fun InlineQueue(
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
     }
     val keepScroll = remember(listState) { keepScrollInList(listState) }
-    val controlsOnScroll = rememberPlayerControlsOnScroll(
-        enabled = collapsePlayerOnScroll,
-        onReveal = onRevealPlayer,
-        onHide = onHidePlayer,
-    )
     val showHistory by PlayerSettings.showQueueHistory.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
@@ -557,8 +552,7 @@ internal fun InlineQueue(
                     )
                     // Without this the sheet treats the list's leftover scroll as a
                     // drag on itself and slides the whole player away.
-                    .nestedScroll(keepScroll)
-                    .then(if (collapsePlayerOnScroll) Modifier.nestedScroll(controlsOnScroll) else Modifier),
+                    .nestedScroll(keepScroll),
                 contentPadding = PaddingValues(start = PLAYER_GUTTER, end = PLAYER_GUTTER, bottom = footerHeight + playerDeckInset),
             ) {
                 queueHeadingItem(

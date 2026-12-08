@@ -110,29 +110,6 @@ object Http {
     }
     // ---- End temporary instrumentation ----------------------------------
 
-    /**
-     * Adds the WebDAV Basic credential to requests aimed at the configured
-     * server, so both PROPFIND listings and ExoPlayer's media fetches (which
-     * share this client via OkHttpDataSource) authenticate the same way.
-     *
-     * Read off [com.music.bitchord.data.webdav.WebDavAuth] rather than prefs
-     * so the network layer never touches storage: AppSettings publishes here.
-     */
-    private val webDavInterceptor = okhttp3.Interceptor { chain ->
-        val request = chain.request()
-        if (request.header("Authorization") == null &&
-            com.music.bitchord.data.webdav.WebDavAuth.shouldAuthorize(request.url.host)
-        ) {
-            val header = com.music.bitchord.data.webdav.WebDavAuth.authHeader
-            if (!header.isNullOrBlank()) {
-                return@Interceptor chain.proceed(
-                    request.newBuilder().header("Authorization", header).build(),
-                )
-            }
-        }
-        chain.proceed(request)
-    }
-
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -142,21 +119,7 @@ object Http {
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
 
-    /**
-     * Shared transport without ambient WebDAV credentials.
-     *
-     * Untrusted and third-party endpoints must use this client. A hostname that
-     * happens to match the configured WebDAV server must not receive its Basic
-     * credential just because another subsystem is making the request.
-     */
     val transportClient: OkHttpClient = baseClient
 
-    /**
-     * The shared client plus the WebDAV credential for requests aimed at the
-     * configured server. WebDAV listings, its media fetches and WebDAV cover
-     * loads use this client; addon and module endpoints use [transportClient].
-     */
-    val client: OkHttpClient = baseClient.newBuilder()
-        .addInterceptor(webDavInterceptor)
-        .build()
+    val client: OkHttpClient = baseClient
 }

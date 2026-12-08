@@ -1,7 +1,5 @@
 package com.music.bitchord.download
 
-import com.music.bitchord.data.lyrics.WORD_LYRICS_FIELD
-
 import java.io.ByteArrayOutputStream
 
 /**
@@ -163,9 +161,6 @@ object FlacTagger {
             if (artist.isNotBlank()) add("ARTIST=$artist")
             if (!album.isNullOrBlank()) add("ALBUM=$album")
             if (!lyrics.isNullOrBlank()) add("LYRICS=$lyrics")
-            // Beside `LYRICS`, never instead of it: an unknown name is skipped
-            // by every reader, so the portable field stays exactly as it was.
-            if (!wordLyrics.isNullOrBlank()) add("$WORD_LYRICS_FIELD=$wordLyrics")
         }
         if (fields.isEmpty()) return null
 

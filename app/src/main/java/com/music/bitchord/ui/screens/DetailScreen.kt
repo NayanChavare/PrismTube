@@ -129,25 +129,10 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
-import com.music.bitchord.data.LocalGroups
-import com.music.bitchord.data.OfflinePlaylists
-import com.music.bitchord.data.matchesSearch
-import com.music.bitchord.data.sortedForLibrary
-import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.ui.components.CoverPlaceholder
-import com.music.bitchord.data.canvas.AppleArtistArt
 import com.music.bitchord.data.DebugLog as Log
-import com.music.bitchord.data.canvas.AppleArtistArtRepository
-import com.music.bitchord.data.canvas.appleCatalogue
-import com.music.bitchord.data.canvas.ArtistSignature
-import com.music.bitchord.data.canvas.ArtistSignatureRepository
-import com.music.bitchord.data.canvas.SignatureInkTransformation
-import com.music.bitchord.data.canvas.keyColors
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
-import com.music.bitchord.data.canvas.CanvasArtwork
-import com.music.bitchord.data.canvas.CanvasSource
-import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.CARD_ART_PX
@@ -185,7 +170,6 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
-import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlin.math.roundToInt
@@ -349,47 +333,15 @@ fun DetailScreen(
      */
     onToggleSubscription: (() -> Unit)? = null,
     onShortClick: ((List<ShortVideo>, Int) -> Unit)? = null,
-    /** Library state of releases shown as cards on this page, by browse id. */
-    releaseLibrary: Map<String, LibraryState> = emptyMap(),
-    onLoadReleaseLibrary: ((String) -> Unit)? = null,
-    /** Null where saving isn't offered — a guest. */
-    onToggleReleaseLibrary: ((String) -> Unit)? = null,
-    /**
-     * How the track list is ordered — the release's own running order by
-     * default, or alphabetical. Owned by the caller rather than this page
-     * because the control for it lives in the top bar, alongside the account
-     * photo, not in this header.
-     */
     songSort: SongSort = SongSort.DEFAULT,
-    /**
-     * Set when this page is a device folder — Downloads, Local Music and the
-     * like. The header is the same as any playlist's; under it, instead of one
-     * running order, come the folder's Songs / Artists / Albums tabs. See
-     * [LocalFolder].
-     */
-    folder: LocalFolder? = null,
-    /**
-     * Set while this playlist's songs are being rearranged: drawn in place of
-     * the track list, over the same page colour, and handed the page's
-     * [ArtworkPalette] so it reads as this page rather than a sheet over it.
-     */
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
-    // A folder keeps its own sort — the one its top bar menu sets — rather
-    // than the per-page one a release takes.
-    val folderSort = folder?.sort
-    val songs = remember(rawSongs, songSort, folderSort) {
-        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+    val songs = remember(rawSongs, songSort) {
+        rawSongs.sortedForDetail(songSort)
     }
-    // What a numbered row shows regardless of [songSort] — an album's track
-    // numbers are the sleeve's own and must not relabel themselves to match
-    // wherever a sort put the row. An album grouped off a device's files
-    // numbers from its tags where they say, since a release with a track
-    // missing must not renumber the rest.
     val originalTrackNumbers = remember(rawSongs) {
-        val byTag = rawSongs.useTrackTags()
-        rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
+        rawSongs.withIndex().associate { (i, s) -> s.videoId to (i + 1) }
     }
     val isArtist = page.type == BrowseType.ARTIST
     val isYouTubeChannel = isArtist && (
@@ -398,136 +350,24 @@ fun DetailScreen(
             page.channelHandle != null ||
             songs.any { it.isVideo }
         )
-    // Whether the top release card's album is already saved isn't on the shelf
-    // item; it is read off the album once, as soon as the card is known.
-    val topReleaseId = if (isArtist && !isYouTubeChannel) page.sections.topRelease()?.browseId else null
-    LaunchedEffect(topReleaseId) { topReleaseId?.let { onLoadReleaseLibrary?.invoke(it) } }
-    // Apple Music's hero photo and title logo for this artist, found by name and
-    // confirmed by a shared title in both catalogues — so it waits for the
-    // page's songs. Null until (and unless) it arrives; the YouTube header
-    // stands in meanwhile.
-    var appleArt by remember(page.browseId) {
-        mutableStateOf(if (isArtist && !isYouTubeChannel) AppleArtistArtRepository.cached(page.browseId) else null)
-    }
-    val songsLoading = page.songs is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, songsLoading, isYouTubeChannel) {
-        if (isArtist && !isYouTubeChannel && !songsLoading) {
-            appleArt = AppleArtistArtRepository.artFor(page.browseId, page.title) { page.appleCatalogue() } ?: appleArt
-        }
-    }
-    // Secondary provider: handwritten signature from the user's own
-    // artist-signature API. Drawn only when Apple has no title logo.
-    val signatureEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
-    val signatureBaseUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
-    val signatureUpdates by ArtistSignatureRepository.updates.collectAsStateWithLifecycle()
-    var signature by remember(page.browseId) { mutableStateOf<ArtistSignature?>(null) }
-    // Opened from a track, the title is the whole credit ("A, B & C") until the
-    // page loads and swaps in the one artist's name. Searching a credit finds
-    // nobody, so a title that reads as several artists waits for that swap; any
-    // other name starts the moment the page opens.
-    val nameSettled = !page.title.looksLikeCredit() || page.songs !is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, nameSettled, signatureEnabled, signatureBaseUrl, signatureUpdates, isYouTubeChannel) {
-        if (!isArtist || isYouTubeChannel || !nameSettled) return@LaunchedEffect
-        val base = ArtistSignatureRepository.effectiveBaseUrl(signatureEnabled, signatureBaseUrl)
-        if (base == null) {
-            signature = null
-            return@LaunchedEffect
-        }
-        // Bounded retries with backoff: a sleeping self-hosted API needs
-        // ~30-60s to wake (Render free tier), and a single miss here would
-        // otherwise stand until the page is reopened. Genuine misses aren't
-        // cached, so retrying is cheap. Covers roughly a full wake cycle.
-        val backoff = listOf(0L, 5_000L, 15_000L, 30_000L)
-        for (wait in backoff) {
-            if (wait > 0) delay(wait)
-            signature = ArtistSignatureRepository.cached(page.title, base)
-                ?: ArtistSignatureRepository.signatureFor(page.title, base)
-                ?: signature
-            if (signature != null) return@LaunchedEffect
-        }
-    }
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: page.thumbnailUrl,
-        keyColors = appleArt?.keyColors(),
+        imageUrl = page.thumbnailUrl,
     )
 
-    // Narrowing the running order in place — the release equivalent of the
-    // filter box on the Local Music tab, and the one thing a long track list
-    // needs that scrolling can't give it. [searching] says whether it is open;
-    // the text itself is the page's, and goes when the box does: a filter left
-    // on an album that was closed and reopened would be a page that appears to
-    // have lost most of its tracks.
     var query by rememberSaveable(page.browseId) { mutableStateOf("") }
-    // Whether the field still owes the keyboard an appearance. Held here rather
-    // than in the field, which is a row in a lazy list: scrolled out of sight it
-    // is disposed, and a field that asks for focus every time it is composed
-    // would throw the keyboard back up each time it scrolled into view.
     var focusSearch by remember(page.browseId) { mutableStateOf(false) }
     val closeSearch = { onSearchingChange(false) }
-    // Back closes the search first — this handler is registered after the one
-    // that pops the page, so it is the one that answers while it's enabled.
     BackHandler(enabled = searching) { closeSearch() }
 
-    // Each surviving row still knows where it sat in the full running order, so
-    // an album's track numbers stay the album's rather than becoming positions
-    // in the filtered list.
     val matches = remember(songs, query) { songs.matching(query) }
-    // What a tap plays: the filtered set of tracks currently standing in the
-    // list. When no filter is active, matches contains the full running order
-    // and plays the complete release/playlist from the tapped position.
     val queue = remember(matches) { matches.map { it.value } }
     val suggested = remember(page.suggestedSongs, query) {
         page.suggestedSongs.matching(query).map { it.value }
     }
 
-    // A device folder's tab and Downloads selection. The selection answers
-    // Back before the search does: it is registered after it, so it is asked
-    // first while it is on.
-    val folderState = folder?.state
-    val folderGroups = if (folder != null && folderState != null) {
-        rememberLocalFolderGroups(page.browseId, folder, folderState.tab, rawSongs, query)
-    } else {
-        emptyList()
-    }
-    BackHandler(enabled = folderState?.selecting == true) { folderState?.clear() }
-
-    // What marks a row as already downloaded, tinted from the sleeve like the
-    // rest of the page. Null on any page that is itself a reading of this
-    // device — the Downloads folder, one downloaded playlist — where every row
-    // qualifies and the badge would be decoration rather than information.
     val downloadedTint = palette.accent.takeUnless { page.browseId.startsWith("local:") }
 
-    // Animated cover art on the header, the same feature the player has.
-    // Albums only: a playlist's artwork is a collage and an artist page's is a
-    // photograph, and neither is something a label publishes a canvas for.
-    val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val fullBleedArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
-    val prioritizeSpotifyCanvas by AppSettings.effectivePrioritizeSpotifyCanvas.collectAsStateWithLifecycle()
-    val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
-    // The credit line the header shows is the artist as far as the catalogue
-    // services are concerned. A browse card's subtitle sometimes omits it, in
-    // which case the tracks themselves know who it is.
-    val credit = page.headerLines(songs.size).first.ifBlank { songs.firstOrNull()?.artist.orEmpty() }
-    var canvas by remember(page.browseId) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, disableSpotifyCanvas) {
-        // An artist's clip is set below, by the lookup that finds it.
-        if (isArtist) return@LaunchedEffect
-        if (!canvasEnabled || page.type != BrowseType.ALBUM) {
-            canvas = null
-            return@LaunchedEffect
-        }
-        // As on the player: the credit fills in once the tracks load, so this
-        // can run twice. Keep a clip that is already playing if the second
-        // pass comes back empty.
-        if (disableSpotifyCanvas && canvas?.source == CanvasSource.SPOTIFY) canvas = null
-        canvas = CanvasRepository.canvasForAlbum(page.title, credit) ?: canvas
-    }
-    // An artist's clip comes with the same Apple lookup as its photograph.
-    val artistVideo = appleArt?.videoUrl
-    LaunchedEffect(artistVideo, canvasEnabled) {
-        if (isArtist) canvas = artistVideo?.takeIf { canvasEnabled }?.let { CanvasArtwork(url = it) }
-    }
-    val visibleCanvas = canvas?.takeIf { !disableSpotifyCanvas || it.source != CanvasSource.SPOTIFY }
 
     // Opening the search carries the page up to it, so the field lands just
     // clear of the frosted bar with the tracks under it rather than at the foot
@@ -604,10 +444,8 @@ fun DetailScreen(
                     PageBackground(
                         page = page,
                         palette = palette,
-                        canvas = visibleCanvas,
                         artHeight = artHeight,
                         listState = listState,
-                        heroUrl = appleArt?.heroUrl,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -623,21 +461,20 @@ fun DetailScreen(
                 ) {
             item(key = "header") {
                 if (isArtist) {
-                    ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
+                    ArtistHeader(page = page, palette = palette, artHeight = artHeight)
                 } else {
                     ReleaseHeader(
                         page = page,
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
-                        canvas = visibleCanvas,
                         songs = songs,
                         onPlay = { onPlay(songs) },
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
-                        onArtistClick = onArtistClick.takeIf { folder == null },
+                        onArtistClick = onArtistClick,
                         onToggleLibrary = onToggleLibrary,
-                        onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
+                        onDownloadAll = null,
                     )
                 }
             }
@@ -666,7 +503,6 @@ fun DetailScreen(
                         subscription = page.subscription?.takeIf { onToggleSubscription != null },
                         onToggleSubscription = onToggleSubscription,
                         bottomSpace = 22.dp,
-                        playColor = appleArt?.keyColor?.let { Color(it) },
                     )
                 }
             }
@@ -680,10 +516,8 @@ fun DetailScreen(
                         palette = palette,
                         onClick = { onSectionItemClick(topRelease) },
                         onLongPress = onSectionItemLongPress?.let { { it(topRelease) } },
-                        saved = topRelease.browseId?.let { releaseLibrary[it]?.saved },
-                        onToggleSaved = onToggleReleaseLibrary?.let { toggle ->
-                            topRelease.browseId?.let { id -> { toggle(id) } }
-                        },
+                        saved = null,
+                        onToggleSaved = null,
                     )
                 }
             }
@@ -698,10 +532,8 @@ fun DetailScreen(
             // empty still gets the section for them.
             val hasStats = isArtist &&
                 (page.subscriberCountText != null || page.monthlyListenerCount != null)
-            // The header holds Apple's logo here, so the ink goes at the foot of the page instead.
-            val aboutSignature = if (isArtist && appleArt?.logoUrl != null) signature else null
             val showAbout = (!description.isNullOrBlank() &&
-                (page.type == BrowseType.ALBUM || isArtist)) || hasStats || aboutSignature != null
+                (page.type == BrowseType.ALBUM || isArtist)) || hasStats
             fun LazyListScope.aboutItem() {
                 if (!showAbout) return
                 item(key = "about") {
@@ -725,16 +557,6 @@ fun DetailScreen(
                         } else {
                             null
                         },
-                        footer = aboutSignature?.let { sig ->
-                            {
-                                AboutSignature(
-                                    signature = sig,
-                                    name = page.title,
-                                    palette = palette,
-                                    horizontalPadding = ARTIST_CONTENT_GUTTER,
-                                )
-                            }
-                        },
                     )
                     }
                 }
@@ -744,22 +566,7 @@ fun DetailScreen(
             when (val state = page.songs) {
                 is UiState.Loading -> detailSkeleton(isArtist)
                 is UiState.Error -> item { MessageState(state.message) }
-                is UiState.Success -> if (folder != null && folderState != null) {
-                    localFolderItems(
-                        folder = folder,
-                        state = folderState,
-                        songs = queue,
-                        groups = folderGroups,
-                        query = query,
-                        columns = gridColumns,
-                        palette = palette,
-                        currentSong = currentSong,
-                        isPlaying = isPlaying,
-                        onSongClick = onSongClick,
-                        onSongLongPress = onSongLongPress,
-                        onSongSwipe = onSongSwipe,
-                    )
-                } else if (isArtist && !state.data.all { it.isVideo }) {
+                is UiState.Success -> if (isArtist && !state.data.all { it.isVideo }) {
                     // An artist's full song list would bury the album shelves, so
                     // it pages sideways four at a time and stops at twenty.
                     item {
@@ -915,17 +722,6 @@ fun DetailScreen(
             if (isArtist) aboutItem()
         }
 
-                if (folder != null && folderState != null && folderState.selecting) {
-                    LocalFolderSelectionBar(
-                        folder = folder,
-                        state = folderState,
-                        songs = songs,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = topBarContentPadding(), start = PAGE_GUTTER, end = PAGE_GUTTER),
-                    )
-                }
-
     }
 } else {
     ArtistShelfGridPage(
@@ -960,7 +756,6 @@ private fun ReleaseHeader(
      * one. Everything under it is unchanged.
      */
     fullBleed: Boolean,
-    canvas: CanvasArtwork?,
     songs: List<Song>,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
@@ -1000,7 +795,6 @@ private fun ReleaseHeader(
                     }
                     .aspectRatio(1f),
             ) {
-                var canvasCover by remember(canvas) { mutableStateOf(0f) }
                 AsyncImage(
                     model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
                     contentDescription = null,
@@ -1008,18 +802,11 @@ private fun ReleaseHeader(
                     onState = { artFailed = it is AsyncImagePainter.State.Error },
                     modifier = Modifier
                         .matchParentSize()
-                        // The mask below erases part of what this layer drew,
-                        // which it can only do in a buffer of its own.
                         .graphicsLayer {
                             compositingStrategy = CompositingStrategy.Offscreen
-                            // Hand off to the clip so its dissolve reveals the
-                            // page colour, not the still sleeve underneath.
-                            alpha = 1f - canvasCover
                         }
                         .drawWithContent {
                             drawContent()
-                            // The player banner's dissolve, along smootherstep so
-                            // neither end of it shows as a line.
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
@@ -1034,17 +821,6 @@ private fun ReleaseHeader(
                         }
                         .background(palette.elevated),
                 )
-                // Beside the still rather than inside its layer: a clip's
-                // TextureView takes no Compose mask, so it dissolves itself.
-                canvas?.let { clip ->
-                    CanvasArtworkPlayer(
-                        canvas = clip,
-                        isPlaying = true,
-                        bottomFade = FULL_BLEED_FADE_FRACTION,
-                        onCoverChanged = { canvasCover = it },
-                        modifier = Modifier.matchParentSize(),
-                    )
-                }
             }
         } else Box(
             Modifier
@@ -1073,16 +849,6 @@ private fun ReleaseHeader(
                 onState = { artFailed = it is AsyncImagePainter.State.Error },
                 modifier = Modifier.matchParentSize(),
             )
-            // Animated cover art, inside the same frame. Always running:
-            // unlike the player's sleeve there is no transport here to follow,
-            // and the page is only up while it's being read.
-            canvas?.let { clip ->
-                CanvasArtworkPlayer(
-                    canvas = clip,
-                    isPlaying = true,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1364,7 +1130,11 @@ internal fun List<Song>.sortedForDetail(sort: SongSort): List<Song> = when (sort
 internal fun List<Song>.matching(query: String): List<IndexedValue<Song>> {
     val all = withIndex().toList()
     if (query.isBlank()) return all
-    return all.filter { (_, song) -> song.matchesSearch(query) }
+    return all.filter { (_, song) ->
+        song.title.contains(query, ignoreCase = true) ||
+            song.artist.contains(query, ignoreCase = true) ||
+            song.albumName?.contains(query, ignoreCase = true) == true
+    }
 }
 
 /**
@@ -1381,114 +1151,10 @@ private fun ArtistHeader(
     page: DetailPage,
     palette: ArtworkPalette,
     artHeight: Dp,
-    appleArt: AppleArtistArt?,
-    signature: ArtistSignature?,
 ) {
     Box(Modifier.fillMaxWidth()) {
         Spacer(Modifier.fillMaxWidth().height(artHeight + HEADER_DROP - ARTIST_HEADER_LIFT))
-        val logoUrl = appleArt?.logoUrl
-        // Secondary provider: drawn only when Apple has no title logo.
-        val signatureUrl = signature?.imageUrl.takeIf { logoUrl == null }
-        val imageUrl = logoUrl ?: signatureUrl
-        // Signature vectors are dark ink on transparency — over a dark artist
-        // photo they vanish, so they are tinted white like the web UI's
-        // inverted plate. Scanned photos (jpeg/png) keep their own pixels:
-        // tinting an opaque light scan would flatten it into a white blob.
-        val tint = if (logoUrl == null && signature?.format == "svg") {
-            ColorFilter.tint(Color.White)
-        } else {
-            null
-        }
-        // Whether the logo has actually been drawn. Until it has — a first fetch
-        // of an Apple logo is a few hundred KB the CDN may still be resizing — the
-        // name stands in for it, so the header is never left with nothing in it.
-        var logoShown by remember(imageUrl) { mutableStateOf(false) }
-        if (imageUrl != null) {
-            val context = LocalPlatformContext.current
-            var attempt by remember(imageUrl) { mutableIntStateOf(0) }
-            var failed by remember(imageUrl) { mutableStateOf(false) }
-            val isSignatureSvg = logoUrl == null && signature?.format == "svg"
-            // Scanned paper (jpeg/png) goes through the ink transformation
-            // (white paper to transparency, strokes to white); vectors are
-            // tinted at draw time instead.
-            val isSignatureScan = logoUrl == null && signature != null && !isSignatureSvg
-            val aspect = (if (logoUrl != null) appleArt?.logoAspect else signature?.aspect)
-                ?.coerceIn(0.4f, 6f) ?: 1f
-            // Remembered, and at the size the URL already names: nothing about the
-            // load waits on layout to decide how big to decode, and a recomposition
-            // can't hand Coil a new request that cancels the one in flight.
-            // Vectors decode small (Charlie Puth's is 213px) and would upscale
-            // ~3x into a blur, so SVGs render large; rasters keep ORIGINAL
-            // since decoding past their pixels only spends memory.
-            val request = remember(imageUrl, attempt) {
-                ImageRequest.Builder(context).data(imageUrl).apply {
-                    if (isSignatureSvg) {
-                        size(SVG_DECODE_WIDTH, (SVG_DECODE_WIDTH / aspect).roundToInt())
-                    } else {
-                        size(coil3.size.Size.ORIGINAL)
-                    }
-                    if (isSignatureScan) transformations(SignatureInkTransformation)
-                }.build()
-            }
-            // A dropped fetch gets two more tries before the name is left in place.
-            LaunchedEffect(failed) {
-                if (failed && attempt < LOGO_RETRIES) {
-                    delay(LOGO_RETRY_DELAY_MS)
-                    failed = false
-                    attempt++
-                }
-            }
-            // Apple's own title logo stands in for the name, laid over its photo.
-            // Capped in height as well as width: a logo set on two or three
-            // lines is nearly square, and by width alone it would swallow the
-            // photograph it is meant to sit on. A signature is a panoramic ink
-            // strip and reads best smaller than a title logo.
-            val isSignature = logoUrl == null && signature != null
-            val sizeFactor = if (isSignature) SIGNATURE_SCALE else 1f
-            val maxLogoHeight = artHeight * ARTIST_LOGO_MAX_HEIGHT * sizeFactor
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-            AsyncImage(
-                model = request,
-                contentDescription = page.title,
-                contentScale = ContentScale.Fit,
-                colorFilter = tint,
-                onState = { state ->
-                    when (state) {
-                        is AsyncImagePainter.State.Success -> logoShown = true
-                        is AsyncImagePainter.State.Error -> {
-                            val cause = (state as? AsyncImagePainter.State.Error)
-                                ?.result?.throwable?.let { "${it.javaClass.simpleName}: ${it.message}" }
-                            Log.d("ArtistHeader", "image load failed: $imageUrl attempt $attempt cause=$cause")
-                            failed = true
-                        }
-                        else -> Unit
-                    }
-                },
-                modifier = Modifier
-                    .padding(top = 14.dp, bottom = if (isSignature) 6.dp else 20.dp)
-                    // Sized from the incoming width in layout rather than through a
-                    // BoxWithConstraints, which would subcompose the image.
-                    .layout { measurable, constraints ->
-                        val widest = constraints.maxWidth * ARTIST_LOGO_WIDTH * sizeFactor
-                        val height = minOf(widest / aspect, maxLogoHeight.toPx()).roundToInt()
-                        val width = (height * aspect).roundToInt()
-                        val placeable = measurable.measure(Constraints.fixed(width, height))
-                        layout(width, height) { placeable.place(0, 0) }
-                    },
-            )
-            if (isSignature && logoShown) {
-                SignedByCaption(
-                    name = page.title,
-                    palette = palette,
-                    modifier = Modifier.padding(horizontal = HEADER_GUTTER).padding(bottom = 20.dp),
-                )
-            }
-            }
-        }
-        if (!logoShown) Text(
+        Text(
             text = page.title,
             style = MaterialTheme.typography.displayLarge,
             color = palette.onBackground,
@@ -1497,9 +1163,6 @@ private fun ArtistHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                // Bottom is half the top inset — the stats pills (or, absent
-                // those, the action row) sit closer under the name than the
-                // name sits under the artwork.
                 .padding(start = HEADER_GUTTER, end = HEADER_GUTTER, top = 14.dp, bottom = 7.dp),
         )
     }
@@ -1525,18 +1188,14 @@ private fun ArtistHeader(
 private fun PageBackground(
     page: DetailPage,
     palette: ArtworkPalette,
-    canvas: CanvasArtwork?,
     artHeight: Dp,
     listState: LazyListState,
-    heroUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    // Not under a canvas: a still blurred over the foot of a moving clip would
-    // freeze the bottom of the video into the wrong picture.
-    val softenFoot = canvas == null && !reduceDynamicBlur &&
+    val softenFoot = !reduceDynamicBlur &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val art = heroUrl ?: page.thumbnailUrl.artworkAt(HEADER_ART_PX)
+    val art = page.thumbnailUrl.artworkAt(HEADER_ART_PX)
 
     Box(modifier.clipToBounds()) {
         Box(
@@ -1553,18 +1212,6 @@ private fun PageBackground(
                     .matchParentSize()
                     .background(palette.elevated),
             )
-
-            // Above the still art but below the scrim, so the scrim that
-            // settles the header into the page still sits over it. Always
-            // running: unlike the player's sleeve there is no transport here
-            // to follow, and the page is only up while it's being read.
-            canvas?.let { clip ->
-                CanvasArtworkPlayer(
-                    canvas = clip,
-                    isPlaying = true,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
 
             // The same sleeve, blurred and faded in over the lower half, so the
             // picture loses its detail before it loses its colour — a merge
@@ -1952,50 +1599,6 @@ private fun SignedByCaption(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
-}
-
-/**
- * The handwritten signature with its signed-by line, closing the About section of an artist whose
- * header already carries Apple's title logo.
- */
-@Composable
-private fun AboutSignature(
-    signature: ArtistSignature,
-    name: String,
-    palette: ArtworkPalette,
-    horizontalPadding: Dp,
-) {
-    val context = LocalPlatformContext.current
-    val isSvg = signature.format == "svg"
-    val aspect = signature.aspect.coerceIn(0.4f, 6f)
-    val request = remember(signature.imageUrl) {
-        ImageRequest.Builder(context).data(signature.imageUrl).apply {
-            if (isSvg) {
-                size(SVG_DECODE_WIDTH, (SVG_DECODE_WIDTH / aspect).roundToInt())
-            } else {
-                size(coil3.size.Size.ORIGINAL)
-                transformations(SignatureInkTransformation)
-            }
-        }.build()
-    }
-    var loaded by remember(signature.imageUrl) { mutableStateOf(false) }
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        AsyncImage(
-            model = request,
-            contentDescription = name,
-            contentScale = ContentScale.Fit,
-            colorFilter = if (isSvg) ColorFilter.tint(Color.White) else null,
-            onState = { if (it is AsyncImagePainter.State.Success) loaded = true },
-            modifier = Modifier
-                .padding(top = 20.dp, bottom = 6.dp)
-                .height(ABOUT_LOGO_HEIGHT)
-                .aspectRatio(aspect),
-        )
-        if (loaded) SignedByCaption(name = name, palette = palette, textAlign = TextAlign.Start)
-    }
 }
 
 @Composable
@@ -2507,13 +2110,8 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
     // An artist grouped out of a device folder is a plain track list, not an
     // artist page, but it is still billed as the artist it is.
     // A device directory plays like a playlist, but it is billed as a folder.
-    val localKind = when {
-        LocalGroups.isArtist(browseId) -> stringResource(R.string.artist)
-        LocalGroups.isDirectory(browseId) -> stringResource(R.string.folder)
-        else -> null
-    }
     val meta = listOfNotNull(
-        (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
+        (kind ?: type.localizedLabel())?.capitalizeWords(),
         year,
         trackCount.takeIf { it > 0 }?.let {
             pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
@@ -2524,10 +2122,8 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
 }
 
 /** The glyph on a release page's placeholder sleeve: what kind of thing has no cover. */
-private fun DetailPage.placeholderIcon(): ImageVector = deviceFolderIcon(browseId) ?: when {
-    LocalGroups.isArtist(browseId) -> Icons.Rounded.Person
-    OfflinePlaylists.isLikedPage(browseId) -> Icons.Rounded.Favorite
-    LocalGroups.isDirectory(browseId) -> Icons.Rounded.Folder
+private fun DetailPage.placeholderIcon(): ImageVector = when {
+    browseId == "LM" -> Icons.Rounded.Favorite
     type == BrowseType.ALBUM -> Icons.Rounded.Album
     type == BrowseType.PLAYLIST -> Icons.AutoMirrored.Rounded.QueueMusic
     else -> BitChordIcons.MusicNote

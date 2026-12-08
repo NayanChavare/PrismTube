@@ -28,6 +28,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -44,7 +45,6 @@ import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
-import com.music.bitchord.playback.MusicOnlyPlayback
 import com.music.bitchord.playback.SabrDataSource
 import com.music.bitchord.playback.pip.PipController
 import com.music.bitchord.playback.toSong
@@ -86,18 +86,23 @@ object MusicVideoEngine {
 
     /** Past this the picture jumps to the audio; smaller drift is corrected smoothly by rate nudge. */
     private const val SEEK_DRIFT_MS = 3_000L
+    private const val LIVE_SEEK_DRIFT_MS = 1_200L
     private const val HARD_RESEEK_DRIFT_MS = 5_000L
     // Binder IPC + AudioTrack latency jitters normally; avoid speed-nudging on noise so
     // hardware decoders maintain steady 60fps pacing without dropping frames.
     private const val IGNORE_DRIFT_MS = 120L
     private const val SYNC_EVERY_MS = 400L
     private const val IDLE_SYNC_MS = 1_500L
-    private const val LIVE_SYNC_MS = 2_500L
+    private const val LIVE_SYNC_MS = 1_500L
 
     /** No second seek inside this, while the first is still landing. */
     private const val SEEK_COOLDOWN_MS = 1_500L
+    private const val LIVE_SEEK_COOLDOWN_MS = 3_500L
+    private const val REBUFFER_HOLD_GRACE_MS = 350L
     private const val BUFFERING_SEEK_GRACE_MS = 3_500L
-    private const val BUFFER_STALL_RELOAD_MS = 8_000L
+    private const val BUFFER_STALL_STEP_DOWN_MS = 5_000L
+    private const val BUFFER_STALL_RELOAD_MS = 10_000L
+    private const val INITIAL_HOLD_TIMEOUT_MS = 12_000L
     private const val MAX_TRANSIENT_RETRIES = 2
 
     /** How long the picture outlives its last surface: a rotation, a sheet reopened. */
@@ -135,6 +140,10 @@ object MusicVideoEngine {
     private var awaitingFirstFrameForId: String? = null
     @Volatile
     private var holdHadPlayIntent: Boolean = false
+    @Volatile
+    private var pausedForVideoBuffering: Boolean = false
+    @Volatile
+    private var bufferHoldHadPlayIntent: Boolean = false
     private var pendingHoldPauses: Int = 0
 
     private fun canPlayWith(audio: Player): Boolean =
@@ -187,9 +196,6 @@ object MusicVideoEngine {
                 player?.let { setSpeed(it, targetSpeed) }
             }
         }
-        scope.launch {
-            AppSettings.preferMusicOnly.drop(1).collect { refresh() }
-        }
     }
 
     private val _shownVideoId = MutableStateFlow<String?>(null)
@@ -214,6 +220,7 @@ object MusicVideoEngine {
 
     /** Videos whose held height wouldn't decode here, played at [AUTO_HEIGHT] instead. */
     private val stepDown = HashSet<String>()
+    private val slowNetworkCap = HashMap<String, Int>()
 
     private val _playing = MutableStateFlow(false)
 
@@ -242,14 +249,19 @@ object MusicVideoEngine {
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val activeId = controller?.currentMediaItem?.mediaId
-            if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
+            val holdingStart = activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId
+            val holdingRebuffer = pausedForVideoBuffering && activeId != null && loadedId == activeId
+            if (holdingStart || holdingRebuffer) {
                 if (playWhenReady) {
-                    holdHadPlayIntent = true
+                    if (holdingStart) holdHadPlayIntent = true
+                    if (holdingRebuffer) bufferHoldHadPlayIntent = true
                     controller?.let(::pauseAudioForHold)
                 } else if (pendingHoldPauses > 0) {
                     pendingHoldPauses--
                 } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
                     holdHadPlayIntent = false
+                    bufferHoldHadPlayIntent = false
+                    pausedForVideoBuffering = false
                 }
             } else if (!playWhenReady && pendingHoldPauses > 0) {
                 pendingHoldPauses--
@@ -268,7 +280,11 @@ object MusicVideoEngine {
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val activeId = controller?.currentMediaItem?.mediaId
-            if (isPlaying && activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) {
+            if (isPlaying && activeId != null && (
+                    (awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) ||
+                    (pausedForVideoBuffering && loadedId == activeId)
+                )
+            ) {
                 controller?.let(::pauseAudioForHold)
                 return
             }
@@ -278,10 +294,13 @@ object MusicVideoEngine {
         override fun onPlaybackStateChanged(playbackState: Int) {
             val audio = controller ?: return
             val activeId = audio.currentMediaItem?.mediaId
-            if (activeId != null && awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId &&
-                canPlayWith(audio)
+            if (activeId != null && (
+                    (awaitingFirstFrameForId == activeId && _shownVideoId.value != activeId) ||
+                    (pausedForVideoBuffering && loadedId == activeId)
+                ) && canPlayWith(audio)
             ) {
-                holdHadPlayIntent = true
+                if (awaitingFirstFrameForId == activeId) holdHadPlayIntent = true
+                if (pausedForVideoBuffering) bufferHoldHadPlayIntent = true
                 pauseAudioForHold(audio)
                 return
             }
@@ -341,13 +360,25 @@ object MusicVideoEngine {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            val id = loadedId
             if (playbackState == Player.STATE_BUFFERING) {
                 if (bufferingSinceMs == 0L) bufferingSinceMs = System.currentTimeMillis()
+                val audio = controller
+                if (id != null && surfaces.isNotEmpty() && awaitingFirstFrameForId != id &&
+                    audio != null && audio.currentMediaItem?.mediaId == id && canPlayWith(audio)
+                ) {
+                    // Defer pausing audio by REBUFFER_HOLD_GRACE_MS so brief keyframe seeks
+                    // settle without micro-pausing audio; real stalls hold audio on the next sync tick.
+                    startSync()
+                }
                 return
             }
             bufferingSinceMs = 0L
             if (playbackState == Player.STATE_READY) {
-                if (loadedId != null && controller?.let(::canPlayWith) == true) {
+                if (pausedForVideoBuffering) {
+                    releaseVideoBufferHold(id)
+                }
+                if (id != null && controller?.let(::canPlayWith) == true) {
                     sync()
                     startSync()
                 }
@@ -462,6 +493,7 @@ object MusicVideoEngine {
                     }
                     boundView?.let { old -> currentPlayer?.clearVideoTextureView(old) }
                     boundView = null
+                    releaseVideoBufferHold(loadedId)
                     releaseJob = scope.launch {
                         delay(RELEASE_GRACE_MS)
                         if (surfaces.isEmpty()) unload()
@@ -492,14 +524,16 @@ object MusicVideoEngine {
         }
     }
 
-    private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context)
+    private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
         .setLoadControl(
             DefaultLoadControl.Builder()
-                // Start fast (250ms) while building a 25-50s cushion so CDN hiccups don't stall playback.
-                .setBufferDurationsMs(25_000, 50_000, 250, 1_000)
+                // Start fast (500ms) with a 25-50s cushion and 2.5s post-rebuffer threshold
+                // so weak networks build enough headroom instead of micro-stuttering.
+                .setBufferDurationsMs(25_000, 50_000, 500, 2_500)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
+        .setWakeMode(C.WAKE_MODE_NONE)
         .build()
         .apply {
             volume = 0f
@@ -525,7 +559,7 @@ object MusicVideoEngine {
     private fun wanted(): Song? {
         val song = controller?.currentMediaItem?.toSong() ?: return null
         return song.takeIf {
-            it.isVideo && it.videoId !in noPicture && MusicOnlyPlayback.showsPicture(it.videoId)
+            it.isVideo && it.videoId !in noPicture
         }
     }
 
@@ -535,7 +569,7 @@ object MusicVideoEngine {
      * ahead of the first rendered video frame.
      */
     fun prewarmForVideo(context: Context, videoId: String) {
-        if (videoId in noPicture || !MusicOnlyPlayback.showsPicture(videoId)) return
+        if (videoId in noPicture) return
         releaseJob?.cancel()
         ensurePlayer(context.applicationContext)
         MorpheStreamResolver.prewarmVideo(videoId, capFor(videoId))
@@ -570,10 +604,47 @@ object MusicVideoEngine {
         }
         holdTimeoutJob?.cancel()
         holdTimeoutJob = scope.launch {
-            delay(3_000L)
-            if (awaitingFirstFrameForId == videoId) {
+            delay(INITIAL_HOLD_TIMEOUT_MS)
+            if (awaitingFirstFrameForId == videoId && loadJob == null &&
+                player?.playbackState != Player.STATE_BUFFERING
+            ) {
                 releaseAudioHold(videoId)
             }
+        }
+    }
+
+    private fun releaseVideoBufferHold(videoId: String?) {
+        if (!pausedForVideoBuffering) return
+        val resumePlay = bufferHoldHadPlayIntent
+        pausedForVideoBuffering = false
+        bufferHoldHadPlayIntent = false
+        pendingHoldPauses = 0
+        val audio = controller ?: return
+        val exo = player
+        val now = System.currentTimeMillis()
+        if (exo != null && videoId != null && loadedId == videoId) {
+            if (!loadedIsLive) {
+                val pos = audio.currentPosition.coerceAtLeast(0L)
+                if (abs(exo.currentPosition - pos) > SEEK_DRIFT_MS &&
+                    exo.playbackState == Player.STATE_READY &&
+                    now - lastSeekAt > SEEK_COOLDOWN_MS
+                ) {
+                    seek(exo, pos)
+                }
+            } else if (exo.playbackState == Player.STATE_READY) {
+                computeLiveSync(audio, exo)?.let { live ->
+                    if (abs(live.driftMs) > LIVE_SEEK_DRIFT_MS &&
+                        live.seekTargetMs != null &&
+                        now - lastSeekAt > LIVE_SEEK_COOLDOWN_MS
+                    ) {
+                        seek(exo, live.seekTargetMs)
+                    }
+                }
+            }
+            exo.playWhenReady = resumePlay
+        }
+        if (resumePlay && audio.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+            audio.play()
         }
     }
 
@@ -609,6 +680,7 @@ object MusicVideoEngine {
         val id = loadedId ?: return
         streams.remove(id)
         stepDown.remove(id)
+        slowNetworkCap.remove(id)
         load(id)
     }
 
@@ -618,6 +690,7 @@ object MusicVideoEngine {
         val id = loadedId ?: return
         streams.remove(id)
         stepDown.remove(id)
+        slowNetworkCap.remove(id)
         load(id)
     }
 
@@ -629,8 +702,12 @@ object MusicVideoEngine {
         } else {
             AppSettings.videoQualityWifi.value.maxHeight ?: AUTO_HEIGHT
         }
-        val held = _quality.value.held ?: return configured
-        return if (videoId in stepDown) minOf(held, AUTO_HEIGHT) else held
+        val held = _quality.value.held
+        if (held != null) {
+            return if (videoId in stepDown) minOf(held, AUTO_HEIGHT) else held
+        }
+        val adaptiveCap = slowNetworkCap[videoId]?.let { minOf(configured, it) } ?: configured
+        return if (videoId in stepDown) minOf(adaptiveCap, AUTO_HEIGHT) else adaptiveCap
     }
 
     /** A refusal from googlevideo itself, as opposed to a decoder or network failure. */
@@ -734,10 +811,18 @@ object MusicVideoEngine {
         val audio = controller ?: return
         val exo = player ?: return
         val pos = audio.currentPosition.coerceAtLeast(0L)
-        if (!loadedIsLive && abs(exo.currentPosition - pos) > 150L) {
-            exo.seekTo(pos)
+        if (!loadedIsLive) {
+            if (abs(exo.currentPosition - pos) > SEEK_DRIFT_MS) {
+                seek(exo, pos)
+            }
+        } else if (exo.playbackState == Player.STATE_READY && audio.isPlaying) {
+            computeLiveSync(audio, exo)?.let { live ->
+                if (abs(live.driftMs) > LIVE_SEEK_DRIFT_MS && live.seekTargetMs != null) {
+                    seek(exo, live.seekTargetMs)
+                }
+            }
         }
-        exo.playWhenReady = true
+        exo.playWhenReady = if (loadedIsLive) audio.isPlaying else true
         if (resumePlay &&
             audio.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
             ((loadedId == videoId && exo.playbackState != Player.STATE_IDLE) ||
@@ -745,6 +830,7 @@ object MusicVideoEngine {
         ) {
             audio.play()
         }
+        if (loadedIsLive) startSync()
     }
 
     private fun cachedStream(videoId: String, cap: Int): MorpheStreamResolver.VideoStream? {
@@ -768,6 +854,7 @@ object MusicVideoEngine {
             holdTimeoutJob = null
             awaitingFirstFrameForId = null
             holdHadPlayIntent = false
+            releaseVideoBufferHold(loadedId)
             pendingHoldPauses = 0
         }
         syncJob?.cancel()
@@ -799,31 +886,146 @@ object MusicVideoEngine {
         }
     }
 
+    private val audioWindow = Timeline.Window()
+    private val exoWindow = Timeline.Window()
+
+    private class LiveSync(val driftMs: Long, val seekTargetMs: Long?)
+
+    /**
+     * Computes live A/V drift (`exo - audio`, positive = video ahead) and the seek target in `exo`'s
+     * timeline using UTC `windowStartTimeMs` (shared across identical DASH MPDs and PDT HLS
+     * playlists) with a fallback to live offset / live window distance.
+     */
+    private fun computeLiveSync(audio: Player, exo: ExoPlayer): LiveSync? {
+        val id = loadedId ?: return null
+        if (audio.currentMediaItem?.mediaId != id) return null
+        val audioTl = audio.currentTimeline
+        val exoTl = exo.currentTimeline
+        if (audioTl.isEmpty || exoTl.isEmpty) return null
+        val audioIdx = audio.currentMediaItemIndex
+        val exoIdx = exo.currentMediaItemIndex
+        if (audioIdx !in 0 until audioTl.windowCount || exoIdx !in 0 until exoTl.windowCount) return null
+        audioTl.getWindow(audioIdx, audioWindow)
+        exoTl.getWindow(exoIdx, exoWindow)
+        if (!(audioWindow.isLive() || audioWindow.isDynamic) || !(exoWindow.isLive() || exoWindow.isDynamic)) {
+            return null
+        }
+        val audioPos = audio.currentPosition
+        val exoPos = exo.currentPosition
+        if (audioPos < 0L || exoPos < 0L || audioPos == C.TIME_UNSET || exoPos == C.TIME_UNSET) return null
+
+        val driftMs: Long
+        val rawTargetMs: Long
+        val audioStart = audioWindow.windowStartTimeMs
+        val exoStart = exoWindow.windowStartTimeMs
+        if (audioStart != C.TIME_UNSET && exoStart != C.TIME_UNSET) {
+            val audioEpochMs = audioStart + audioPos
+            val exoEpochMs = exoStart + exoPos
+            driftMs = exoEpochMs - audioEpochMs
+            rawTargetMs = audioEpochMs - exoStart
+        } else {
+            val audioOffset = audio.currentLiveOffset
+            val exoOffset = exo.currentLiveOffset
+            if (audioOffset != C.TIME_UNSET && exoOffset != C.TIME_UNSET) {
+                driftMs = audioOffset - exoOffset
+                rawTargetMs = exoPos - driftMs
+            } else {
+                val audioDur = audioWindow.durationMs
+                val exoDur = exoWindow.durationMs
+                if (audioDur <= 0L || audioDur == C.TIME_UNSET || exoDur <= 0L || exoDur == C.TIME_UNSET) return null
+                driftMs = (audioDur - audioPos) - (exoDur - exoPos)
+                rawTargetMs = exoPos - driftMs
+            }
+        }
+        val exoDur = exoWindow.durationMs
+        val seekTargetMs = if (exoDur != C.TIME_UNSET && exoDur > 2_500L) {
+            val clamped = rawTargetMs.coerceIn(500L, (exoDur - 1_500L).coerceAtLeast(500L))
+            if (abs(clamped - exoPos) > 500L) clamped else null
+        } else if (rawTargetMs >= 0L && abs(rawTargetMs - exoPos) > 500L) {
+            rawTargetMs
+        } else {
+            null
+        }
+        return LiveSync(driftMs = driftMs, seekTargetMs = seekTargetMs)
+    }
+
     /** Holds the picture to the audio: same play state, same rate, the same moment. */
     private fun sync(forceSeek: Boolean = false, targetOverrideMs: Long? = null): Long {
         val audio = controller ?: return IDLE_SYNC_MS
         val exo = player ?: return IDLE_SYNC_MS
         val id = loadedId ?: return IDLE_SYNC_MS
         if (exo.playbackState == Player.STATE_IDLE) return IDLE_SYNC_MS
-        if (loadedIsLive) {
-            val shouldPlayLive = canPlayWith(audio)
-            exo.playWhenReady = shouldPlayLive
-            if (!shouldPlayLive) {
-                syncJob?.cancel()
-                syncJob = null
-            }
-            return LIVE_SYNC_MS
-        }
         if (awaitingFirstFrameForId == id) return SYNC_EVERY_MS
         val speed = audio.playbackParameters.speed
         val audioPos = (targetOverrideMs ?: audio.currentPosition).coerceAtLeast(0L)
         val now = System.currentTimeMillis()
+        if (exo.playbackState == Player.STATE_BUFFERING) {
+            if (bufferingSinceMs == 0L) bufferingSinceMs = now
+            val bufferingElapsed = now - bufferingSinceMs
+            if (surfaces.isNotEmpty() &&
+                audio.currentMediaItem?.mediaId == id &&
+                canPlayWith(audio) &&
+                !pausedForVideoBuffering &&
+                bufferingElapsed >= REBUFFER_HOLD_GRACE_MS
+            ) {
+                pausedForVideoBuffering = true
+                bufferHoldHadPlayIntent = true
+                pauseAudioForHold(audio)
+            }
+            exo.playWhenReady = pausedForVideoBuffering || canPlayWith(audio)
+            if (_quality.value.held == null && loadedCap > METERED_HEIGHT && bufferingElapsed > BUFFER_STALL_STEP_DOWN_MS) {
+                TrackLog.w(TAG, "video: slow network (${loadedCap}p stalled); stepping down to ${METERED_HEIGHT}p", about = id)
+                slowNetworkCap[id] = METERED_HEIGHT
+                streams.remove(id)
+                load(id)
+                return SYNC_EVERY_MS
+            }
+            if (!loadedIsLive) {
+                val bufferingDrift = abs(exo.currentPosition - audioPos)
+                if ((forceSeek || (!pausedForVideoBuffering && bufferingElapsed > BUFFERING_SEEK_GRACE_MS && bufferingDrift > HARD_RESEEK_DRIFT_MS)) &&
+                    (forceSeek || now - lastSeekAt > 400L)
+                ) {
+                    seek(exo, audioPos)
+                    return SYNC_EVERY_MS
+                }
+            } else {
+                val live = computeLiveSync(audio, exo)
+                if (live != null &&
+                    live.seekTargetMs != null &&
+                    (forceSeek || (!pausedForVideoBuffering && bufferingElapsed > BUFFERING_SEEK_GRACE_MS && abs(live.driftMs) > HARD_RESEEK_DRIFT_MS)) &&
+                    (forceSeek || now - lastSeekAt > LIVE_SEEK_COOLDOWN_MS)
+                ) {
+                    seek(exo, live.seekTargetMs)
+                    return SYNC_EVERY_MS
+                }
+            }
+            if (bufferingSinceMs > 0L && bufferingElapsed > BUFFER_STALL_RELOAD_MS) {
+                TrackLog.w(TAG, "video: buffer stalled; reloading stream", about = id)
+                streams.remove(id)
+                load(id)
+            }
+            return SYNC_EVERY_MS
+        }
+        if (pausedForVideoBuffering && exo.playbackState == Player.STATE_READY) {
+            releaseVideoBufferHold(id)
+            return SYNC_EVERY_MS
+        }
         if (!audio.isPlaying) {
             exo.playWhenReady = false
             setSpeed(exo, speed)
-            val pausedDrift = abs(exo.currentPosition - audioPos)
-            if (forceSeek || (pausedDrift > 40L && now - lastSeekAt > 120L)) {
-                seek(exo, audioPos)
+            if (!loadedIsLive) {
+                val pausedDrift = abs(exo.currentPosition - audioPos)
+                if (forceSeek || (pausedDrift > 40L && now - lastSeekAt > 120L)) {
+                    seek(exo, audioPos)
+                }
+            } else if (audio.playbackState == Player.STATE_READY) {
+                computeLiveSync(audio, exo)?.let { live ->
+                    if (live.seekTargetMs != null &&
+                        (forceSeek || (abs(live.driftMs) > LIVE_SEEK_DRIFT_MS && now - lastSeekAt > LIVE_SEEK_COOLDOWN_MS))
+                    ) {
+                        seek(exo, live.seekTargetMs)
+                    }
+                }
             }
             if (!audio.playWhenReady || audio.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
                 // Truly paused or focus-suppressed (e.g. phone call): align once and stop polling to save battery.
@@ -834,6 +1036,24 @@ object MusicVideoEngine {
             return SYNC_EVERY_MS
         }
         exo.playWhenReady = true
+        if (loadedIsLive) {
+            val live = computeLiveSync(audio, exo) ?: run {
+                setSpeed(exo, speed)
+                return SYNC_EVERY_MS
+            }
+            if (forceSeek || abs(live.driftMs) > LIVE_SEEK_DRIFT_MS) {
+                if (live.seekTargetMs != null && (forceSeek || now - lastSeekAt > LIVE_SEEK_COOLDOWN_MS)) {
+                    TrackLog.d(TAG, "live: aligning ${live.driftMs}ms -> ${live.seekTargetMs}ms", about = id)
+                    seek(exo, live.seekTargetMs)
+                }
+                return SYNC_EVERY_MS
+            }
+            // Catch up smoothly via rate nudge; avoid overspeeding into live edge when buffer ahead is thin.
+            val rawNudge = if (abs(live.driftMs) > IGNORE_DRIFT_MS) (-live.driftMs / 2_000f).coerceIn(-0.08f, 0.08f) else 0f
+            val nudge = if (rawNudge > 0f && exo.totalBufferedDuration < 1_000L) 0f else rawNudge
+            setSpeed(exo, speed * (1f + nudge))
+            return if (abs(live.driftMs) > IGNORE_DRIFT_MS) SYNC_EVERY_MS else LIVE_SYNC_MS
+        }
         if (exo.playbackState == Player.STATE_ENDED) {
             // A seek backward after reaching the end must wake ExoPlayer out of STATE_ENDED.
             if (forceSeek || abs(exo.currentPosition - audioPos) > SEEK_DRIFT_MS) {
@@ -841,20 +1061,6 @@ object MusicVideoEngine {
                 return SYNC_EVERY_MS
             }
             return IDLE_SYNC_MS
-        }
-        if (exo.playbackState == Player.STATE_BUFFERING) {
-            val bufferingDrift = abs(exo.currentPosition - audioPos)
-            val bufferingElapsed = if (bufferingSinceMs > 0L) now - bufferingSinceMs else 0L
-            if ((forceSeek || (bufferingElapsed > BUFFERING_SEEK_GRACE_MS && bufferingDrift > HARD_RESEEK_DRIFT_MS)) &&
-                (forceSeek || now - lastSeekAt > 400L)
-            ) {
-                seek(exo, audioPos)
-            } else if (bufferingSinceMs > 0L && bufferingElapsed > BUFFER_STALL_RELOAD_MS) {
-                TrackLog.w(TAG, "video: buffer stalled after seek; reloading stream", about = id)
-                streams.remove(id)
-                load(id)
-            }
-            return SYNC_EVERY_MS
         }
         val drift = exo.currentPosition - audioPos
         if (forceSeek || abs(drift) > SEEK_DRIFT_MS) {

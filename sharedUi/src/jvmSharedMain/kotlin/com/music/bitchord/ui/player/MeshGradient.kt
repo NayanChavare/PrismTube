@@ -83,95 +83,26 @@ fun MeshGradientBackground(
     modifier: Modifier = Modifier,
     trackKey: Any? = null,
     driftMillis: Int = 8_000,
-    /**
-     * Keep the blobs orbiting instead of letting them settle.
-     *
-     * Off everywhere the mesh fills a screen, for the reason in the class note:
-     * a full-screen blur re-drawn at refresh rate is the most expensive thing
-     * this app does, and nobody is looking at it. On the Replay's cards it is
-     * the opposite trade — the surface is a few hundred dp of a card the user
-     * has deliberately opened and is looking straight at, the motion is what
-     * makes the card feel like an object rather than a picture of one, and
-     * "reduce animation" still stops it dead.
-     */
     continuous: Boolean = false,
-    /**
-     * How far the blobs are smeared. The default is sized for a full screen;
-     * a small surface needs proportionally less, or the four colours blend into
-     * one wash before they reach its edges.
-     */
     blurRadius: Dp = 64.dp,
-    /**
-     * Off for a surface that should read as a still image: colours snap
-     * straight to target instead of crossfading, and the blobs never drift
-     * on a [trackKey] change, only settling once on first composition. The
-     * Replay page and its cards use this — a grid of these redrawing a
-     * blurred layer every time a card is opened or swiped past was the
-     * expensive case the class note above warns about, multiplied by however
-     * many cards are on screen.
-     */
     animated: Boolean = true,
-    /**
-     * How long a palette change takes to crossfade. A track skip wants it
-     * brisk; a surface that changes colour on a timer wants it long enough
-     * that one fade runs into the next and the colour never sits still.
-     */
     colorFadeMillis: Int = 1400,
-    /**
-     * Holds the blobs where they are, without the settling drift that turning
-     * [continuous] off would start. For a caller that stops the mesh for a
-     * while — a scroll, the player up over it — and picks it up again after.
-     */
     paused: Boolean = false,
-) {
-    MeshGradientBackground(palette, modifier, trackKey, driftMillis, continuous, blurRadius, animated,
-        colorFadeMillis, paused, mix = null, snapKey = null, settled = false, currentIsOutgoing = false)
-}
-
-@Composable
-internal fun MeshGradientBackground(
-    palette: MeshPalette, modifier: Modifier, trackKey: Any?, driftMillis: Int = 8_000,
-    continuous: Boolean = false, blurRadius: Dp = 64.dp, animated: Boolean = true,
-    colorFadeMillis: Int = 1400, paused: Boolean = false, mix: AutoMixAmbientMix?,
-    snapKey: Any?, settled: Boolean, currentIsOutgoing: Boolean,
-    directStill: Boolean = false,
 ) {
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
 
-    val lastDrawn = remember { LastLegacyAmbientColors() }
-    val held = remember(mix) {
-        if (mix == null) null else lastDrawn.colors ?: run {
-            val slots = (cachedArtworkPalette(mix.outgoingUrl)
-                ?: if (currentIsOutgoing) palette else MeshPalette(FallbackColors)).tunedSlots()
-            LegacyAmbientColors(slots, slots.first().dimmed())
-        }
+    val tuned = palette.tunedSlots()
+    val colorSpec: AnimationSpec<Color> = if (reduceAnimation || !animated) snap() else tween(colorFadeMillis)
+    val animatedColors = tuned.mapIndexed { index, color ->
+        animateColorAsState(color, colorSpec, label = "meshColor$index")
     }
-    val tuned = held?.slots ?: palette.tunedSlots()
+    val baseColor = animateColorAsState(tuned.first().dimmed(), colorSpec, label = "meshBase")
 
-    // Each colour slot crossfades independently when the track (palette) changes,
-    // unless "reduce animation" is on, in which case colours snap straight to target.
-    val colorSpec: AnimationSpec<Color> = if (directStill || reduceAnimation || !animated) snap() else tween(colorFadeMillis)
-    val (animatedColors, baseColor) = key(snapKey) {
-        val slots = tuned.mapIndexed { index, color ->
-            animateColorAsState(color, colorSpec, label = "meshColor$index")
-        }
-        slots to animateColorAsState(held?.base ?: tuned.first().dimmed(), colorSpec, label = "meshBase")
-    }
-    val target = remember(mix) {
-        mix?.prepared?.palette?.tunedSlots()?.let { LegacyAmbientColors(it, it.first().dimmed()) }
-    }
-
-    // Read in the draw lambda, not here: an Animatable read during draw
-    // invalidates only the drawing, leaving composition out of the loop.
     val phase = remember { Animatable(0f) }
-    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, mix, settled) {
+    LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused) {
         when {
             !animated || reduceAnimation -> phase.snapTo(0f)
-            paused || mix != null || settled -> Unit
-            // A full turn at a time, restarted rather than looped with an
-            // infinite spec: the blobs' speeds are irrational multiples of each
-            // other, so the pattern never repeats, and a linear phase keeps the
-            // orbit even instead of easing to a halt each lap.
+            paused -> Unit
             continuous -> while (isActive) {
                 phase.animateTo(
                     targetValue = phase.value + (2 * PI).toFloat(),
@@ -185,20 +116,6 @@ internal fun MeshGradientBackground(
         }
     }
 
-    // Scale up slightly so the blur's clamped edges never show, then blur the
-    // whole layer (RenderEffect, API 31+; a no-op below — the radial falloff
-    // already reads soft there).
-    //
-    // Clipped on the way out, and from a layer of its own rather than by setting
-    // `clip` on the one below: that one clips what is drawn *into* it, in its own
-    // coordinates, and the scale is applied after — so the overhang the scale
-    // creates survives it. This has to sit outside the scale to contain it.
-    //
-    // The overhang is a third of the backdrop's width and it is painted, not
-    // transparent: whatever this is standing in gets it. Off a full-window sheet
-    // that is the far side of the window and nobody ever saw it, which is how it
-    // went unnoticed; in a pane beside a page it was a hand's width of gradient
-    // laid over the feed.
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -207,11 +124,7 @@ internal fun MeshGradientBackground(
                 scaleX = 1.3f
                 scaleY = 1.3f
             }
-            .then(if (held == null || mix == null) Modifier.background(
-                if (directStill) tuned.first().dimmed() else baseColor.value,
-            ) else Modifier.drawBehind {
-                drawRect(ambientColor(held.base, target?.base, mix.ease()))
-            })
+            .background(baseColor.value)
             .blur(blurRadius),
     ) {
         val anchors = listOf(
@@ -223,13 +136,8 @@ internal fun MeshGradientBackground(
         val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
         val drift = phase.value
 
-        val e = mix?.ease() ?: 0f
-        val slots = held?.slots ?: if (directStill) tuned else animatedColors.map { it.value }
-        if (held == null && trackKey != null) {
-            lastDrawn.colors = LegacyAmbientColors(slots, if (directStill) tuned.first().dimmed() else baseColor.value)
-        }
-        slots.forEachIndexed { index, slot ->
-            val color = ambientColor(slot, target?.slots?.get(index), e)
+        animatedColors.forEachIndexed { index, colorState ->
+            val color = colorState.value
             val anchor = anchors[index]
             val center = Offset(
                 x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
@@ -237,9 +145,6 @@ internal fun MeshGradientBackground(
             )
             val radius = size.maxDimension * 0.62f
             drawCircle(
-                // Along smootherstep rather than a straight falloff: a straight one
-                // stops dead at the rim, and that corner showed as a ring where each
-                // blob ended, even through the blur.
                 brush = Brush.radialGradient(
                     colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
                         val t = i / FADE_CURVE_STOPS.toFloat()
@@ -253,7 +158,6 @@ internal fun MeshGradientBackground(
             )
         }
 
-        // Gentle scrim so white text stays legible over bright art.
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
@@ -265,17 +169,8 @@ internal fun MeshGradientBackground(
     }
 }
 
-private class LastLegacyAmbientColors(var colors: LegacyAmbientColors? = null)
-private class LegacyAmbientColors(val slots: List<Color>, val base: Color)
-
 private fun MeshPalette.tunedSlots(): List<Color> =
     (colors.ifEmpty { FallbackColors } + FallbackColors).take(4).map { it.tuned() }
-
-private fun ambientColor(from: Color, to: Color?, e: Float): Color = when {
-    to == null || e <= 0f -> from
-    e >= 1f -> to
-    else -> lerp(from, to, e) // Compose interpolates in Oklab.
-}
 
 /** A blob's opacity at its centre. */
 private const val BLOB_ALPHA = 0.85f

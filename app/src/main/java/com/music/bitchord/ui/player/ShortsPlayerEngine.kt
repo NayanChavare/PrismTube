@@ -228,6 +228,7 @@ object ShortsPlayerEngine {
             true,
         )
         .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NONE)
         .build()
         .apply {
             repeatMode = Player.REPEAT_MODE_ONE

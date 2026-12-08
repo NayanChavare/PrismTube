@@ -1,7 +1,5 @@
 package com.music.bitchord.download
 
-import com.music.bitchord.data.lyrics.WORD_LYRICS_FIELD
-
 /**
  * Writes iTunes-style metadata atoms — title, artist, album, lyrics, cover —
  * into an already-downloaded M4A/MP4 file, in place.
@@ -67,7 +65,6 @@ object Mp4Tagger {
         // nothing writes it, because `©lyr` holding LRC is what the players
         // that show synced lyrics for an M4A actually read.
         if (!lyrics.isNullOrBlank()) items += textItem("©lyr", lyrics)
-        if (!wordLyrics.isNullOrBlank()) items += freeformItem(WORD_LYRICS_FIELD, wordLyrics)
         if (cover != null && cover.isNotEmpty()) items += coverItem(cover, coverIsPng)
         if (items.isEmpty()) return bytes
 

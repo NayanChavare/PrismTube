@@ -11,7 +11,6 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.potoken.PoTokenGenerator
 import com.music.bitchord.data.innertube.potoken.PoTokenWebView
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.sources.SourceResolver
 
 /**
  * Installs Android platform bindings for the pure Morphe stream engine:
@@ -31,10 +30,6 @@ object AndroidStreamHooks {
                     else -> Log.e(tag, message, error)
                 }
             }
-        }
-        TrackLog.sourcesLine = {
-            "sources: substitution=${SourceResolver.canSubstituteForYouTube()} " +
-                "request=${SourceResolver.requestForNow()}"
         }
         TrackLog.headerLines = {
             listOf(
