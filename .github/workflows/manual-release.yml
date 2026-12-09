@@ -4,19 +4,34 @@ on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'App version (e.g. 1.0.0 or 1.1.0)'
+        description: 'Version (e.g. 3.5.2, or 4-part hotfix like 3.5.2.1)'
         required: true
-        default: '1.0.0'
+        default: '3.5.3'
+        type: string
+      hotfix_version:
+        description: 'Optional hotfix tag suffix or number (e.g. hotfix1 or 1 -> v3.5.2-hotfix1)'
+        required: false
+        default: ''
         type: string
       is_prerelease:
-        description: 'Is this a pre-release?'
+        description: 'Publish as pre-release? (leave unchecked for stable & hotfix releases)'
         required: true
-        default: true
+        default: false
         type: boolean
       prerelease_version:
-        description: 'Pre-release version (e.g. beta7, beta8, rc1) when pre-release is checked'
+        description: 'Pre-release suffix when pre-release is checked (e.g. beta1, rc1)'
         required: false
-        default: 'beta10'
+        default: ''
+        type: string
+      release_notes:
+        description: 'Optional release / hotfix summary prepended above auto-generated changelog'
+        required: false
+        default: ''
+        type: string
+      git_ref:
+        description: 'Optional branch, tag, or commit SHA to build (defaults to workflow branch)'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -28,70 +43,22 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.git_ref || github.ref }}
+          fetch-depth: 0
+
       - name: Resolve Version & Release Metadata
         id: meta
-        shell: python3 {0}
         env:
           INPUT_VERSION: ${{ inputs.app_version }}
+          INPUT_HOTFIX: ${{ inputs.hotfix_version }}
           INPUT_IS_PRE: ${{ inputs.is_prerelease }}
           INPUT_PRE_VERSION: ${{ inputs.prerelease_version }}
         run: |
-          import os
-          import re
-          import sys
-
-          raw_ver = os.environ["INPUT_VERSION"].strip().lstrip("vV")
-          is_pre = os.environ["INPUT_IS_PRE"].strip().lower() == "true"
-          raw_pre = os.environ["INPUT_PRE_VERSION"].strip().lstrip("-.")
-
-          if not re.match(r"^\d+(\.\d+){1,2}$", raw_ver):
-              print(f"Invalid app_version '{raw_ver}'. Expected format like 1.0.0", file=sys.stderr)
-              sys.exit(1)
-
-          parts = [int(p) for p in raw_ver.split(".")]
-          while len(parts) < 3:
-              parts.append(0)
-          major, minor, patch = parts[0], parts[1], parts[2]
-          base_code = major * 100000 + minor * 1000 + patch * 100
-
-          if is_pre:
-              if not raw_pre or not re.match(r"^[A-Za-z0-9._-]+$", raw_pre):
-                  print(
-                      "Pre-release is enabled, please provide a valid prerelease_version (e.g. beta7, beta8).",
-                      file=sys.stderr,
-                  )
-                  sys.exit(1)
-              m = re.search(r"(\d+)$", raw_pre)
-              num = int(m.group(1)) if m else 1
-              low = raw_pre.lower()
-              if low.startswith("rc"):
-                  offset = 80 + min(num, 18)
-              elif low.startswith("beta"):
-                  offset = 20 + min(num, 59)
-              elif low.startswith("alpha"):
-                  offset = min(num, 19)
-              else:
-                  offset = 10 + min(num, 69)
-              version_code = max(10, base_code + offset)
-              beta_suffix = raw_pre
-              tag = f"v{raw_ver}-{raw_pre}"
-          else:
-              version_code = max(10, base_code + 99)
-              beta_suffix = ""
-              tag = f"v{raw_ver}"
-
-          gh_out = os.environ["GITHUB_OUTPUT"]
-          with open(gh_out, "a") as f:
-              f.write(f"version_name={raw_ver}\n")
-              f.write(f"version_code={version_code}\n")
-              f.write(f"beta_suffix={beta_suffix}\n")
-              f.write(f"tag={tag}\n")
-              f.write(f"is_prerelease={'true' if is_pre else 'false'}\n")
-
-          print(f"Resolved tag={tag}, versionCode={version_code}, betaSuffix='{beta_suffix}', prerelease={is_pre}")
-
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+          python3 .github/scripts/resolve_version.py
+          echo "target_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -103,9 +70,7 @@ jobs:
 
       - name: Setup Secrets (Keystore & local.properties)
         run: |
-          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
-          echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
-          echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
+          : > local.properties
 
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > prismtube-release.jks
@@ -144,17 +109,37 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          CUSTOM_NOTES: ${{ inputs.release_notes }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          FLAGS="--generate-notes --target ${{ github.sha }}"
+          TARGET="${{ steps.meta.outputs.target_sha }}"
+          FLAGS=""
           if [ "${{ steps.meta.outputs.is_prerelease }}" = "true" ]; then
             FLAGS="$FLAGS --prerelease"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/*.apk --clobber
+          elif [ -n "$CUSTOM_NOTES" ]; then
+            AUTO_NOTES=$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$TARGET" \
+              -q .body 2>/dev/null || true)
+            {
+              printf '%s\n' "$CUSTOM_NOTES"
+              if [ -n "$AUTO_NOTES" ]; then
+                printf '\n%s\n' "$AUTO_NOTES"
+              fi
+            } > release-notes.md
+            gh release create "$TAG" release-assets/*.apk \
+              --title "PrismTube $TAG" \
+              --target "$TARGET" \
+              --notes-file release-notes.md \
+              $FLAGS
           else
             gh release create "$TAG" release-assets/*.apk \
               --title "PrismTube $TAG" \
+              --target "$TARGET" \
+              --generate-notes \
               $FLAGS
           fi
 

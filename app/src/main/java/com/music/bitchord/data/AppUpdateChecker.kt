@@ -76,11 +76,16 @@ object AppUpdateChecker {
     @Volatile
     private var downloadCancelled = false
 
-    suspend fun check() = withContext(Dispatchers.IO) {
+    suspend fun check(context: Context? = null) = withContext(Dispatchers.IO) {
+        context?.let {
+            // Drop legacy cacheDir copies and any APK whose version is already installed.
+            runCatching { File(it.cacheDir, CACHE_SUBDIR).deleteRecursively() }
+            pruneInstalledOrIncomplete(it)
+        }
         runCatching {
             val request = Request.Builder().url(LATEST_RELEASE_URL).build()
             val body = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
+                if (!response.isSuccessful) null else response.body.string()
             } ?: return@runCatching
             val release = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching
             val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
@@ -89,7 +94,7 @@ object AppUpdateChecker {
             val notes = release["body"]?.jsonPrimitive?.contentOrNull
             val latest = tag.removePrefix("v")
             if (isNewer(latest, BuildConfig.VERSION_NAME)) {
-                _available.value = UpdateInfo(
+                val info = UpdateInfo(
                     version = latest,
                     releaseUrl = url,
                     apkUrl = asset?.url,
@@ -97,18 +102,58 @@ object AppUpdateChecker {
                     apkSize = asset?.size,
                     notes = notes,
                 )
+                _available.value = info
+                if (context != null) reconcileExistingApk(context, info)
+            } else if (context != null) {
+                updatesDir(context).deleteRecursively()
+                _download.value = DownloadState.Idle
+            }
+        }
+    }
+
+    private fun updatesDir(context: Context): File = File(context.filesDir, CACHE_SUBDIR)
+
+    /**
+     * Frees installers for versions already running (or older) and partial temp files from
+     * interrupted downloads, without deleting a valid pending update APK.
+     */
+    private fun pruneInstalledOrIncomplete(context: Context) {
+        val dir = updatesDir(context)
+        dir.listFiles()?.forEach { file ->
+            val name = file.name
+            if (name.endsWith(".part") || !name.startsWith("prismtube-") || !name.endsWith(".apk")) {
+                file.delete()
+                return@forEach
+            }
+            val fileVersion = name.removePrefix("prismtube-").removeSuffix(".apk")
+            if (!isNewer(fileVersion, BuildConfig.VERSION_NAME)) {
+                file.delete()
             }
         }
     }
 
     /**
-     * Wipes any APK left over from a previous run. Called once at cold start
-     * so a downloaded update is only ever "Install Now" for the session that
-     * downloaded it — the next launch starts clean rather than trying to work
-     * out whether a leftover file is still good.
+     * Restores [DownloadState.Ready] if the matching update APK is already downloaded and verified,
+     * and deletes any stale files for superseded versions.
      */
+    private fun reconcileExistingApk(context: Context, info: UpdateInfo) {
+        val dir = updatesDir(context)
+        val expectedName = "prismtube-${info.version}.apk"
+        dir.listFiles()?.forEach { file ->
+            if (file.name != expectedName) file.delete()
+        }
+        val target = File(dir, expectedName)
+        if (!target.isFile) return
+        if (verifyApkFile(context, target, info) == null) {
+            _download.value = DownloadState.Ready(target)
+        } else {
+            target.delete()
+        }
+    }
+
     suspend fun clearCache(context: Context) = withContext(Dispatchers.IO) {
-        File(context.cacheDir, CACHE_SUBDIR).listFiles()?.forEach { it.delete() }
+        File(context.cacheDir, CACHE_SUBDIR).deleteRecursively()
+        updatesDir(context).deleteRecursively()
     }
 
     /**
@@ -175,25 +220,31 @@ object AppUpdateChecker {
         _download.value = DownloadState.Downloading(0f)
 
         runCatching {
-            val dir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
-            // Drop anything left over from an earlier attempt.
+            val dir = updatesDir(context).apply { mkdirs() }
+            val expectedName = "prismtube-${info.version}.apk"
+            val target = File(dir, expectedName)
+            if (target.isFile && verifyApkFile(context, target, info) == null) {
+                _download.value = DownloadState.Ready(target)
+                return@withContext
+            }
+            // Drop stale files before streaming to a `.part` temp file so an interrupted run never leaves a fake-ready APK.
             dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "prismtube-${info.version}.apk")
+            val partFile = File(dir, "$expectedName.part")
 
             val request = Request.Builder().url(url).build()
             val digest = MessageDigest.getInstance("SHA-256")
             var readTotal = 0L
             Http.client.newCall(request).execute().use { response ->
                 check(response.isSuccessful) { "Download failed: HTTP ${response.code}" }
-                val body = response.body ?: error("Empty download body")
+                val body = response.body
                 val total = body.contentLength().takeIf { it > 0 }
 
                 body.byteStream().use { input ->
-                    target.outputStream().use { output ->
+                    partFile.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             if (downloadCancelled) {
-                                target.delete()
+                                partFile.delete()
                                 _download.value = DownloadState.Idle
                                 return@withContext
                             }
@@ -212,17 +263,19 @@ object AppUpdateChecker {
             }
             val actual = digest.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
             val expectedSize = info.apkSize
+            val archive = runCatching { context.packageManager.getPackageArchiveInfo(partFile.absolutePath, 0) }.getOrNull()
             val failure = when {
                 expectedSize != null && readTotal != expectedSize -> "Downloaded APK size does not match the release"
                 info.apkSha256 != null && !info.apkSha256.equals(actual, ignoreCase = true) ->
                     "Downloaded APK failed its SHA-256 check"
+                !isExpectedPackage(archive?.packageName, context.packageName) ->
+                    "Downloaded APK is not ${context.packageName}"
                 else -> null
             }
-            if (failure != null) {
-                // Never leave a file that failed verification where a later
-                // install could pick it up.
+            if (failure != null || !partFile.renameTo(target)) {
+                partFile.delete()
                 target.delete()
-                error(failure)
+                error(failure ?: "Could not finalize downloaded APK")
             }
             _download.value = DownloadState.Ready(target)
         }.onFailure { error ->
@@ -232,6 +285,36 @@ object AppUpdateChecker {
                 DownloadState.Failed(error.message ?: "Download failed")
             }
         }
+    }
+
+    private fun verifyApkFile(context: Context, file: File, info: UpdateInfo): String? {
+        if (!file.isFile) return "Downloaded APK is missing"
+        val expectedSize = info.apkSize
+        if (expectedSize != null && file.length() != expectedSize) {
+            return "Downloaded APK size does not match the release"
+        }
+        val expectedSha = info.apkSha256
+        if (expectedSha != null && !expectedSha.equals(sha256Hex(file), ignoreCase = true)) {
+            return "Downloaded APK failed its SHA-256 check"
+        }
+        val archive = runCatching { context.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
+        if (!isExpectedPackage(archive?.packageName, context.packageName)) {
+            return "Downloaded APK is not ${context.packageName}"
+        }
+        return null
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
     }
 
     /** Stops an in-flight download; the next read loop sees this and bails. */
@@ -254,6 +337,10 @@ object AppUpdateChecker {
      * launched anyway and shows its own "not allowed" prompt with a way in.
      */
     fun installApk(context: Context, file: File) {
+        if (!file.isFile) {
+            _download.value = DownloadState.Failed("Downloaded APK is no longer present; please download again")
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -297,24 +384,58 @@ object AppUpdateChecker {
     internal fun isExpectedPackage(archivePackage: String?, ownPackage: String): Boolean =
         archivePackage != null && archivePackage == ownPackage
 
-    /** A version split into its numeric dotted parts and whether it carries a "-suffix" (e.g. "-beta2"). */
-    private data class ParsedVersion(val parts: List<Int>, val isPreRelease: Boolean)
+    /**
+     * Parsed comparable version: [parts] covers `[major, minor, patch, hotfix]` (with trailing
+     * `-hotfixN` / `-hfN` folded into the 4th segment), [stageRank] orders prerelease stages
+     * (`alpha` = 0, `beta` = 1, `rc` = 2, other prerelease = 1, final/hotfix = 3), and [stageNum]
+     * orders numbered builds within the same stage (e.g. `beta9` < `beta10`).
+     */
+    private data class ParsedVersion(
+        val parts: List<Int>,
+        val stageRank: Int,
+        val stageNum: Int,
+    )
 
     private fun parseVersion(raw: String): ParsedVersion {
-        val dash = raw.indexOf('-')
-        val base = if (dash >= 0) raw.substring(0, dash) else raw
-        return ParsedVersion(base.split(".").map { it.toIntOrNull() ?: 0 }, dash >= 0)
+        val cleaned = raw.trim().removePrefix("v").removePrefix("V")
+        val dash = cleaned.indexOf('-')
+        val baseStr = if (dash >= 0) cleaned.substring(0, dash) else cleaned
+        val suffixStr = if (dash >= 0) cleaned.substring(dash + 1) else ""
+        val rawParts = baseStr.split(".").map { it.toIntOrNull() ?: 0 }.toMutableList()
+        while (rawParts.size < 3) rawParts.add(0)
+
+        val tokens = if (suffixStr.isBlank()) emptyList() else suffixStr.split('-').filter { it.isNotBlank() }
+        var hotfixNum = 0
+        val preTokens = ArrayList<String>()
+        for (token in tokens) {
+            val low = token.lowercase(java.util.Locale.ROOT)
+            val hfMatch = HOTFIX_TOKEN_REGEX.matchEntire(low)
+            if (hfMatch != null) {
+                hotfixNum = hfMatch.groupValues[1].toIntOrNull() ?: 1
+            } else {
+                preTokens += low
+            }
+        }
+        val parts = if (hotfixNum > 0 && rawParts.size == 3) {
+            rawParts + hotfixNum
+        } else {
+            rawParts
+        }
+        if (preTokens.isEmpty()) {
+            return ParsedVersion(parts = parts, stageRank = 3, stageNum = 0)
+        }
+        val stageToken = preTokens.last()
+        val stageRank = when {
+            stageToken.startsWith("alpha") -> 0
+            stageToken.startsWith("beta") -> 1
+            stageToken.startsWith("rc") -> 2
+            else -> 1
+        }
+        val stageNum = TRAILING_INT_REGEX.find(stageToken)?.value?.toIntOrNull() ?: 0
+        return ParsedVersion(parts = parts, stageRank = stageRank, stageNum = stageNum)
     }
 
-    /**
-     * Numeric, dot-separated comparison — "1.10" outranks "1.9" — with one
-     * extra rule: a "-betaN" build (see the debug build type's
-     * `versionNameSuffix` in app/build.gradle.kts) is treated as older than a
-     * plain release of the same numbers, since the beta by definition predates
-     * the tag it was testing toward. Without this, a beta and the release it
-     * matches compare equal and testers never get nudged onto the real build.
-     */
-    private fun isNewer(latest: String, current: String): Boolean {
+    internal fun isNewer(latest: String, current: String): Boolean {
         val l = parseVersion(latest)
         val c = parseVersion(current)
         for (i in 0 until maxOf(l.parts.size, c.parts.size)) {
@@ -322,6 +443,10 @@ object AppUpdateChecker {
             val b = c.parts.getOrElse(i) { 0 }
             if (a != b) return a > b
         }
-        return c.isPreRelease && !l.isPreRelease
+        if (l.stageRank != c.stageRank) return l.stageRank > c.stageRank
+        return l.stageNum > c.stageNum
     }
+
+    private val HOTFIX_TOKEN_REGEX = Regex("^(?:hotfix|hf|patch)(\\d+)?$")
+    private val TRAILING_INT_REGEX = Regex("\\d+$")
 }

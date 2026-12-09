@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,12 +83,24 @@ fun YtMusicLoginScreen(
     configureWebView: (WebView) -> Unit = {},
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var disposed by remember { mutableStateOf(false) }
     var autoCaptureSubmitted by remember(mode) { mutableStateOf(false) }
     val currentOnCaptured by rememberUpdatedState(onCaptured)
     val currentOnUnavailable by rememberUpdatedState(onCaptureUnavailable)
     val currentOnPageReady by rememberUpdatedState(onPageReady)
     val currentOnAutoCaptureStarted by rememberUpdatedState(onAutoCaptureStarted)
     val currentOnAutoCaptureCancelled by rememberUpdatedState(onAutoCaptureCancelled)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            disposed = true
+            webView?.apply {
+                stopLoading()
+                destroy()
+            }
+            webView = null
+        }
+    }
 
     LaunchedEffect(captureRequest) {
         if (captureRequest == 0) return@LaunchedEffect
@@ -101,14 +115,12 @@ fun YtMusicLoginScreen(
     AndroidView(
         modifier = modifier.fillMaxSize(),
         factory = { context ->
-            if (mode == WebSessionMode.SIGN_IN) {
-                BrowserSession.clearGoogleCookies()
-            } else initialCookie?.let(BrowserSession::installGoogleCookies)
             WebView(context).apply {
                 if (mode == WebSessionMode.SIGN_IN) {
                     clearCache(true)
                     clearHistory()
                     clearFormData()
+                    runCatching { WebViewDatabase.getInstance(context).clearHttpAuthUsernamePassword() }
                 }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -178,7 +190,18 @@ fun YtMusicLoginScreen(
                 }
 
                 webView = this
-                loadUrl(if (mode == WebSessionMode.SIGN_IN) LOGIN_URL else "$YOUTUBE_ORIGIN/")
+                if (mode == WebSessionMode.SIGN_IN) {
+                    // Wait until Chromium finishes committing the cookie/storage wipe before requesting ServiceLogin.
+                    BrowserSession.clearGoogleCookies {
+                        if (!disposed) viewInstance.loadUrl(LOGIN_URL)
+                    }
+                } else if (initialCookie != null) {
+                    BrowserSession.installGoogleCookies(initialCookie) {
+                        if (!disposed) viewInstance.loadUrl("$YOUTUBE_ORIGIN/")
+                    }
+                } else {
+                    loadUrl("$YOUTUBE_ORIGIN/")
+                }
             }
         },
     )
