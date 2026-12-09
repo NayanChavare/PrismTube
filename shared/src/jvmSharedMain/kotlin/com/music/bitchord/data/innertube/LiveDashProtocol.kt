@@ -144,6 +144,7 @@ object LiveDashProtocol {
             append("     profiles=\"urn:mpeg:dash:profile:isoff-live:2011\"\n")
             append("     availabilityStartTime=\"").append(ast).append("\"\n")
             append("     minBufferTime=\"PT2S\"\n")
+            append("     minimumUpdatePeriod=\"PT60S\"\n")
             append("     timeShiftBufferDepth=\"PT").append(timeShiftBufferDepthSec).append("S\"\n")
             append("     suggestedPresentationDelay=\"PT10S\">\n")
             append("  <Period id=\"0\" start=\"PT0S\">\n")

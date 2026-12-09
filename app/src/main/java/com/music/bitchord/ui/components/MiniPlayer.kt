@@ -452,7 +452,7 @@ fun MiniPlayer(
                 // A music video keeps playing in the cover's place, cropped to
                 // it, as the web player's mini player does — the full player,
                 // when it is up, takes the picture over.
-                if (showsPicture && animationsActive) {
+                if (showsPicture && animationsActive && isPlaying) {
                     AndroidMusicVideo(
                         videoId = song.videoId,
                         fit = false,

@@ -262,8 +262,13 @@ object ShortsPlayerEngine {
                 try {
                     val cap = currentCap()
                     val stream = MorpheStreamResolver.extractVideo(videoId, cap) ?: return@async null
-                    val audioUrl = stream.audioUrl
-                        ?: runCatching { MorpheStreamResolver.extractAudio(videoId, maxKbps = 160)?.url }.getOrNull()
+                    val manifestOnly = stream.isLive || isDashStream(stream) || isHlsStream(stream)
+                    val audioUrl = if (manifestOnly) {
+                        null
+                    } else {
+                        stream.audioUrl
+                            ?: runCatching { MorpheStreamResolver.extractAudio(videoId, maxKbps = 160)?.url }.getOrNull()
+                    }
                     CachedShortStream(
                         video = stream,
                         audioUrl = audioUrl,
@@ -302,11 +307,13 @@ object ShortsPlayerEngine {
     }
 
     private fun warmHeads(resolved: CachedShortStream) {
+        if (resolved.video.isLive || isDashStream(resolved.video) || isHlsStream(resolved.video)) return
         prefetchHead(resolved.video.url, resolved.video.headers, VIDEO_HEAD_BYTES)
         resolved.audioUrl?.let { prefetchHead(it, resolved.video.headers, AUDIO_HEAD_BYTES) }
     }
 
     private fun prefetchHead(url: String, headers: Map<String, String>, bytes: Int) {
+        if (!SabrProtocol.isSabrUri(url) && !url.startsWith("http", ignoreCase = true)) return
         if (headCache.containsKey(url)) return
         headJobs.computeIfAbsent(url) {
             scope.launch(Dispatchers.IO) {
@@ -388,12 +395,8 @@ object ShortsPlayerEngine {
 
             val okHttpFactory = OkHttpDataSource.Factory(Http.client).setDefaultRequestProperties(stream.headers)
             val dataFactory = SabrDataSource.Factory(okHttpFactory)
-            val isDash = stream.mimeType.contains("dash", ignoreCase = true) ||
-                ".mpd" in stream.url ||
-                "/api/manifest/dash" in stream.url
-            val isHls = !isDash && (stream.isLive ||
-                stream.mimeType.contains("mpegURL", ignoreCase = true) ||
-                ".m3u8" in stream.url)
+            val isDash = isDashStream(stream)
+            val isHls = !isDash && isHlsStream(stream)
             val finalSource = when {
                 isDash -> DashMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
                 isHls -> HlsMediaSource.Factory(dataFactory).createMediaSource(MediaItem.fromUri(stream.url))
@@ -487,6 +490,16 @@ object ShortsPlayerEngine {
         }
         player = null
     }
+
+    private fun isDashStream(stream: MorpheStreamResolver.VideoStream): Boolean =
+        stream.mimeType.contains("dash", ignoreCase = true) ||
+            ".mpd" in stream.url ||
+            "/api/manifest/dash" in stream.url
+
+    private fun isHlsStream(stream: MorpheStreamResolver.VideoStream): Boolean =
+        stream.isLive ||
+            stream.mimeType.contains("mpegURL", ignoreCase = true) ||
+            ".m3u8" in stream.url
 
     /** Serves pre-buffered leading bytes straight from RAM before lazily opening the network upstream. */
     private class PrefixDataSource(
@@ -628,6 +641,8 @@ fun ShortsVideoSurface(
             update = { view ->
                 textureView = view
                 view.alpha = alpha
+                val opaque = alpha >= 0.999f
+                if (view.isOpaque != opaque) view.isOpaque = opaque
             },
             modifier = Modifier.layout { measurable, constraints ->
                 val width = constraints.maxWidth.coerceAtLeast(1)

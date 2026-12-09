@@ -1185,7 +1185,11 @@ internal fun AndroidMusicVideo(
                     view = this
                 }
             },
-            update = { it.alpha = alpha },
+            update = {
+                it.alpha = alpha
+                val opaque = alpha >= 0.999f
+                if (it.isOpaque != opaque) it.isOpaque = opaque
+            },
             onRelease = { if (view === it) view = null },
             // The picture at its own shape: letterboxed into the bounds, or
             // overflowing them and cropped by the clip above.

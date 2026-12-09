@@ -2180,13 +2180,37 @@ private fun BitChordApp(
         }
 
         val inShortsTab = selectedTab == TAB_SHORTS && visibleEntry == null && detail == null
+        val inShortsViewActive = inShortsTab && !(showNowPlaying && !playerSheetMotion.closing)
         val watchOpaqueCover by remember(watchFullscreen, watchInActivity, activeWatchSong, reducePlayerMotion, playerDock) {
             derivedStateOf {
                 watchFullscreen ||
                     (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
             }
         }
-        // Keep appBackdrop/hazeState active in portrait Watch so the persistent Liquid Glass bottom bar blurs Watch content.
+        val rootHazeNeeded = !reduceDynamicBlur && !watchFullscreen && (
+            !glassActive ||
+                songActions != null ||
+                browseActions != null ||
+                songSortMenuOpen ||
+                queueNotice != null ||
+                showAccountSelector ||
+                showAppLanguage ||
+                (showUpdateDialog && onboardingComplete && updateNotice != null) ||
+                driveAlerts.disconnect ||
+                driveAlerts.remove != null ||
+                driveAlerts.restore != null ||
+                driveAlerts.renaming != null
+            )
+        var rootHazeActive by remember { mutableStateOf(rootHazeNeeded) }
+        LaunchedEffect(rootHazeNeeded) {
+            if (rootHazeNeeded) {
+                rootHazeActive = true
+            } else {
+                delay(SNAPSHOT_RELEASE_DELAY_MS)
+                rootHazeActive = false
+            }
+        }
+        // Keep appBackdrop active whenever GlassNavBar or ShortsContractingNavBar is visible so both sample and blur the active feed/video cleanly.
         val captureAppBackdrop = glassSamplesBackdrop && !watchFullscreen
         val captureFeedLayers = !watchOpaqueCover && !inShortsTab
 
@@ -2202,9 +2226,10 @@ private fun BitChordApp(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(if (watchFullscreen) Modifier else Modifier.hazeSource(hazeState))
+                        .then(if (rootHazeActive) Modifier.hazeSource(hazeState) else Modifier)
                         .then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
                 ) {
+                CompositionLocalProvider(LocalPlayingBarsMotion provides artworkMotion) {
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {
@@ -2776,7 +2801,7 @@ private fun BitChordApp(
                     // The playing bars hold still with the player up, the app in
                     // the background, or this page on its way out: each frame of
                     // them redraws the page under the glass, for nobody.
-                    val barsMotion = artworkMotion && transition.targetState == EnterExitState.Visible
+                    val barsMotion = LocalPlayingBarsMotion.current && transition.targetState == EnterExitState.Visible
                     CompositionLocalProvider(LocalPlayingBarsMotion provides barsMotion) {
                         if (destination is AppDestination.Tab) {
                             pageContent()
@@ -2785,6 +2810,7 @@ private fun BitChordApp(
                             pageStates.SaveableStateProvider(key, pageContent)
                         }
                     }
+                }
                 }
 
                 // The top-bar footprint is transparent on every page so the
@@ -3070,8 +3096,10 @@ private fun BitChordApp(
                         0f
                     }
                     // Drawn before the bars so their own glass reads on top of it.
+                    // Keep the same tall bottom fade active in both Home and Portrait Watch so
+                    // the bottom haze around the bar does not shrink or pop during transitions.
                     BottomFadeScrim(
-                        withMiniPlayer = player.song != null && (!showNowPlaying || !watchInActivity),
+                        withMiniPlayer = (player.song != null || activeWatchSong != null) && !inShortsViewActive,
                         // Not the wash: by the foot of the screen the page has finished
                         // easing out of it and into this, so this is what is actually
                         // under the tab bar.
