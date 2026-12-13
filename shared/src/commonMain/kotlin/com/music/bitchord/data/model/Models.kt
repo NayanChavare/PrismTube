@@ -149,6 +149,8 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
+    /** Token to tell YouTube "Don't recommend channel" from Home feed, if present. */
+    val channelFeedbackToken: String? = null,
     val channelAvatarUrl: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
@@ -507,7 +509,20 @@ data class ShelfItem(
     val durationText: String? = null,
     val channelAvatarUrl: String? = null,
     val channelId: String? = null,
+    /** YouTube Home "Not interested" feedback token for this item, when provided. */
+    val feedbackToken: String? = null,
+    /** YouTube Home "Don't recommend channel" feedback token, when provided. */
+    val channelFeedbackToken: String? = null,
 )
+
+/** True when [id] points to an algorithmic YouTube Mix playlist (`RD…` / `VLRD…`). */
+fun isMixPlaylistId(id: String?): Boolean {
+    val clean = id?.removePrefix("VL")?.trim().orEmpty()
+    return clean.startsWith("RD")
+}
+
+/** True when this queue item is playing inside a YouTube Mix playlist. */
+fun Song.isMixPlayback(): Boolean = isMixPlaylistId(playbackSourceId)
 
 /** A clickable external or rich link inside a video or Short description. */
 data class DescriptionLink(
@@ -955,4 +970,42 @@ sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
+}
+
+/**
+ * Pure filtering helpers for Home-tab personalization ("Not interested" / "Don't suggest channel").
+ */
+object HomePersonalization {
+    private const val CHANNEL_NAME_PREFIX = "name:"
+
+    fun channelKeys(channelId: String?, channelName: String?): Set<String> = buildSet {
+        channelId?.trim()?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()) }
+        channelName?.trim()?.takeIf { it.isNotBlank() }?.let { add("$CHANNEL_NAME_PREFIX${it.lowercase()}") }
+    }
+
+    fun shouldHide(
+        item: ShelfItem,
+        hiddenVideoIds: Set<String>,
+        hiddenChannels: Set<String>,
+    ): Boolean {
+        val vid = item.videoId?.trim()
+        if (!vid.isNullOrBlank() && vid in hiddenVideoIds) return true
+        val cid = item.channelId?.trim()?.lowercase()
+        if (!cid.isNullOrBlank() && cid in hiddenChannels) return true
+        val channelName = item.subtitle.substringBefore(" • ").trim().lowercase()
+        if (channelName.isNotBlank() && "$CHANNEL_NAME_PREFIX$channelName" in hiddenChannels) return true
+        return false
+    }
+
+    fun filterShelves(
+        shelves: List<HomeShelf>,
+        hiddenVideoIds: Set<String>,
+        hiddenChannels: Set<String>,
+    ): List<HomeShelf> {
+        if (hiddenVideoIds.isEmpty() && hiddenChannels.isEmpty()) return shelves
+        return shelves.mapNotNull { shelf ->
+            val kept = shelf.items.filterNot { shouldHide(it, hiddenVideoIds, hiddenChannels) }
+            kept.takeIf { it.isNotEmpty() }?.let { shelf.copy(items = it) }
+        }
+    }
 }

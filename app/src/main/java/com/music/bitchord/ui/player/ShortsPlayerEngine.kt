@@ -287,7 +287,7 @@ object ShortsPlayerEngine {
     }
 
     fun preload(videoIds: List<String>) {
-        val unique = videoIds.distinct().take(2)
+        val unique = videoIds.distinct().take(1)
         val firstId = unique.firstOrNull()
         unique.forEach { id ->
             val job = if (cachedFor(id) == null && !preloadJobs.containsKey(id)) {

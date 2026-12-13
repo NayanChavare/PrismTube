@@ -1440,6 +1440,10 @@
     <string name="glass_performance">ביצועים טובים יותר לזכוכית</string>
     <string name="remove_from_history">הסרה מההיסטוריה</string>
     <string name="remove_from_history_failed">לא ניתן להסיר מההיסטוריה</string>
+    <string name="not_interested">לא מעניין</string>
+    <string name="dont_suggest_channel">אל תמליץ על הערוץ</string>
+    <string name="not_interested_feedback">הסרטון הוסתר מדף הבית</string>
+    <string name="dont_suggest_channel_feedback">הערוץ הוסתר מדף הבית</string>
     <string name="addon_blocked_title">לא ניתן לנגן את השיר הזה</string>
     <string name="addon_blocked_quality">איכות האודיו ב-%1$s מוגדרת ל-%2$s. שירים מ-%3$s מתנגנים רק ב-Lossless — יש לשנות זאת בהגדרות → איכות אודיו כדי לנגן את השיר.</string>
     <string name="addon_blocked_watch">המוזיקה מתנגנת דרך השעון שלך, שמגביל את האודיו מתחת ל-Lossless. שירים מ-%1$s יתנגנו שוב כשהטלפון יחזור לנגן את המוזיקה.</string>

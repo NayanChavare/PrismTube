@@ -1348,6 +1348,10 @@
     <string name="glass_performance">Hiệu năng kính tốt hơn</string>
     <string name="remove_from_history">Xóa khỏi lịch sử</string>
     <string name="remove_from_history_failed">Không thể xóa khỏi lịch sử</string>
+    <string name="not_interested">Không quan tâm</string>
+    <string name="dont_suggest_channel">Không đề xuất kênh này</string>
+    <string name="not_interested_feedback">Đã ẩn video khỏi Trang chủ</string>
+    <string name="dont_suggest_channel_feedback">Đã ẩn kênh khỏi Trang chủ</string>
     <string name="addon_blocked_title">Không thể phát bài hát này</string>
     <string name="addon_blocked_quality">Chất lượng âm thanh khi dùng %1$s đang đặt là %2$s. Bài hát từ %3$s chỉ phát ở Lossless — hãy đổi trong Cài đặt → Chất lượng âm thanh để phát bài này.</string>
     <string name="addon_blocked_watch">Nhạc đang phát qua đồng hồ của bạn, vốn giới hạn âm thanh dưới Lossless. Bài hát từ %1$s sẽ phát lại khi điện thoại lấy lại quyền phát nhạc.</string>

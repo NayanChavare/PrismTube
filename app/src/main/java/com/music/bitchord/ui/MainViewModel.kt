@@ -31,7 +31,9 @@ import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.HomePersonalization
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.isMixPlaylistId
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.SubscribedChannel
@@ -1586,10 +1588,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .onSuccess { feed ->
                         if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
                         homeContinuation = feed.continuation
-                        if (feed.shelves.isNotEmpty()) {
-                            _home.value = UiState.Success(feed.shelves)
-                        } else {
+                        val visible = filterHomeShelves(feed.shelves)
+                        if (visible.isNotEmpty()) {
+                            _home.value = UiState.Success(visible)
+                        } else if (feed.shelves.isEmpty()) {
                             _home.value = UiState.Error(text(R.string.retry))
+                        } else {
+                            _home.value = UiState.Success(emptyList())
                         }
                     }
                     .onFailure { failure ->
@@ -1630,13 +1635,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
     }
 
+    private fun filterHomeShelves(shelves: List<HomeShelf>): List<HomeShelf> =
+        HomePersonalization.filterShelves(
+            shelves = shelves,
+            hiddenVideoIds = AppSettings.dismissedHomeVideoIds.value,
+            hiddenChannels = AppSettings.dismissedHomeChannels.value,
+        )
+
     /** Refreshes the YouTube video feed without blanking the current Home screen first. */
     private suspend fun refreshHome(identity: String?) {
         YtMusicRepository.youtubeVideoHomeFeed().onSuccess { feed ->
             if (identity != listenerKey()) return@onSuccess
             homeContinuation = feed.continuation
             homeSeenTitles.clear()
-            if (feed.shelves.isNotEmpty()) _home.value = UiState.Success(feed.shelves)
+            val visible = filterHomeShelves(feed.shelves)
+            if (feed.shelves.isNotEmpty()) _home.value = UiState.Success(visible)
         }
     }
 
@@ -1650,12 +1663,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             YtMusicRepository.youtubeMoreHome(token).onSuccess { feed ->
                 if (identity == listenerKey()) {
                     val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
-                    val added = feed.shelves.filter { it.items.isNotEmpty() }
+                    val added = filterHomeShelves(feed.shelves).filter { it.items.isNotEmpty() }
                     homeContinuation = feed.continuation.takeIf { added.isNotEmpty() }
                     if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
                 }
             }
             if (identity == listenerKey()) _homeLoadingMore.value = false
+        }
+    }
+
+    /** Hides a Home feed video locally and sends YouTube "Not interested" feedback when signed in. */
+    fun dismissHomeVideo(song: Song) {
+        if (song.videoId.isBlank()) return
+        AppSettings.dismissHomeVideo(song.videoId)
+        val current = _home.value as? UiState.Success
+        if (current != null) {
+            _home.value = UiState.Success(filterHomeShelves(current.data))
+        }
+        val token = song.feedbackToken?.takeIf { it.isNotBlank() && _signedIn.value } ?: return
+        viewModelScope.launch {
+            YtMusicRepository.sendWebFeedback(token)
+        }
+    }
+
+    /** Hides a channel from Home recommendations and sends YouTube "Don't recommend channel" feedback. */
+    fun dismissHomeChannel(song: Song) {
+        AppSettings.dismissHomeChannel(song.artistId, song.artist)
+        val current = _home.value as? UiState.Success
+        if (current != null) {
+            _home.value = UiState.Success(filterHomeShelves(current.data))
+        }
+        val token = song.channelFeedbackToken?.takeIf { it.isNotBlank() && _signedIn.value } ?: return
+        viewModelScope.launch {
+            YtMusicRepository.sendWebFeedback(token)
         }
     }
 
@@ -2413,7 +2453,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: BrowseType.PLAYLIST
             browseId.startsWith("UC") -> BrowseType.ARTIST
             browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") -> BrowseType.ALBUM
-            browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseType.PLAYLIST
+            isMixPlaylistId(browseId) || browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseType.PLAYLIST
             else -> fallback
         }
     }

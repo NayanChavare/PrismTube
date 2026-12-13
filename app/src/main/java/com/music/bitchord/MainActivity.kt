@@ -625,6 +625,8 @@ private fun BitChordApp(
     var menuFromQueue by remember { mutableStateOf(false) }
     /** Whether the track menu was opened from the History screen. */
     var menuFromHistory by remember { mutableStateOf(false) }
+    /** Whether the track menu was opened from the Home tab. */
+    var menuFromHome by remember { mutableStateOf(false) }
     /**
      * The row or card that was held to open the track menu, or null when it
      * was opened any other way. Non-null lifts that item into
@@ -731,7 +733,20 @@ private fun BitChordApp(
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
-    val visibleHomeState = homeState
+    val dismissedHomeVideos by AppSettings.dismissedHomeVideoIds.collectAsStateWithLifecycle()
+    val dismissedHomeChannels by AppSettings.dismissedHomeChannels.collectAsStateWithLifecycle()
+    val visibleHomeState = remember(homeState, dismissedHomeVideos, dismissedHomeChannels) {
+        when (val state = homeState) {
+            is UiState.Success -> UiState.Success(
+                com.music.bitchord.data.model.HomePersonalization.filterShelves(
+                    shelves = state.data,
+                    hiddenVideoIds = dismissedHomeVideos,
+                    hiddenChannels = dismissedHomeChannels,
+                ),
+            )
+            else -> state
+        }
+    }
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val shortsState by viewModel.shorts.collectAsStateWithLifecycle()
     val shortsInitialPage by viewModel.shortsInitialPage.collectAsStateWithLifecycle()
@@ -822,7 +837,8 @@ private fun BitChordApp(
         }
         previousTabForShorts = selectedTab
     }
-    val player = rememberPlayerState(controller)
+    val inPip by PipController.isInPip.collectAsStateWithLifecycle()
+    val player = rememberPlayerState(controller, pollPosition = showNowPlaying || inPip)
     val activeWatchSongForCover = optimisticWatchSong?.takeIf {
         showNowPlaying && player.song?.videoId != it.videoId
     } ?: player.song
@@ -835,19 +851,15 @@ private fun BitChordApp(
         }
     }
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
-    // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
-        MusicVideoEngine.attach(controller)
         com.music.bitchord.ui.player.ShortsPlayerEngine.onPlaybackRequested = {
             MusicVideoEngine.pauseForExternalMedia()
             controller?.pause()
         }
         onDispose {
-            MusicVideoEngine.attach(null)
             com.music.bitchord.ui.player.ShortsPlayerEngine.onPlaybackRequested = null
         }
     }
-    val inPip by PipController.isInPip.collectAsStateWithLifecycle()
     val videoAspect by MusicVideoEngine.aspect.collectAsStateWithLifecycle()
     DisposableEffect(controller, context) {
         val receiver = PictureInPictureHelper.createPipActionReceiver(
@@ -917,6 +929,9 @@ private fun BitChordApp(
             if (c.isPlaying) {
                 c.pause()
             } else {
+                if (c.playbackState == Player.STATE_ENDED) {
+                    c.seekTo(0L)
+                }
                 c.play()
             }
         }
@@ -1512,7 +1527,64 @@ private fun BitChordApp(
                 artistId = item.channelId,
                 isVideo = item.isVideo,
                 channelAvatarUrl = item.channelAvatarUrl,
+                feedbackToken = item.feedbackToken,
+                channelFeedbackToken = item.channelFeedbackToken,
             )
+        }
+    }
+
+    /** Loads and starts a YouTube Mix playlist so Up Next stays scoped strictly to that Mix. */
+    val playMix: (ShelfItem, String) -> Unit = { item, shelfTitle ->
+        val browseId = item.browseId
+        val tappedSong = shelfSong(item)
+        if (browseId.isNullOrBlank()) {
+            tappedSong?.let { playRadio(it, QueueSource(shelfTitle, PlaybackSourceType.HOME)) }
+        } else {
+            val request = ++playRequestGeneration
+            activeRadioSeed = null
+            tappedSong?.takeIf { it.isVideo }?.let { seed ->
+                optimisticWatchSong = seed.copy(
+                    playbackSource = item.title,
+                    playbackSourceType = PlaybackSourceType.BROWSE,
+                    playbackSourceId = browseId,
+                )
+                MusicVideoEngine.prewarmForVideo(context, seed.videoId)
+                if (!showNowPlaying) {
+                    if (reducePlayerMotion) showNowPlaying = true else playerSheetMotion.open()
+                }
+            }
+            scope.launch {
+                val mixSongs = YtMusicRepository.browseSongs(browseId).getOrNull()?.songs.orEmpty()
+                if (playRequestGeneration != request) return@launch
+                if (mixSongs.isNotEmpty()) {
+                    val startIndex = tappedSong?.videoId?.let { id ->
+                        mixSongs.indexOfFirst { it.videoId == id }
+                    }?.takeIf { it >= 0 } ?: 0
+                    playFrom(
+                        mixSongs,
+                        startIndex,
+                        QueueSource(item.title.ifBlank { shelfTitle }, PlaybackSourceType.BROWSE, browseId),
+                        boundedContext = true,
+                    )
+                } else if (tappedSong != null) {
+                    playRadio(
+                        tappedSong.copy(
+                            playbackSource = item.title,
+                            playbackSourceType = PlaybackSourceType.BROWSE,
+                            playbackSourceId = browseId,
+                        ),
+                        QueueSource(item.title.ifBlank { shelfTitle }, PlaybackSourceType.BROWSE, browseId),
+                    )
+                } else {
+                    viewModel.openDetail(
+                        browseId = browseId,
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        thumbnailUrl = item.thumbnailUrl,
+                        type = BrowseType.PLAYLIST,
+                    )
+                }
+            }
         }
     }
 
@@ -1860,7 +1932,34 @@ private fun BitChordApp(
             windowHeight = windowHeight,
             menuOpen = { songActions != null && menuFromPlayer && songMenuOrigin == null },
             onPlayRelated = { related ->
-                playRadio(related, QueueSource("Up Next", PlaybackSourceType.HOME))
+                val currentDisplayed = displayedSong
+                if (com.music.bitchord.data.model.isMixPlaylistId(currentDisplayed.playbackSourceId)) {
+                    val c = controller
+                    val targetIndex = if (c != null) {
+                        (0 until c.mediaItemCount).firstOrNull { i -> c.getMediaItemAt(i).mediaId == related.videoId }
+                    } else {
+                        null
+                    }
+                    if (c != null && targetIndex != null) {
+                        c.seekToDefaultPosition(targetIndex)
+                        c.play()
+                    } else {
+                        playRadio(
+                            related.copy(
+                                playbackSource = currentDisplayed.playbackSource,
+                                playbackSourceType = currentDisplayed.playbackSourceType,
+                                playbackSourceId = currentDisplayed.playbackSourceId,
+                            ),
+                            QueueSource(
+                                currentDisplayed.playbackSource ?: "Mix",
+                                PlaybackSourceType.BROWSE,
+                                currentDisplayed.playbackSourceId,
+                            ),
+                        )
+                    }
+                } else {
+                    playRadio(related, QueueSource("Up Next", PlaybackSourceType.HOME))
+                }
             },
             onShare = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -1954,6 +2053,17 @@ private fun BitChordApp(
                     // the queue for the duration of repeat-all — and, unlike
                     // this screen, is still around to put them back when the
                     // loop ends.
+                    it.repeatMode = next
+                }
+            },
+            onToggleLoopVideo = {
+                controller?.let {
+                    val next = if (it.repeatMode == Player.REPEAT_MODE_ONE) {
+                        Player.REPEAT_MODE_OFF
+                    } else {
+                        Player.REPEAT_MODE_ONE
+                    }
+                    AppSettings.setRepeatMode(next)
                     it.repeatMode = next
                 }
             },
@@ -2218,7 +2328,7 @@ private fun BitChordApp(
             Modifier
                 .fillMaxSize()
                 .then(
-                    if (watchOpaqueCover || inShortsTab) Modifier
+                    if (watchOpaqueCover || inShortsTab || watchFullscreen) Modifier
                     else Modifier.snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
                 ),
         ) {
@@ -2226,6 +2336,7 @@ private fun BitChordApp(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .drawWithContent { if (!watchFullscreen) drawContent() }
                         .then(if (rootHazeActive) Modifier.hazeSource(hazeState) else Modifier)
                         .then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
                 ) {
@@ -2631,6 +2742,8 @@ private fun BitChordApp(
                                     val song = shelfSong(item)
                                     val browseId = item.browseId
                                     when {
+                                        browseId != null && com.music.bitchord.data.model.isMixPlaylistId(browseId) ->
+                                            playMix(item, shelfTitle)
                                         song != null -> playRadio(
                                             song,
                                             QueueSource(shelfTitle, PlaybackSourceType.HOME),
@@ -2643,7 +2756,15 @@ private fun BitChordApp(
                                         )
                                     }
                                 },
-                                onItemLongPress = onShelfLongPress,
+                                onItemLongPress = { item ->
+                                    val song = shelfSong(item)
+                                    if (song != null) {
+                                        menuFromHome = true
+                                        openSongMenu(song)
+                                    } else {
+                                        onBrowseLongPress(item)
+                                    }
+                                },
                                 onChannelClick = { item ->
                                     item.channelId?.let { id ->
                                         viewModel.openDetail(
@@ -2710,6 +2831,8 @@ private fun BitChordApp(
                                     val song = shelfSong(item)
                                     val browseId = item.browseId
                                     when {
+                                        browseId != null && com.music.bitchord.data.model.isMixPlaylistId(browseId) ->
+                                            playMix(item, shelfTitle)
                                         song != null -> playRadio(
                                             song,
                                             QueueSource(shelfTitle, PlaybackSourceType.HOME),
@@ -2722,7 +2845,15 @@ private fun BitChordApp(
                                         )
                                     }
                                 },
-                                onItemLongPress = onShelfLongPress,
+                                onItemLongPress = { item ->
+                                    val song = shelfSong(item)
+                                    if (song != null) {
+                                        menuFromHome = true
+                                        openSongMenu(song)
+                                    } else {
+                                        onBrowseLongPress(item)
+                                    }
+                                },
                                 onVideoChannelClick = { item ->
                                     item.channelId?.let { id ->
                                         viewModel.openDetail(
@@ -3074,6 +3205,7 @@ private fun BitChordApp(
                 )
                     }
                 }
+                }
 
                 if (watchInActivity && activeWatchSong != null) {
                     BackHandler(enabled = showNowPlaying) { dismissPlayer() }
@@ -3084,7 +3216,6 @@ private fun BitChordApp(
                         reducePlayerMotion = reducePlayerMotion,
                         content = { nowPlaying(activeWatchSong) },
                     )
-                }
                 }
 
                 val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing
@@ -3366,6 +3497,24 @@ private fun BitChordApp(
                         })
                     }
                 },
+                onNotInterested = if (menuFromHome && song.videoId.isNotBlank()) {
+                    {
+                        songActions = null
+                        viewModel.dismissHomeVideo(song)
+                        Toast.makeText(context, R.string.not_interested_feedback, Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    null
+                },
+                onDontSuggestChannel = if (menuFromHome && (song.artistId != null || song.artist.isNotBlank())) {
+                    {
+                        songActions = null
+                        viewModel.dismissHomeChannel(song)
+                        Toast.makeText(context, R.string.dont_suggest_channel_feedback, Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    null
+                },
                 onOpenAlbum = { id ->
                     openPage(
                         id,
@@ -3484,6 +3633,7 @@ private fun BitChordApp(
                     songMenuAnchor = null
                     menuFromQueue = false
                     menuFromHistory = false
+                    menuFromHome = false
                 }
             }
         }

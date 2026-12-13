@@ -1471,6 +1471,10 @@
     <string name="glass_performance">Lepsza wydajność szkła</string>
     <string name="remove_from_history">Usuń z historii</string>
     <string name="remove_from_history_failed">Nie udało się usunąć z historii</string>
+    <string name="not_interested">Nie interesuje mnie</string>
+    <string name="dont_suggest_channel">Nie polecaj kanału</string>
+    <string name="not_interested_feedback">Ukryto wideo ze strony głównej</string>
+    <string name="dont_suggest_channel_feedback">Ukryto kanał ze strony głównej</string>
     <string name="addon_blocked_title">Nie można odtworzyć tego utworu</string>
     <string name="addon_blocked_quality">Jakość audio przez %1$s jest ustawiona na %2$s. Utwory z %3$s grają tylko w jakości Lossless — zmień to w Ustawienia → Jakość audio, aby odtworzyć ten utwór.</string>
     <string name="addon_blocked_watch">Muzyka gra przez zegarek, który ogranicza dźwięk poniżej Lossless. Utwory z %1$s zagrają ponownie, gdy telefon przejmie muzykę.</string>

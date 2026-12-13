@@ -60,6 +60,7 @@ import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.VideoCaptionCue
 import com.music.bitchord.data.model.VideoCaptionTrack
+import com.music.bitchord.data.model.isMixPlayback
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.playback.BACK_RESTARTS_AFTER_MS
 import com.music.bitchord.playback.PlaybackPosition
@@ -153,6 +154,7 @@ fun NowPlayingScreen(
     onSeekFraction: (Float) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onToggleLoopVideo: () -> Unit = { onCycleRepeat() },
     onToggleAutoplay: () -> Unit,
     onJumpTo: (Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
@@ -299,6 +301,24 @@ fun NowPlayingScreen(
 
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val queueSelection = remember { QueueSelectionState() }
+    val watchSheetState = remember(song.videoId) {
+        WatchSheetState(YtMusicRepository.cachedWatchInfo(song.videoId))
+    }
+    LaunchedEffect(song.videoId, videoMode) {
+        if (!videoMode) return@LaunchedEffect
+        YtMusicRepository.rememberChannelAvatar(song.artistId, song.channelAvatarUrl)
+        if (watchSheetState.watchInfoState.value != null) return@LaunchedEffect
+        val cached = YtMusicRepository.cachedWatchInfo(song.videoId)
+        if (cached != null) {
+            watchSheetState.watchInfoState.value = cached
+            return@LaunchedEffect
+        }
+        val info = YtMusicRepository.youtubeWatchInfo(song.videoId).getOrNull()
+        info?.likeStatus?.let { status ->
+            com.music.bitchord.data.LikeState.rememberStated(song.videoId, status)
+        }
+        watchSheetState.watchInfoState.value = info
+    }
     val scrub = rememberPlayerScrub(song.videoId, position, durationMs)
     val shown: () -> Float = { scrub.shown(position.positionMs, durationMs) }
     val isLiveStream = isLive || song.durationText?.trim().equals("LIVE", ignoreCase = true)
@@ -444,6 +464,20 @@ fun NowPlayingScreen(
         }
         val pastRestartPoint = previousRestarts()
         val art = rememberPlayerArtwork(remoteArt)
+        val loopCurrentVideo = repeatMode == RepeatModes.ONE
+        val nextUpRelated = if (song.isMixPlayback()) {
+            null
+        } else {
+            watchSheetState.watchInfoState.value?.relatedVideos?.firstOrNull()
+        }
+        val effectiveHasNext = hasNext || nextUpRelated != null
+        val effectiveOnNext: () -> Unit = {
+            if (hasNext) {
+                onNext()
+            } else {
+                nextUpRelated?.let(onPlayRelated)
+            }
+        }
 
         if (videoFullscreen) {
             PlayerBackHandler(enabled = true) { exitFullscreen() }
@@ -467,6 +501,8 @@ fun NowPlayingScreen(
                     onOpenCaptions = { showCaptionsSheet = true },
                     audioTracksAvailable = audioTracks.size > 1,
                     onOpenAudioTrack = { showAudioTrackSheet = true },
+                    loopEnabled = loopCurrentVideo,
+                    onToggleLoop = onToggleLoopVideo,
                     isLive = isLiveStream,
                     scrubber = {
                         PlayerTimelineSlot(
@@ -492,10 +528,10 @@ fun NowPlayingScreen(
                             isPlaying = isPlaying,
                             isLoading = isLoading,
                             previousEnabled = hasPrevious || pastRestartPoint,
-                            nextEnabled = hasNext,
+                            nextEnabled = effectiveHasNext,
                             onPrevious = onPrevious,
                             onPlayPause = onPlayPause,
-                            onNext = onNext,
+                            onNext = effectiveOnNext,
                             compact = true,
                             highContrastBackdrop = true,
                         )
@@ -523,6 +559,8 @@ fun NowPlayingScreen(
                 fallbackQueue = queue,
                 autoplayEnabled = autoplayEnabled,
                 onToggleAutoplay = onToggleAutoplay,
+                loopEnabled = loopCurrentVideo,
+                onToggleLoop = onToggleLoopVideo,
                 isLoading = isLoading,
                 playbackSpeed = playbackSpeed,
                 onOpenSpeed = { showVideoSpeed = true },
@@ -565,6 +603,7 @@ fun NowPlayingScreen(
                 },
                 audioOverrideActive = selectedAudioTrackId != null,
                 onOpenAudioTrack = { showAudioTrackSheet = true },
+                watchState = watchSheetState,
                 modifier = Modifier.fillMaxSize().then(videoDockHost),
             )
         } else {
@@ -656,6 +695,7 @@ private fun FallbackAudioPlayer(
     onScrubFinished: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onToggleLoopVideo: () -> Unit = { onCycleRepeat() },
     onToggleAutoplay: () -> Unit,
     onJumpTo: (Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,

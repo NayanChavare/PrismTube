@@ -1,0 +1,234 @@
+package com.music.bitchord.data.innertube
+
+import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.SearchResult
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+class HomeMixAndSearchAvatarParserTest {
+
+    @Test
+    fun searchChannelAndVideoNormalizeProtocolRelativeChannelAvatars() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "twoColumnSearchResultsRenderer": {
+                  "primaryContents": {
+                    "sectionListRenderer": {
+                      "contents": [
+                        {
+                          "itemSectionRenderer": {
+                            "contents": [
+                              {
+                                "channelRenderer": {
+                                  "channelId": "UCchan1",
+                                  "title": { "simpleText": "SonyMusicIndiaVEVO" },
+                                  "subscriberCountText": { "simpleText": "40M subscribers" },
+                                  "thumbnail": {
+                                    "thumbnails": [
+                                      { "url": "//yt3.googleusercontent.com/chan=s176-c-k-c0x00ffffff-no-rj" }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "videoRenderer": {
+                                  "videoId": "vid12345678",
+                                  "title": { "runs": [{ "text": "Sample Video" }] },
+                                  "ownerText": {
+                                    "runs": [{
+                                      "text": "Sample Channel",
+                                      "navigationEndpoint": { "browseEndpoint": { "browseId": "UCvidChan" } }
+                                    }]
+                                  },
+                                  "lengthText": { "simpleText": "4:20" },
+                                  "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/vi/vid12345678/hqdefault.jpg" }] },
+                                  "channelThumbnailSupportedRenderers": {
+                                    "channelThumbnailWithLinkRenderer": {
+                                      "thumbnail": {
+                                        "thumbnails": [
+                                          { "url": "//yt3.ggpht.com/avatar=s68-c-k-c0x00ffffff-no-rj" }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        val page = InnertubeParser.parseWebVideoSearchPage(payload)
+        val browseRows = page.rows.filterIsInstance<SearchResult.Browse>().map { it.item }
+        val trackRows = page.rows.filterIsInstance<SearchResult.Track>().map { it.song }
+        assertEquals(1, browseRows.size)
+        assertEquals(BrowseType.ARTIST, browseRows.first().type)
+        assertEquals("https://yt3.googleusercontent.com/chan=s176-c-k-c0x00ffffff-no-rj", browseRows.first().thumbnailUrl)
+        assertEquals(1, trackRows.size)
+        assertEquals("https://yt3.ggpht.com/avatar=s68-c-k-c0x00ffffff-no-rj", trackRows.first().channelAvatarUrl)
+    }
+
+    @Test
+    fun parseWebHomeExtractsMixLockupAndPersonalizationFeedbackTokens() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [
+                    {
+                      "tabRenderer": {
+                        "content": {
+                          "richGridRenderer": {
+                            "contents": [
+                              {
+                                "richItemRenderer": {
+                                  "content": {
+                                    "videoRenderer": {
+                                      "videoId": "homeVid1",
+                                      "title": { "runs": [{ "text": "Home Track" }] },
+                                      "ownerText": {
+                                        "runs": [{
+                                          "text": "Home Channel",
+                                          "navigationEndpoint": { "browseEndpoint": { "browseId": "UChome1" } }
+                                        }]
+                                      },
+                                      "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/vi/homeVid1/hqdefault.jpg" }] },
+                                      "menu": {
+                                        "menuRenderer": {
+                                          "items": [
+                                            {
+                                              "menuServiceItemRenderer": {
+                                                "text": { "simpleText": "Not interested" },
+                                                "serviceEndpoint": { "feedbackEndpoint": { "feedbackToken": "tok-not-interested" } }
+                                              }
+                                            },
+                                            {
+                                              "menuServiceItemRenderer": {
+                                                "text": { "simpleText": "Don't recommend channel" },
+                                                "serviceEndpoint": { "feedbackEndpoint": { "feedbackToken": "tok-no-channel" } }
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "richItemRenderer": {
+                                  "content": {
+                                    "lockupViewModel": {
+                                      "contentId": "RDMix999",
+                                      "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                                      "rendererContext": {
+                                        "commandContext": {
+                                          "onTap": {
+                                            "innertubeCommand": {
+                                              "watchEndpoint": {
+                                                "videoId": "mixSeed1",
+                                                "playlistId": "RDMix999"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "metadata": {
+                                        "lockupMetadataViewModel": {
+                                          "title": { "content": "My Mix" },
+                                          "metadata": {
+                                            "contentMetadataViewModel": {
+                                              "metadataRows": [
+                                                { "metadataParts": [{ "text": { "content": "Mix" } }] }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        val shelves = InnertubeParser.parseWebHome(payload, "Home")
+        assertEquals(1, shelves.size)
+        val items = shelves.first().items
+        assertEquals(2, items.size)
+
+        val videoItem = items[0]
+        assertEquals("homeVid1", videoItem.videoId)
+        assertEquals("tok-not-interested", videoItem.feedbackToken)
+        assertEquals("tok-no-channel", videoItem.channelFeedbackToken)
+
+        val mixItem = items[1]
+        assertEquals("mixSeed1", mixItem.videoId)
+        assertEquals("RDMix999", mixItem.browseId)
+        assertEquals("My Mix", mixItem.title)
+    }
+
+    @Test
+    fun parseWebPlaylistSongsHandlesMixPlaylistPanelVideoRenderer() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "twoColumnWatchNextResults": {
+                  "playlist": {
+                    "playlist": {
+                      "contents": [
+                        {
+                          "playlistPanelVideoRenderer": {
+                            "videoId": "mixVidA",
+                            "title": { "simpleText": "Mix Track A" },
+                            "shortBylineText": {
+                              "runs": [{
+                                "text": "Artist A",
+                                "navigationEndpoint": { "browseEndpoint": { "browseId": "UCartistA" } }
+                              }]
+                            },
+                            "lengthText": { "simpleText": "3:15" },
+                            "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/vi/mixVidA/hqdefault.jpg" }] }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        val songs = InnertubeParser.parseWebPlaylistSongs(payload)
+        assertEquals(1, songs.size)
+        val track = songs.first()
+        assertEquals("mixVidA", track.videoId)
+        assertEquals("Artist A", track.artist)
+        assertEquals("UCartistA", track.artistId)
+        assertNotNull(track.thumbnailUrl)
+    }
+}

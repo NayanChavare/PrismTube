@@ -1370,6 +1370,10 @@
     <string name="glass_performance">Prestazioni migliori per il vetro</string>
     <string name="remove_from_history">Rimuovi dalla cronologia</string>
     <string name="remove_from_history_failed">Impossibile rimuovere dalla cronologia</string>
+    <string name="not_interested">Non mi interessa</string>
+    <string name="dont_suggest_channel">Non consigliare il canale</string>
+    <string name="not_interested_feedback">Video nascosto dalla Home</string>
+    <string name="dont_suggest_channel_feedback">Canale nascosto dalla Home</string>
     <string name="addon_blocked_title">Impossibile riprodurre questo brano</string>
     <string name="addon_blocked_quality">La qualità audio su %1$s è impostata su %2$s. I brani di %3$s si riproducono solo in Lossless: cambiala in Impostazioni → Qualità audio per riprodurre questo.</string>
     <string name="addon_blocked_watch">La musica viene riprodotta dall\'orologio, che limita l\'audio sotto Lossless. I brani di %1$s torneranno a suonare quando il telefono riprenderà la musica.</string>

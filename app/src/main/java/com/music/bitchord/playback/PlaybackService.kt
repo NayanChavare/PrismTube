@@ -42,7 +42,9 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import com.music.bitchord.data.model.isMixPlayback
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -84,6 +86,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.widget.MediaWidgetSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -157,7 +160,8 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var sessionPlayer: SessionPlayer? = null
     private var player: ExoPlayer? = null
-    private var mediaSourceFactory: DefaultMediaSourceFactory? = null
+    private var mediaSourceFactory: MediaSource.Factory? = null
+    private var videoReloadGen = 0L
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val searchResults = ConcurrentHashMap<String, List<Song>>()
@@ -383,6 +387,14 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED) {
+                val exoPlayer = player
+                if (exoPlayer != null &&
+                    exoPlayer.repeatMode == Player.REPEAT_MODE_OFF &&
+                    !exoPlayer.hasNextMediaItem()
+                ) {
+                    // Clear play intent at the end of a non-looping queue so completed videos stay paused.
+                    exoPlayer.playWhenReady = false
+                }
                 SleepTimer.cancel()
                 PlaybackTracker.onPlaybackFinished(lastPositionSeconds)
                 lastPositionSeconds = 0
@@ -422,7 +434,10 @@ class PlaybackService : MediaLibraryService() {
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
-            publishNerdStats()
+            val hasFormatBitrate = (format.averageBitrate > 0) || (format.bitrate > 0)
+            if (AppSettings.showNerdStats.value || hasFormatBitrate) {
+                publishNerdStats()
+            }
         }
     }
 
@@ -524,12 +539,17 @@ class PlaybackService : MediaLibraryService() {
         }
         val defaultDataSourceFactory = DefaultDataSource.Factory(this, resolvingFactory)
         AudioCache.setUpstream(defaultDataSourceFactory)
-        mediaSourceFactory = DefaultMediaSourceFactory(
+        val audioDelegate = DefaultMediaSourceFactory(
             AudioCache.playbackFactory(defaultDataSourceFactory),
         ).setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
+        mediaSourceFactory = UnifiedMediaSourceFactory(scope, audioDelegate)
+            .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
 
         val exoPlayer = buildPlayer()
         player = exoPlayer
+        MusicVideoEngine.attachServicePlayer(exoPlayer) { videoId ->
+            reloadCurrentVideoStream(videoId)
+        }
         applySettings(exoPlayer)
         observeSettings()
         watchSleepTimer()
@@ -576,18 +596,18 @@ class PlaybackService : MediaLibraryService() {
         .build()
         .apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !MusicVideoEngine.shouldEnableVideoTrack())
                 .build()
         }
 
     private fun farBufferingLoadControl() = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
-            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-            FAR_BUFFER_MS,
+            VIDEO_MIN_BUFFER_MS,
+            VIDEO_MAX_BUFFER_MS,
             START_PLAYBACK_MS,
             RESUME_PLAYBACK_MS,
         )
-        .setTargetBufferBytes(FAR_BUFFER_BYTES)
+        .setPrioritizeTimeOverSizeThresholds(true)
         .setBackBuffer(BACK_BUFFER_MS, true)
         .build()
 
@@ -615,8 +635,14 @@ class PlaybackService : MediaLibraryService() {
             .build()
     }
 
+    private fun syncSkipSilence(exoPlayer: ExoPlayer, desired: Boolean = AppSettings.skipSilence.value) {
+        val isVideo = exoPlayer.currentMediaItem?.toSong()?.isVideo == true
+        val videoActive = isVideo && !exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+        exoPlayer.skipSilenceEnabled = desired && !videoActive
+    }
+
     private fun applySettings(player: ExoPlayer) {
-        player.skipSilenceEnabled = AppSettings.skipSilence.value
+        syncSkipSilence(player, AppSettings.skipSilence.value)
         player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
         player.repeatMode = AppSettings.repeatMode.value
         QueueShuffle.setEnabled(AppSettings.shuffleEnabled.value)
@@ -628,7 +654,7 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.autoplay.drop(1).collect { enabled -> applyAutoplayPreference(enabled) }
         }
         scope.launch {
-            AppSettings.skipSilence.collect { on -> player?.skipSilenceEnabled = on }
+            AppSettings.skipSilence.collect { on -> player?.let { syncSkipSilence(it, on) } }
         }
         scope.launch {
             AppSettings.playbackSpeed.collect { speed -> player?.setPlaybackSpeed(speed) }
@@ -665,6 +691,7 @@ class PlaybackService : MediaLibraryService() {
     ) {
         val exoPlayer = player ?: return
         syncBoundedContextCursor(exoPlayer, mediaItem)
+        syncSkipSilence(exoPlayer)
         if (boundedContextWindow != null) saveBoundedContextSnapshot(exoPlayer)
         NerdStats.onTrackTransition(mediaItem?.mediaId)
         measuredBitrateCache.clear()
@@ -747,6 +774,10 @@ class PlaybackService : MediaLibraryService() {
             TrackLog.w("BitChord", "$mediaId has failed $attempts times; leaving it alone", about = mediaId)
         }
         NerdStats.clearDeclared(mediaId)
+        val song = item.toSong()
+        if (song.isVideo) {
+            MusicVideoEngine.onPlaybackError(mediaId, error)
+        }
         uri?.getQueryParameter("v")?.let { vid ->
             if (!isNetworkFault(error)) StreamResolver.forgetResolved(vid)
         }
@@ -766,12 +797,16 @@ class PlaybackService : MediaLibraryService() {
                 val live = this@PlaybackService.player ?: return@withContext
                 if (live.currentMediaItem?.mediaId != mediaId) return@withContext
                 retryingMediaId = mediaId
-                if (isManifestItem) {
-                    live.seekToDefaultPosition(live.currentMediaItemIndex)
+                if (song.isVideo && uri?.scheme == "bitchord") {
+                    reloadCurrentVideoStream(mediaId, preservePositionMs = position)
                 } else {
-                    live.seekTo(live.currentMediaItemIndex, position)
+                    if (isManifestItem) {
+                        live.seekToDefaultPosition(live.currentMediaItemIndex)
+                    } else {
+                        live.seekTo(live.currentMediaItemIndex, position)
+                    }
+                    live.prepare()
                 }
-                live.prepare()
             }
         }
     }
@@ -978,6 +1013,39 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun reloadCurrentVideoStream(videoId: String, preservePositionMs: Long? = null) {
+        val activePlayer = player ?: return
+        val index = activePlayer.currentMediaItemIndex
+        if (index !in 0 until activePlayer.mediaItemCount) return
+        val currentItem = activePlayer.currentMediaItem ?: return
+        if (currentItem.mediaId != videoId) return
+        val currentUri = currentItem.localConfiguration?.uri ?: return
+        if (currentUri.scheme != "bitchord") return
+        val rebuiltUri = currentUri.buildUpon().clearQuery().apply {
+            currentUri.queryParameterNames
+                .filterNot { it == "vq" }
+                .forEach { key ->
+                    currentUri.getQueryParameters(key).forEach { value ->
+                        appendQueryParameter(key, value)
+                    }
+                }
+            appendQueryParameter("vq", (++videoReloadGen).toString())
+        }.build()
+        val updatedItem = currentItem.buildUpon().setUri(rebuiltUri).build()
+        val liveNow = activePlayer.isCurrentMediaItemLive
+        val pos = preservePositionMs ?: activePlayer.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = activePlayer.playWhenReady && activePlayer.playbackState != Player.STATE_ENDED
+        swappingMediaId = videoId
+        activePlayer.replaceMediaItem(index, updatedItem)
+        if (liveNow) {
+            activePlayer.seekToDefaultPosition(index)
+        } else {
+            activePlayer.seekTo(index, pos)
+        }
+        activePlayer.playWhenReady = wasPlaying
+        activePlayer.prepare()
+    }
+
     private fun switchCurrentAudioTrack(args: Bundle) {
         val activePlayer = player ?: return
         val index = activePlayer.currentMediaItemIndex
@@ -987,21 +1055,22 @@ class PlaybackService : MediaLibraryService() {
         if (requestedVideoId != song.videoId) return
         val trackId = args.getString(EXTRA_AUDIO_TRACK_ID)?.takeIf { it.isNotBlank() }
         com.music.bitchord.data.innertube.MorpheStreamResolver.setPreferredAudioTrack(song.videoId, trackId)
-        StreamResolver.forgetResolved()
+        StreamResolver.forgetResolved(song.videoId)
+        MusicVideoEngine.invalidateStream(song.videoId)
         val baseItem = song.toDirectYouTubeMediaItem()
-        val finalItem = if (trackId != null) {
-            val uri = baseItem.localConfiguration?.uri
-            val updatedUri = uri?.buildUpon()?.appendQueryParameter("lang", trackId)?.build() ?: uri
-            baseItem.buildUpon().setUri(updatedUri).build()
-        } else {
-            baseItem
-        }
+        val baseUri = baseItem.localConfiguration?.uri
+        val updatedUri = baseUri?.buildUpon()?.apply {
+            if (trackId != null) appendQueryParameter("lang", trackId)
+            appendQueryParameter("vq", (++videoReloadGen).toString())
+        }?.build() ?: baseUri
+        val finalItem = baseItem.buildUpon().setUri(updatedUri).build()
         val position = activePlayer.currentPosition
-        val wasPlaying = activePlayer.isPlaying
+        val wasPlaying = activePlayer.playWhenReady && activePlayer.playbackState != Player.STATE_ENDED
         swappingMediaId = song.videoId
         activePlayer.replaceMediaItem(index, finalItem)
         activePlayer.seekTo(index, position)
-        if (wasPlaying) activePlayer.play()
+        activePlayer.playWhenReady = wasPlaying
+        activePlayer.prepare()
         refreshCustomLayouts()
     }
 
@@ -1702,6 +1771,7 @@ class PlaybackService : MediaLibraryService() {
         if (!AppSettings.autoplay.value || exoPlayer.repeatMode == Player.REPEAT_MODE_ALL) return
         if (boundedContextWindow != null && !boundedAutoplayEligible(exoPlayer)) return
         val current = exoPlayer.currentMediaItem?.toSong() ?: return
+        if (current.isMixPlayback()) return
         if (AppSettings.dontRepeatSuggestions.value) sessionSongHistory += current
         val queuedAutoplay = (exoPlayer.currentMediaItemIndex + 1 until exoPlayer.mediaItemCount)
             .count { exoPlayer.getMediaItemAt(it).fromAutoplay }
@@ -1762,6 +1832,7 @@ class PlaybackService : MediaLibraryService() {
     private fun refreshAutoplayIfQueueEmpty() {
         val exoPlayer = player ?: return
         if (isQueueUndoRestoring(exoPlayer)) return
+        if (exoPlayer.currentMediaItem?.toSong()?.isMixPlayback() == true) return
         val aheadNow = (exoPlayer.currentMediaItemIndex + 1 until exoPlayer.mediaItemCount)
             .count { exoPlayer.getMediaItemAt(it).fromAutoplay }
         val tailShrank = aheadNow < autoplayAheadSeen
@@ -2129,10 +2200,7 @@ class PlaybackService : MediaLibraryService() {
                         savePlaybackState(player)
                     }
                     val currentStats = NerdStats.current.value
-                    if (AppSettings.showNerdStats.value ||
-                        currentStats?.mediaId != mediaId ||
-                        currentStats?.bitrateKbps == null
-                    ) {
+                    if (AppSettings.showNerdStats.value || currentStats?.mediaId != mediaId) {
                         publishNerdStats()
                     }
                 } else {
@@ -2209,9 +2277,12 @@ class PlaybackService : MediaLibraryService() {
         mediaSession?.release()
         mediaSession = null
         sessionPlayer = null
-        player?.removeListener(playbackListener)
-        player?.removeAnalyticsListener(formatListener)
-        player?.release()
+        player?.let {
+            MusicVideoEngine.detachServicePlayer(it)
+            it.removeListener(playbackListener)
+            it.removeAnalyticsListener(formatListener)
+            it.release()
+        }
         player = null
         NerdStats.forgetLastSession()
         measuredBitrateCache.clear()
@@ -2996,8 +3067,8 @@ class PlaybackService : MediaLibraryService() {
         const val PROGRESS_SAVE_INTERVAL_TICKS = 4
         const val STREAM_CHUNK_BYTES = 1L * 1024 * 1024
         const val MIN_SILENCE_US = 1_000_000L
-        const val FAR_BUFFER_MS = 15 * 60 * 1000
-        const val FAR_BUFFER_BYTES = 8 * 1024 * 1024
+        const val VIDEO_MIN_BUFFER_MS = 20_000
+        const val VIDEO_MAX_BUFFER_MS = 50_000
         const val BACK_BUFFER_MS = 30 * 1000
         const val START_PLAYBACK_MS = 500
         const val RESUME_PLAYBACK_MS = 2_000

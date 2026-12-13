@@ -6,6 +6,7 @@ import com.music.bitchord.data.model.toSong
 import com.music.bitchord.ui.components.SwipeToQueueBox
 import com.music.bitchord.ui.components.contextClick
 import androidx.compose.ui.unit.Dp
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -1045,9 +1046,7 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
             .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
-            contentDescription = null,
+        Box(
             modifier = Modifier
                 .size(52.dp)
                 .clip(
@@ -1059,7 +1058,24 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
                     else RoundedCornerShape(8.dp),
                 )
                 .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!item.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (item.type == BrowseType.ARTIST && item.title.isNotBlank()) {
+                Text(
+                    text = item.title.first().uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1090,13 +1106,16 @@ private fun YouTubeSearchVideoRow(
     onLongPress: () -> Unit,
     onSwipeToQueue: () -> Unit,
 ) {
-    val shelfItem = remember(song) {
+    val resolvedAvatarUrl = song.channelAvatarUrl ?: YtMusicRepository.cachedChannelAvatar(song.artistId)
+    val shelfItem = remember(song, resolvedAvatarUrl) {
         ShelfItem(
             title = song.title,
             subtitle = song.artist,
             thumbnailUrl = song.thumbnailUrl,
             videoId = song.videoId,
             browseId = song.artistId,
+            channelAvatarUrl = resolvedAvatarUrl,
+            channelId = song.artistId,
             isVideo = true,
             durationText = song.durationText,
         )
@@ -1162,13 +1181,41 @@ private fun YouTubeSearchVideoRow(
                         )
                         if (song.artist.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = song.artist,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!resolvedAvatarUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = resolvedAvatarUrl,
+                                            contentDescription = song.artist,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Text(
+                                            text = song.artist.first().uppercase(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = song.artist,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                     RowMoreButton(onClick = onLongPress, tint = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1414,6 +1414,10 @@
     <string name="glass_performance">ประสิทธิภาพกระจกที่ดีขึ้น</string>
     <string name="remove_from_history">นำออกจากประวัติ</string>
     <string name="remove_from_history_failed">นำออกจากประวัติไม่ได้</string>
+    <string name="not_interested">ไม่สนใจ</string>
+    <string name="dont_suggest_channel">ไม่ต้องแนะนำช่องนี้</string>
+    <string name="not_interested_feedback">ซ่อนวิดีโอจากหน้าแรกแล้ว</string>
+    <string name="dont_suggest_channel_feedback">ซ่อนช่องจากหน้าแรกแล้ว</string>
     <string name="addon_blocked_title">เล่นเพลงนี้ไม่ได้</string>
     <string name="addon_blocked_quality">คุณภาพเสียงบน %1$s ตั้งไว้ที่ %2$s เพลงจาก %3$s เล่นได้เฉพาะแบบไม่สูญเสียคุณภาพ — เปลี่ยนได้ที่ การตั้งค่า → คุณภาพเสียง เพื่อเล่นเพลงนี้</string>
     <string name="addon_blocked_watch">เพลงกำลังเล่นผ่านนาฬิกาของคุณ ซึ่งจำกัดเสียงให้ต่ำกว่าแบบไม่สูญเสียคุณภาพ เพลงจาก %1$s จะเล่นได้อีกครั้งเมื่อโทรศัพท์กลับมาเล่นเพลง</string>

@@ -1431,6 +1431,10 @@
     <string name="glass_performance">ग्लास के लिए बेहतर परफ़ॉर्मेंस</string>
     <string name="remove_from_history">इतिहास से हटाएँ</string>
     <string name="remove_from_history_failed">इतिहास से नहीं हटाया जा सका</string>
+    <string name="not_interested">दिलचस्पी नहीं है</string>
+    <string name="dont_suggest_channel">चैनल का सुझाव न दें</string>
+    <string name="not_interested_feedback">वीडियो होम से छिपाया गया</string>
+    <string name="dont_suggest_channel_feedback">चैनल होम से छिपाया गया</string>
     <string name="addon_blocked_title">यह गाना नहीं चल सकता</string>
     <string name="addon_blocked_quality">%1$s पर ऑडियो क्वालिटी %2$s पर सेट है। %3$s के गाने सिर्फ़ लॉसलेस में चलते हैं — इसे चलाने के लिए सेटिंग्स → ऑडियो क्वालिटी में बदलें।</string>
     <string name="addon_blocked_watch">संगीत आपकी घड़ी से चल रहा है, जो ऑडियो को लॉसलेस से नीचे सीमित करती है। फ़ोन पर संगीत वापस आते ही %1$s के गाने फिर चलेंगे।</string>

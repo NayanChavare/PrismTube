@@ -1409,6 +1409,10 @@
     <string name="glass_performance">ガラスのパフォーマンス向上</string>
     <string name="remove_from_history">履歴から削除</string>
     <string name="remove_from_history_failed">履歴から削除できませんでした</string>
+    <string name="not_interested">興味なし</string>
+    <string name="dont_suggest_channel">チャンネルをおすすめに表示しない</string>
+    <string name="not_interested_feedback">ホームから動画を非表示にしました</string>
+    <string name="dont_suggest_channel_feedback">ホームからチャンネルを非表示にしました</string>
     <string name="addon_blocked_title">この曲は再生できません</string>
     <string name="addon_blocked_quality">%1$sの音質は%2$sに設定されています。%3$sの曲はロスレスでのみ再生されます。この曲を再生するには、設定 → 音質で変更してください。</string>
     <string name="addon_blocked_watch">音楽はウォッチ経由で再生中で、音質がロスレス未満に制限されています。スマートフォンに再生が戻ると、%1$sの曲を再び再生できます。</string>

@@ -1436,6 +1436,10 @@
     <string name="glass_performance">Melhor desempenho do vidro</string>
     <string name="remove_from_history">Remover do histórico</string>
     <string name="remove_from_history_failed">Não foi possível remover do histórico</string>
+    <string name="not_interested">Não tenho interesse</string>
+    <string name="dont_suggest_channel">Não recomendar canal</string>
+    <string name="not_interested_feedback">Vídeo ocultado da página inicial</string>
+    <string name="dont_suggest_channel_feedback">Canal ocultado da página inicial</string>
     <string name="addon_blocked_title">Não é possível tocar esta música</string>
     <string name="addon_blocked_quality">A qualidade de áudio em %1$s está definida como %2$s. As músicas de %3$s só tocam em Sem perdas — altere em Configurações → Qualidade de áudio para tocar esta.</string>
     <string name="addon_blocked_watch">A música está tocando pelo seu relógio, que limita o áudio abaixo de Sem perdas. As músicas de %1$s voltam a tocar quando o celular retomar a música.</string>

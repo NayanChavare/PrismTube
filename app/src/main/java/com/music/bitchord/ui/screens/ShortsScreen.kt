@@ -184,8 +184,6 @@ fun ShortsScreen(
                 ShortsPlayerEngine.preload(
                     listOfNotNull(
                         shorts.getOrNull(idx + 1)?.videoId,
-                        shorts.getOrNull(idx + 2)?.videoId,
-                        shorts.getOrNull(idx + 3)?.videoId,
                     ),
                 )
                 if (idx >= shorts.lastIndex - 3) {
@@ -519,12 +517,14 @@ private fun ShortVideoPage(
                     onClick = onTogglePlayPause,
                 ),
         ) {
-            AsyncImage(
-                model = short.thumbnailUrl,
-                contentDescription = short.title,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (!isActive || !videoRendered) {
+                AsyncImage(
+                    model = short.thumbnailUrl,
+                    contentDescription = short.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             if (isActive) {
                 ShortsVideoSurface(
                     videoId = short.videoId,

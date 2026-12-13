@@ -113,4 +113,42 @@ class ModelsTest {
         val albums = HomeShelf("Albums & singles", (1..10).map { album("a$it") })
         assertEquals(listOf(listenAgain), listOf(listenAgain).withoutRepeatsOf(listOf(recents, albums)))
     }
+
+    @Test
+    fun mixPlaylistDetectionMatchesRdAndVlRdPrefixesOnly() {
+        assertEquals(true, isMixPlaylistId("RDCLAK5uy_abc"))
+        assertEquals(true, isMixPlaylistId("VLRDMM12345"))
+        assertEquals(false, isMixPlaylistId("PL12345"))
+        assertEquals(false, isMixPlaylistId("VLPL12345"))
+        assertEquals(false, isMixPlaylistId(null))
+
+        val mixSong = Song(
+            videoId = "v1",
+            title = "Track",
+            artist = "Artist",
+            thumbnailUrl = null,
+            fromAutoplay = false,
+            playbackSourceType = PlaybackSourceType.BROWSE,
+            playbackSourceId = "RDMMabc",
+        )
+        assertEquals(true, mixSong.isMixPlayback())
+        assertEquals(false, mixSong.copy(playbackSourceId = "PL123").isMixPlayback())
+    }
+
+    @Test
+    fun homePersonalizationFiltersDismissedVideosAndChannelsAndDropsEmptyShelves() {
+        val v1 = ShelfItem("Keep", "Alpha • 1M views", null, "v1", null, channelId = "UC1")
+        val v2 = ShelfItem("DropVideo", "Alpha • 1M views", null, "v2", null, channelId = "UC1")
+        val v3 = ShelfItem("DropChannelId", "Beta • 5K views", null, "v3", null, channelId = "UC2")
+        val v4 = ShelfItem("DropChannelName", "Gamma • 2K views", null, "v4", null, channelId = null)
+        val shelf1 = HomeShelf("For you", listOf(v1, v2, v3))
+        val shelf2 = HomeShelf("Only blocked", listOf(v4))
+
+        val filtered = HomePersonalization.filterShelves(
+            shelves = listOf(shelf1, shelf2),
+            hiddenVideoIds = setOf("v2"),
+            hiddenChannels = HomePersonalization.channelKeys("UC2", "Gamma"),
+        )
+        assertEquals(listOf(HomeShelf("For you", listOf(v1))), filtered)
+    }
 }

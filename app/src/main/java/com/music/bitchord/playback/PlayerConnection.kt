@@ -389,7 +389,10 @@ private suspend fun MediaController.acknowledgedQueueEdit(action: String, args: 
 
 /** Mirrors the controller into Compose state, polling position while playing. */
 @Composable
-fun rememberPlayerState(controller: MediaController?): PlayerState {
+fun rememberPlayerState(
+    controller: MediaController?,
+    pollPosition: Boolean = true,
+): PlayerState {
     val position = remember { PlaybackPosition() }
     var state by remember { mutableStateOf(PlayerState(position = position)) }
     val queueRefreshRevision = queueSnapshotRefreshRevision.longValue
@@ -525,8 +528,8 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
     // Nothing is lost by stopping: `sync` above runs on the controller's own
     // events, and the first thing that happens on the way back is a fresh read.
     val foreground = rememberIsForeground()
-    LaunchedEffect(controller, state.isPlaying, foreground) {
-        while (controller != null && state.isPlaying && foreground) {
+    LaunchedEffect(controller, state.isPlaying, foreground, pollPosition) {
+        while (controller != null && state.isPlaying && foreground && pollPosition) {
             position.report(controller.currentPosition.coerceAtLeast(0L), isPlaying = controller.isPlaying)
             val duration = controller.duration.coerceAtLeast(0L)
             if (duration != state.durationMs) state = state.copy(durationMs = duration)

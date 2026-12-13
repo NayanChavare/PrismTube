@@ -1282,6 +1282,10 @@
     <string name="remove_from_cache">Remove from cache</string>
     <string name="remove_from_history">Remove from history</string>
     <string name="remove_from_history_failed">Couldn\'t remove from history</string>
+    <string name="not_interested">Not interested</string>
+    <string name="dont_suggest_channel">Don\'t suggest channel</string>
+    <string name="not_interested_feedback">Video hidden from Home</string>
+    <string name="dont_suggest_channel_feedback">Channel hidden from Home</string>
     <string name="cached_song_remove">Remove</string>
     <string name="removed_from_cache">Removed from the song cache</string>
     <string name="show_cache_folder">Show cached songs folder</string>

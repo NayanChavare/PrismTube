@@ -122,6 +122,16 @@ fun SongActionsMenu(
      * row — the History screen passes one only when the menu is opened there.
      */
     onRemoveFromHistory: (() -> Unit)? = null,
+    /**
+     * Hides a Home video and notifies YouTube personalization ("Not interested").
+     * Null outside the Home tab.
+     */
+    onNotInterested: (() -> Unit)? = null,
+    /**
+     * Hides all Home videos from this channel and notifies YouTube personalization.
+     * Null outside the Home tab.
+     */
+    onDontSuggestChannel: (() -> Unit)? = null,
     showSleepTimer: Boolean = false,
     /**
      * Sends the playing track back to YouTube's own upload, and keeps it there.
@@ -324,6 +334,22 @@ fun SongActionsMenu(
             ActionRow(
                 icon = SfIcons.History,
                 label = stringResource(R.string.remove_from_history),
+                accent = palette.accent,
+                onClick = it,
+            )
+        }
+        onNotInterested?.let {
+            ActionRow(
+                icon = SfIcons.VisibilityOff,
+                label = stringResource(R.string.not_interested),
+                accent = palette.accent,
+                onClick = it,
+            )
+        }
+        onDontSuggestChannel?.let {
+            ActionRow(
+                icon = SfIcons.Close,
+                label = stringResource(R.string.dont_suggest_channel),
                 accent = palette.accent,
                 onClick = it,
             )

@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.model.AudioTrackOption
@@ -113,6 +115,8 @@ internal fun FullscreenVideoPlayer(
     onOpenCaptions: () -> Unit = {},
     audioTracksAvailable: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
+    loopEnabled: Boolean = false,
+    onToggleLoop: (() -> Unit)? = null,
     isLive: Boolean = false,
 ) {
     HideSystemBars(true)
@@ -274,6 +278,8 @@ internal fun FullscreenVideoPlayer(
                         captionsActive = captionsActive,
                         onOpenCaptions = onOpenCaptions,
                         onOpenAudioTrack = if (audioTracksAvailable) onOpenAudioTrack else null,
+                        loopEnabled = loopEnabled,
+                        onToggleLoop = onToggleLoop,
                     )
                 }
                 Box(
@@ -455,6 +461,8 @@ internal fun VideoCornerControls(
     captionsActive: Boolean = false,
     onOpenCaptions: (() -> Unit)? = null,
     onOpenAudioTrack: (() -> Unit)? = null,
+    loopEnabled: Boolean = false,
+    onToggleLoop: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier,
@@ -512,6 +520,23 @@ internal fun VideoCornerControls(
                     imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
                     contentDescription = "Captions",
                     tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        if (onToggleLoop != null) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = if (loopEnabled) 0.65f else 0.38f))
+                    .clickable(onClick = onToggleLoop),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    contentDescription = if (loopEnabled) "Looping video" else "Loop video",
+                    tint = if (loopEnabled) Color.White else Color.White.copy(alpha = 0.72f),
                     modifier = Modifier.size(18.dp),
                 )
             }

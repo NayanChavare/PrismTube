@@ -94,6 +94,8 @@ object AppSettings {
     val dontRepeatSuggestions = MutableStateFlow(false)
     val hideRecents = MutableStateFlow(false)
     val hideHomeVideos = MutableStateFlow(false)
+    val dismissedHomeVideoIds = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedHomeChannels = MutableStateFlow<Set<String>>(emptySet())
     val squareVideoThumbnails = MutableStateFlow(false)
     val reduceDynamicBlur = MutableStateFlow(false)
     val disableBlendEffects = MutableStateFlow(false)
@@ -179,6 +181,8 @@ object AppSettings {
         dontRepeatSuggestions.value = prefs.getBoolean(KEY_DONT_REPEAT_SUGGESTIONS, false)
         hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
         hideHomeVideos.value = prefs.getBoolean(KEY_HIDE_HOME_VIDEOS, false)
+        dismissedHomeVideoIds.value = prefs.getStringSet(KEY_DISMISSED_HOME_VIDEOS, null)?.toSet().orEmpty()
+        dismissedHomeChannels.value = prefs.getStringSet(KEY_DISMISSED_HOME_CHANNELS, null)?.toSet().orEmpty()
         squareVideoThumbnails.value = prefs.getBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, false)
         VideoThumbnails.square = squareVideoThumbnails.value
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
@@ -470,6 +474,26 @@ object AppSettings {
         prefs.edit().putString(KEY_LAST_PLAYER_SCREEN, value.name).apply()
     }
 
+    fun dismissHomeVideo(videoId: String) {
+        val id = videoId.trim()
+        if (id.isBlank()) return
+        val next = dismissedHomeVideoIds.value + id
+        dismissedHomeVideoIds.value = next
+        if (this::prefs.isInitialized) {
+            prefs.edit().putStringSet(KEY_DISMISSED_HOME_VIDEOS, next.toHashSet()).apply()
+        }
+    }
+
+    fun dismissHomeChannel(channelId: String?, channelName: String?) {
+        val keys = com.music.bitchord.data.model.HomePersonalization.channelKeys(channelId, channelName)
+        if (keys.isEmpty()) return
+        val next = dismissedHomeChannels.value + keys
+        dismissedHomeChannels.value = next
+        if (this::prefs.isInitialized) {
+            prefs.edit().putStringSet(KEY_DISMISSED_HOME_CHANNELS, next.toHashSet()).apply()
+        }
+    }
+
     fun setDetailSongSort(browseId: String, value: SongSort) {
         detailSongSorts.value = detailSongSorts.value + (browseId to value)
         prefs.edit().putString(
@@ -565,6 +589,8 @@ object AppSettings {
     private const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
     private const val KEY_HIDE_RECENTS = "hide_recents"
     private const val KEY_HIDE_HOME_VIDEOS = "hide_home_videos"
+    private const val KEY_DISMISSED_HOME_VIDEOS = "dismissed_home_videos"
+    private const val KEY_DISMISSED_HOME_CHANNELS = "dismissed_home_channels"
     private const val KEY_SQUARE_VIDEO_THUMBNAILS = "square_video_thumbnails"
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"

@@ -718,6 +718,13 @@ object Innertube {
             put("continuation", token)
         }
 
+    /** Fetches a YouTube Mix / playlist queue via `youtube.com/youtubei/v1/next` (`WEB`). */
+    suspend fun webNextPlaylist(playlistId: String, videoId: String? = null): JsonObject =
+        postWeb("next") {
+            videoId?.let { put("videoId", it) }
+            put("playlistId", playlistId)
+        }
+
     /**
      * A watch queue started from a playlist rather than a track: a mix such as
      * My Supermix, a playlist radio (`RDAMPL…`), or an artist's Mix / Shuffle
@@ -1362,6 +1369,14 @@ object Innertube {
     suspend fun sendFeedback(token: String) {
         requireSession()
         postMusic("feedback") {
+            putJsonArray("feedbackTokens") { add(token) }
+        }
+    }
+
+    /** Sends a YouTube `WEB` feedback action ("Not interested" / "Don't recommend channel"). */
+    suspend fun webSendFeedback(token: String) {
+        requireSession()
+        postWeb("feedback") {
             putJsonArray("feedbackTokens") { add(token) }
         }
     }

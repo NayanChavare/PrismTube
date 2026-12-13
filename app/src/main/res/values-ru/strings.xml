@@ -1463,6 +1463,10 @@
     <string name="glass_performance">Производительность стекла</string>
     <string name="remove_from_history">Удалить из истории</string>
     <string name="remove_from_history_failed">Не удалось удалить из истории</string>
+    <string name="not_interested">Не интересует</string>
+    <string name="dont_suggest_channel">Не рекомендовать видео с этого канала</string>
+    <string name="not_interested_feedback">Видео скрыто с главной</string>
+    <string name="dont_suggest_channel_feedback">Канал скрыт с главной</string>
     <string name="addon_blocked_title">Не удаётся воспроизвести этот трек</string>
     <string name="addon_blocked_quality">Качество звука через %1$s установлено на «%2$s». Треки из %3$s воспроизводятся только без потерь — измените это в Настройки → Качество звука, чтобы воспроизвести этот трек.</string>
     <string name="addon_blocked_watch">Музыка играет через часы, которые ограничивают звук ниже качества без потерь. Треки из %1$s снова заиграют, когда телефон вернёт себе воспроизведение.</string>

@@ -566,13 +566,15 @@ fun YouTubeVideoFeedCard(
             verticalAlignment = Alignment.Top,
         ) {
             val channelLabel = item.subtitle.substringBefore(" • ").trim()
+            val resolvedAvatar = item.channelAvatarUrl
+                ?: com.music.bitchord.data.YtMusicRepository.cachedChannelAvatar(item.channelId)
             val avatarMod = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
                 .let { if (onChannelClick != null) it.clickable(onClick = onChannelClick) else it }
-            if (!item.channelAvatarUrl.isNullOrBlank()) {
+            if (!resolvedAvatar.isNullOrBlank()) {
                 AsyncImage(
-                    model = item.channelAvatarUrl,
+                    model = resolvedAvatar,
                     contentDescription = channelLabel,
                     contentScale = ContentScale.Crop,
                     modifier = avatarMod.background(MaterialTheme.colorScheme.surfaceVariant),

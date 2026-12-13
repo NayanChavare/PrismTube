@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedVisibility
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +67,8 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ThumbUp
@@ -111,8 +115,23 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.VideoComment
 import com.music.bitchord.data.model.VideoWatchInfo
 import com.music.bitchord.data.model.WatchChannel
+import com.music.bitchord.data.model.isMixPlayback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Watch sheet UI state preserved across portrait <-> fullscreen transitions for a video.
+ */
+@Stable
+internal class WatchSheetState(
+    initialWatchInfo: VideoWatchInfo? = null,
+) {
+    val watchInfoState = mutableStateOf(initialWatchInfo)
+    val refreshingUpNextState = mutableStateOf(false)
+    val descriptionExpandedState = mutableStateOf(false)
+    val commentsOpenState = mutableStateOf(false)
+    val listState = LazyListState()
+}
 
 /**
  * YouTube-style portrait watch layout: 16:9 video player at the top followed by
@@ -161,15 +180,18 @@ internal fun YouTubeWatchLayout(
     onOpenAudioTrack: () -> Unit = {},
     autoplayEnabled: Boolean = true,
     onToggleAutoplay: () -> Unit = {},
+    loopEnabled: Boolean = false,
+    onToggleLoop: () -> Unit = {},
     isLive: Boolean = false,
+    watchState: WatchSheetState = remember(song.videoId) {
+        WatchSheetState(YtMusicRepository.cachedWatchInfo(song.videoId))
+    },
     modifier: Modifier = Modifier,
 ) {
-    var watchInfo by remember(song.videoId) {
-        mutableStateOf(YtMusicRepository.cachedWatchInfo(song.videoId))
-    }
-    var refreshingUpNext by remember(song.videoId) { mutableStateOf(false) }
-    var descriptionExpanded by remember(song.videoId) { mutableStateOf(false) }
-    var commentsOpen by remember(song.videoId) { mutableStateOf(false) }
+    var watchInfo by watchState.watchInfoState
+    var refreshingUpNext by watchState.refreshingUpNextState
+    var descriptionExpanded by watchState.descriptionExpandedState
+    var commentsOpen by watchState.commentsOpenState
     var collaboratorPickerOpen by remember(song.videoId) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var holding2x by remember { mutableStateOf(false) }
@@ -219,6 +241,7 @@ internal fun YouTubeWatchLayout(
 
     LaunchedEffect(song.videoId) {
         YtMusicRepository.rememberChannelAvatar(song.artistId, song.channelAvatarUrl)
+        if (watchInfo != null) return@LaunchedEffect
         val cached = YtMusicRepository.cachedWatchInfo(song.videoId)
         if (cached != null) {
             watchInfo = cached
@@ -254,9 +277,14 @@ internal fun YouTubeWatchLayout(
         }
     }
 
-    val upNext = remember(watchInfo, fallbackQueue, song.videoId) {
-        val related = watchInfo?.relatedVideos.orEmpty()
-        if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
+    val isMix = song.isMixPlayback()
+    val upNext = remember(watchInfo, fallbackQueue, song.videoId, isMix) {
+        if (isMix) {
+            fallbackQueue.filterNot { it.videoId == song.videoId }
+        } else {
+            val related = watchInfo?.relatedVideos.orEmpty()
+            if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
+        }
     }
 
     val videoPlayerSurface: @Composable (Modifier, Dp?) -> Unit = { videoModifier, maxVideoHeight ->
@@ -775,6 +803,14 @@ internal fun YouTubeWatchLayout(
                 }
                 item {
                     WatchActionChip(
+                        icon = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        label = if (loopEnabled) "Looping" else "Loop",
+                        highlighted = loopEnabled,
+                        onClick = onToggleLoop,
+                    )
+                }
+                item {
+                    WatchActionChip(
                         icon = Icons.Rounded.Fullscreen,
                         label = "Fullscreen",
                         highlighted = false,
@@ -872,6 +908,7 @@ internal fun YouTubeWatchLayout(
                     )
                 } else {
                     LazyColumn(
+                        state = watchState.listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
                     ) {
@@ -879,6 +916,7 @@ internal fun YouTubeWatchLayout(
                             item(key = "watch-upnext-tablet") {
                                 UpNextHeader(
                                     horizontalPadding = 8.dp,
+                                    isMix = isMix,
                                     autoplayEnabled = autoplayEnabled,
                                     onToggleAutoplay = onToggleAutoplay,
                                     refreshing = refreshingUpNext,
@@ -942,6 +980,7 @@ internal fun YouTubeWatchLayout(
         }
 
         LazyColumn(
+            state = watchState.listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -988,6 +1027,7 @@ internal fun YouTubeWatchLayout(
                 item(key = "watch-upnext-header") {
                     UpNextHeader(
                         horizontalPadding = 16.dp,
+                        isMix = isMix,
                         autoplayEnabled = autoplayEnabled,
                         onToggleAutoplay = onToggleAutoplay,
                         refreshing = refreshingUpNext,
@@ -1047,6 +1087,7 @@ private fun WatchActionChip(
 @Composable
 private fun UpNextHeader(
     horizontalPadding: Dp,
+    isMix: Boolean,
     autoplayEnabled: Boolean,
     onToggleAutoplay: () -> Unit,
     refreshing: Boolean,
@@ -1065,38 +1106,52 @@ private fun UpNextHeader(
             color = Color.White,
             modifier = Modifier.weight(1f),
         )
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = if (autoplayEnabled) Color.White else Color.White.copy(alpha = 0.12f),
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .clickable(onClick = onToggleAutoplay),
-        ) {
-            Text(
-                text = if (autoplayEnabled) "Autoplay On" else "Autoplay Off",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = if (autoplayEnabled) Color.Black else Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            )
-        }
-        IconButton(
-            onClick = onRefresh,
-            enabled = !refreshing,
-            modifier = Modifier.size(36.dp),
-        ) {
-            if (refreshing) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    color = Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier.size(16.dp),
+        if (isMix) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.14f),
+            ) {
+                Text(
+                    text = "Mix",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh recommendations",
-                    tint = Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier.size(18.dp),
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (autoplayEnabled) Color.White else Color.White.copy(alpha = 0.12f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onToggleAutoplay),
+            ) {
+                Text(
+                    text = if (autoplayEnabled) "Autoplay On" else "Autoplay Off",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = if (autoplayEnabled) Color.Black else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
+            }
+            IconButton(
+                onClick = onRefresh,
+                enabled = !refreshing,
+                modifier = Modifier.size(36.dp),
+            ) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh recommendations",
+                        tint = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

@@ -17,6 +17,7 @@ import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.playlistMoves
+import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
@@ -179,6 +180,7 @@ object YtMusicRepository {
             val continuation = whatToWatchResponse?.let { InnertubeParser.continuationToken(it) }
 
             if (primaryShelves.isNotEmpty() && primaryShelves.sumOf { it.items.size } >= 6) {
+                warmShelfAvatars(primaryShelves)
                 return@coroutineScope HomeFeed(primaryShelves, continuation)
             }
 
@@ -603,6 +605,18 @@ object YtMusicRepository {
      * search responsive; the UI asks [searchContinuation] for later pages as
      * the listener reaches the end of the list.
      */
+    private fun warmSearchAvatars(rows: List<SearchResult>) {
+        rows.forEach { row ->
+            when (row) {
+                is SearchResult.Track -> rememberChannelAvatar(row.song.artistId, row.song.channelAvatarUrl)
+                is SearchResult.TopTrack -> rememberChannelAvatar(row.song.artistId, row.song.channelAvatarUrl)
+                is SearchResult.Browse -> if (row.item.type == BrowseType.ARTIST) {
+                    rememberChannelAvatar(row.item.browseId, row.item.thumbnailUrl)
+                }
+            }
+        }
+    }
+
     suspend fun searchPage(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<SearchPage> =
         call("search:${filter.name}") {
             val page = if (filter.isWebYouTube) {
@@ -615,7 +629,9 @@ object YtMusicRepository {
                     includeVideos = filter == SearchFilter.VIDEOS,
                 )
             }
-            SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+            val deduped = page.rows.distinctBy { it.identityKey() }
+            warmSearchAvatars(deduped)
+            SearchPage(deduped, page.continuation)
         }
 
     /** Fetches the next page of a search only when the result list needs it. */
@@ -628,7 +644,9 @@ object YtMusicRepository {
                 includeVideos = filter == SearchFilter.VIDEOS,
             )
         }
-        SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+        val deduped = page.rows.distinctBy { it.identityKey() }
+        warmSearchAvatars(deduped)
+        SearchPage(deduped, page.continuation)
     }
 
     /**
@@ -663,7 +681,9 @@ object YtMusicRepository {
             val page = InnertubeParser.parseWebVideoSearchPage(
                 Innertube.webSearch(input, params = null, anonymous = true),
             )
-            SearchPage(page.rows.distinctBy { it.identityKey() }.take(8), continuation = null)
+            val rows = page.rows.distinctBy { it.identityKey() }.take(8)
+            warmSearchAvatars(rows)
+            SearchPage(rows, continuation = null)
         }
 
     /** Signed-in profile for the settings header. Null when signed out. */
@@ -922,6 +942,30 @@ object YtMusicRepository {
      * being read — see [moreSongs].
      */
     suspend fun browseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
+        if (com.music.bitchord.data.model.isMixPlaylistId(browseId)) {
+            val mixId = browseId.removePrefix("VL")
+            val webMix = runCatching {
+                InnertubeParser.parseWebPlaylistSongs(Innertube.webNextPlaylist(mixId))
+            }.getOrDefault(emptyList())
+            val mixSongs = webMix.ifEmpty {
+                runCatching {
+                    InnertubeParser.parseWatchQueue(Innertube.nextPlaylist(mixId), preferVideo = true)
+                }.getOrDefault(emptyList())
+            }.map { song ->
+                song.copy(
+                    isVideo = true,
+                    playbackSourceType = PlaybackSourceType.BROWSE,
+                    playbackSourceId = browseId,
+                )
+            }
+            if (mixSongs.isNotEmpty()) {
+                return@call SongPage(
+                    songs = mixSongs,
+                    continuation = null,
+                    owned = false,
+                )
+            }
+        }
         val webSongs = runCatching {
             if (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("UU")) {
                 val targetId = if (browseId.startsWith("PL")) "VL$browseId" else browseId
@@ -1205,6 +1249,10 @@ object YtMusicRepository {
     /** Adds or removes a track from the library; [token] says which. */
     suspend fun setLibraryStatus(token: String): Result<Unit> =
         call("library:feedback") { Innertube.sendFeedback(token) }
+
+    /** Sends YouTube `WEB` personalization feedback ("Not interested" / "Don't recommend channel"). */
+    suspend fun sendWebFeedback(token: String): Result<Unit> =
+        call("web:feedback") { Innertube.webSendFeedback(token) }
 
     /**
      * Saves an album or playlist to the library, or removes it. [playlistId] is

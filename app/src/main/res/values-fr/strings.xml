@@ -1432,6 +1432,10 @@
     <string name="glass_performance">Meilleures performances du verre</string>
     <string name="remove_from_history">Retirer de l\'historique</string>
     <string name="remove_from_history_failed">Impossible de retirer de l\'historique</string>
+    <string name="not_interested">Pas intéressé</string>
+    <string name="dont_suggest_channel">Ne pas recommander la chaîne</string>
+    <string name="not_interested_feedback">Vidéo masquée de l\'accueil</string>
+    <string name="dont_suggest_channel_feedback">Chaîne masquée de l\'accueil</string>
     <string name="addon_blocked_title">Impossible de lire ce titre</string>
     <string name="addon_blocked_quality">La qualité audio en %1$s est réglée sur %2$s. Les titres de %3$s ne sont lus qu\'en Sans perte : modifiez-la dans Paramètres → Qualité audio pour lire celui-ci.</string>
     <string name="addon_blocked_watch">La musique passe par votre montre, qui limite l\'audio en dessous de Sans perte. Les titres de %1$s seront de nouveau lus quand votre téléphone reprendra la musique.</string>
