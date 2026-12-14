@@ -8,8 +8,13 @@ on:
         required: true
         default: '3.5.3'
         type: string
+      is_hotfix:
+        description: 'Is this releasing APK a hotfix?'
+        required: true
+        default: false
+        type: boolean
       hotfix_version:
-        description: 'Optional hotfix tag suffix or number (e.g. hotfix1 or 1 -> v3.5.2-hotfix1)'
+        description: 'Hotfix suffix/number when hotfix is checked (e.g. 1 or hotfix1; defaults to hotfix1)'
         required: false
         default: ''
         type: string
@@ -53,6 +58,7 @@ jobs:
         id: meta
         env:
           INPUT_VERSION: ${{ inputs.app_version }}
+          INPUT_IS_HOTFIX: ${{ inputs.is_hotfix }}
           INPUT_HOTFIX: ${{ inputs.hotfix_version }}
           INPUT_IS_PRE: ${{ inputs.is_prerelease }}
           INPUT_PRE_VERSION: ${{ inputs.prerelease_version }}

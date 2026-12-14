@@ -287,6 +287,6 @@ class MorpheJsEngineSolver(context: Context) : MorpheJavaScript.ChallengeSolver 
 
     companion object {
         private const val TAG = "MorpheJS"
-        private const val IDLE_CLOSE_MS = 120_000L
+        private const val IDLE_CLOSE_MS = 600_000L
     }
 }

@@ -94,7 +94,10 @@ class SabrDataSource(
         } catch (e: Exception) {
             throw IOException("SABR stream read error", e)
         }
-        if (read < 0) return C.RESULT_END_OF_INPUT
+        if (read < 0) {
+            if (handle.failed) throw IOException("SABR stream failed for ${handle.videoId}")
+            return C.RESULT_END_OF_INPUT
+        }
         position += read
         if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
             bytesRemaining -= read

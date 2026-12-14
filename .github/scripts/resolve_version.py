@@ -53,6 +53,7 @@ def normalize_hotfix(raw_hotfix: str) -> tuple[int, str]:
 
 def resolve_release(
     raw_version: str,
+    is_hotfix: bool = False,
     raw_hotfix: str = "",
     is_prerelease: bool = False,
     raw_prerelease: str = "",
@@ -72,6 +73,8 @@ def resolve_release(
         raise ValueError(f"Minor ({minor}) and patch ({patch}) must each be within 0..99.")
 
     if len(parts) == 4:
+        if not is_hotfix:
+            raise ValueError("4-part hotfix version requires is_hotfix to be checked.")
         if raw_hotfix.strip():
             raise ValueError("Specify either a 4-part app_version (e.g. 3.5.2.1) OR hotfix_version, not both.")
         hotfix_num = parts[3]
@@ -79,8 +82,11 @@ def resolve_release(
             raise ValueError(f"4th version segment '{hotfix_num}' must be between 1 and 9.")
         hotfix_label = ""
         version_name = ".".join(str(p) for p in parts)
+    elif is_hotfix:
+        hotfix_num, hotfix_label = normalize_hotfix(raw_hotfix) if raw_hotfix.strip() else (1, "hotfix1")
+        version_name = f"{major}.{minor}.{patch}" if len(raw_version.strip().lstrip("vV").split(".")) >= 3 else ver
     else:
-        hotfix_num, hotfix_label = normalize_hotfix(raw_hotfix)
+        hotfix_num, hotfix_label = 0, ""
         version_name = f"{major}.{minor}.{patch}" if len(raw_version.strip().lstrip("vV").split(".")) >= 3 else ver
 
     suffix_tokens: list[str] = []
@@ -109,6 +115,7 @@ def resolve_release(
         "version_code": version_code,
         "beta_suffix": beta_suffix,
         "tag": tag,
+        "is_hotfix": is_hotfix,
         "is_prerelease": is_prerelease,
     }
 
@@ -130,8 +137,10 @@ def resolve_from_tag(raw_tag: str) -> dict[str, str | int | bool]:
         else:
             pre_tokens.append(tok)
 
+    is_hotfix = bool(hotfix_token) or len([p for p in base_str.split(".") if p]) == 4
     resolved = resolve_release(
         raw_version=base_str,
+        is_hotfix=is_hotfix,
         raw_hotfix=hotfix_token,
         is_prerelease=bool(pre_tokens),
         raw_prerelease="-".join(pre_tokens),
@@ -151,6 +160,7 @@ def main() -> int:
         else:
             meta = resolve_release(
                 raw_version=os.environ.get("INPUT_VERSION", ""),
+                is_hotfix=os.environ.get("INPUT_IS_HOTFIX", "").strip().lower() == "true",
                 raw_hotfix=os.environ.get("INPUT_HOTFIX", ""),
                 is_prerelease=os.environ.get("INPUT_IS_PRE", "").strip().lower() == "true",
                 raw_prerelease=os.environ.get("INPUT_PRE_VERSION", ""),
@@ -165,6 +175,7 @@ def main() -> int:
         f"version_code={meta['version_code']}",
         f"beta_suffix={meta['beta_suffix']}",
         f"tag={meta['tag']}",
+        f"is_hotfix={'true' if meta['is_hotfix'] else 'false'}",
         f"is_prerelease={'true' if meta['is_prerelease'] else 'false'}",
     ]
     if gh_out:
@@ -173,7 +184,7 @@ def main() -> int:
     print(
         f"Resolved tag={meta['tag']}, versionName={meta['version_name']}, "
         f"versionCode={meta['version_code']}, betaSuffix='{meta['beta_suffix']}', "
-        f"prerelease={meta['is_prerelease']}"
+        f"hotfix={meta['is_hotfix']}, prerelease={meta['is_prerelease']}"
     )
     return 0
 

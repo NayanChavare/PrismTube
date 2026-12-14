@@ -1537,7 +1537,7 @@ fun SettingsChoicePage(
                     label = { it.displayName },
                     detail = {
                         when {
-                            it == MorpheClientType.VISIONOS_1_02 -> "Direct adaptive stream (Morphe default)"
+                            it == MorpheClientType.TV_SABR -> "Signed-in SABR stream (Morphe default)"
                             it.requireSABR -> "SABR web stream"
                             it.requireJS -> "Direct stream (JS deciphered)"
                             else -> "Direct adaptive stream"

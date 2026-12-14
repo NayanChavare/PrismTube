@@ -8,10 +8,10 @@ import kotlin.test.assertTrue
 class MorpheClientTypeTest {
 
     @Test
-    fun defaultStorageClientIsVisionOs102() {
-        assertEquals(MorpheClientType.VISIONOS_1_02, MorpheClientType.fromStorageKey(null))
-        assertEquals(MorpheClientType.VISIONOS_1_02, MorpheClientType.fromStorageKey("UNKNOWN_CLIENT"))
-        assertEquals(MorpheClientType.TV_SABR, MorpheClientType.fromStorageKey("TV_SABR"))
+    fun defaultStorageClientIsTvSabr() {
+        assertEquals(MorpheClientType.TV_SABR, MorpheClientType.fromStorageKey(null))
+        assertEquals(MorpheClientType.TV_SABR, MorpheClientType.fromStorageKey("UNKNOWN_CLIENT"))
+        assertEquals(MorpheClientType.VISIONOS_1_02, MorpheClientType.fromStorageKey("VISIONOS_1_02"))
     }
 
     @Test
@@ -34,7 +34,7 @@ class MorpheClientTypeTest {
     }
 
     @Test
-    fun fallbackOrderStartsAtPreferredEvenWhenSignedIn() {
+    fun signedInFallbackPrioritizesSignedInClientsFirst() {
         val visionSignedIn = MorpheClientType.fallbackOrder(
             preferred = MorpheClientType.VISIONOS_1_02,
             signedIn = true,
@@ -45,6 +45,10 @@ class MorpheClientTypeTest {
             visionSignedIn.indexOf(MorpheClientType.TV_SABR) <
                 visionSignedIn.indexOf(MorpheClientType.ANDROID_CREATOR),
         )
+        assertTrue(
+            visionSignedIn.indexOf(MorpheClientType.TV_SABR) <
+                visionSignedIn.indexOf(MorpheClientType.VISIONOS_1_06),
+        )
 
         val tvSabrSignedIn = MorpheClientType.fallbackOrder(
             preferred = MorpheClientType.TV_SABR,
@@ -53,5 +57,6 @@ class MorpheClientTypeTest {
         )
         assertEquals(MorpheClientType.TV_SABR, tvSabrSignedIn[0])
         assertEquals(MorpheClientType.TV_SABR_WII_U, tvSabrSignedIn[1])
+        assertEquals(MorpheClientType.TV_DASH, tvSabrSignedIn[2])
     }
 }

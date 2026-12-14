@@ -183,7 +183,7 @@ object MorpheStreamResolver {
     )
 
     @Volatile
-    var preferredClient: () -> MorpheClientType = { MorpheClientType.VISIONOS_1_02 }
+    var preferredClient: () -> MorpheClientType = { MorpheClientType.TV_SABR }
 
     @Volatile
     var spoofingEnabled: () -> Boolean = { true }
@@ -214,7 +214,7 @@ object MorpheStreamResolver {
     private var anonymousBotBlockedUntilMs: Long = 0L
     @Volatile
     private var tvCookieRejected: Boolean = false
-    private const val ANONYMOUS_COOLDOWN_MS = 90_000L
+    private const val ANONYMOUS_COOLDOWN_MS = 5 * 60 * 1000L
 
     private val _lastBotBlocked = MutableStateFlow(false)
     val lastBotBlocked: StateFlow<Boolean> = _lastBotBlocked.asStateFlow()
@@ -479,7 +479,9 @@ object MorpheStreamResolver {
                 continue
             }
             if (fetched.formats.isEmpty()) {
-                if (clientType.clientName == "TVHTML5") failedTvHtml5 += clientType.clientName
+                if (clientType.clientName == "TVHTML5" && (fetched.botBlocked || fetched.signedInAuthRejected)) {
+                    failedTvHtml5 += clientType.clientName
+                }
                 if (index >= order.size && !retriedBotVisitor && signedOutLoginClient != null) {
                     if (discardBotCheckedVisitorId(signedOutLoginClient, signedOutLoginVisitorId)) {
                         retriedBotVisitor = true
@@ -692,7 +694,9 @@ object MorpheStreamResolver {
                         isLive = true,
                     )
                 }
-                if (clientType.clientName == "TVHTML5") failedFamilies += clientType.clientName
+                if (clientType.clientName == "TVHTML5" && (fetched.botBlocked || fetched.signedInAuthRejected)) {
+                    failedFamilies += clientType.clientName
+                }
                 continue
             }
 
@@ -1037,12 +1041,12 @@ object MorpheStreamResolver {
         val signedIn = Innertube.cookie != null
         val candidates = if (signedIn) {
             buildList {
-                add(MorpheClientType.VISIONOS_1_02)
-                add(MorpheClientType.VISIONOS_1_06)
-                add(MorpheClientType.ANDROID_VR_DASH)
                 if (!tvCookieRejected) {
                     add(MorpheClientType.TV_DASH)
                 }
+                add(MorpheClientType.VISIONOS_1_02)
+                add(MorpheClientType.VISIONOS_1_06)
+                add(MorpheClientType.ANDROID_VR_DASH)
                 add(MorpheClientType.ANDROID_XR_DASH)
                 add(MorpheClientType.MWEB)
                 add(MorpheClientType.WEB)
@@ -1130,7 +1134,7 @@ object MorpheStreamResolver {
         allowSabr: Boolean,
     ): List<MorpheClientType> {
         val signedIn = Innertube.cookie != null
-        val preferred = if (spoofingEnabled()) preferredClient() else MorpheClientType.VISIONOS_1_02
+        val preferred = if (spoofingEnabled()) preferredClient() else MorpheClientType.TV_SABR
         return MorpheClientType.fallbackOrder(preferred, signedIn = signedIn, tvCookieRejected = tvCookieRejected)
             .filterNot { it.name in skipProfiles }
             .filter { allowSabr || !it.requireSABR }
@@ -1213,7 +1217,7 @@ object MorpheStreamResolver {
         val pageId = if (signedIn) Innertube.currentPageId() else null
         val dataSyncId = if (signedIn) Innertube.currentDataSyncId() else null
         val sessionTag = if (signedIn) accountScopeTag(sapisid, authUser, pageId) else null
-        val maxAttempts = if (clientType.clientName == "VISIONOS") 3 else 1
+        val maxAttempts = if (clientType.clientName == "VISIONOS") 2 else 1
         var refreshVisitor = false
 
         for (attempt in 0 until maxAttempts) {
@@ -1438,13 +1442,7 @@ object MorpheStreamResolver {
             }
 
             val solvedUrls: List<String?> = if (clientType.requireSABR && !rawAbrUrl.isNullOrBlank()) {
-                List(rawFormats.size) { i ->
-                    if (!rawUrlList[i].isNullOrBlank()) {
-                        if (clientType.requireJS) MorpheJavaScript.deobfuscateUrlN(rawUrlList[i]!!) else rawUrlList[i]
-                    } else {
-                        "sabr-pending://$i"
-                    }
-                }
+                List(rawFormats.size) { i -> "sabr-pending://$i" }
             } else if (clientType.requireJS && (cipherList.any { !it.isNullOrBlank() } || rawUrlList.any { it?.contains("n=") == true })) {
                 val solved = MorpheJavaScript.deobfuscateUrls(rawUrlList, cipherList)
                 val streamPot = poTokenResult?.streamingDataPoToken

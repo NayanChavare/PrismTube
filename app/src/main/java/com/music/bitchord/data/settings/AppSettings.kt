@@ -86,7 +86,7 @@ object AppSettings {
     val performanceRefreshRate = MutableStateFlow(DEFAULT_PERFORMANCE_REFRESH_RATE)
     val stopOnTaskRemoved = MutableStateFlow(true)
     val morpheSpoofEnabled = MutableStateFlow(true)
-    val morpheSpoofClient = MutableStateFlow(MorpheClientType.VISIONOS_1_02)
+    val morpheSpoofClient = MutableStateFlow(MorpheClientType.TV_SABR)
     val hideVolumeBar = MutableStateFlow(false)
     val hideStatusBarInPlayer = MutableStateFlow(false)
     val showQueueHistory = MutableStateFlow(false)

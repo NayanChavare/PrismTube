@@ -15,11 +15,13 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Pure Kotlin implementation of Morphe's YouTube SABR UMP protocol:
@@ -102,6 +104,8 @@ object SabrProtocol {
 
         @Volatile
         private var prefetchStarted = false
+
+        private val requestCounter = AtomicInteger(0)
 
         private val contexts = LinkedHashMap<Int, Pair<ByteArray, Boolean>>()
         private val discoveredSegments = LinkedHashMap<Int, SegmentEntry>()
@@ -270,6 +274,13 @@ object SabrProtocol {
             }
         }
 
+        private fun hasCachedByte(position: Long): Boolean = synchronized(chunkLock) {
+            for ((start, data) in chunks) {
+                if (position >= start && position < start + data.size) return true
+            }
+            return false
+        }
+
         private fun readCached(position: Long, out: ByteArray, outOffset: Int, len: Int): Int? = synchronized(chunkLock) {
             for ((start, data) in chunks) {
                 val end = start + data.size
@@ -342,7 +353,7 @@ object SabrProtocol {
 
         private fun fetchForPosition(position: Long) {
             synchronized(streamLock) {
-                if (failed) return
+                if (failed || hasCachedByte(position)) return
                 tryParseSegmentsIfNeeded()
                 val inDeclaredIndex = format.indexEnd >= format.indexStart &&
                     format.indexStart > 0L &&
@@ -356,19 +367,26 @@ object SabrProtocol {
                         position >= live.requestStartByte &&
                         position <= live.cursorHint + 1024L * 1024L
                     if (!live.eof && (nearInit || aheadWithinWindow)) {
-                        while (!live.eof && !failed) {
-                            val ok = readNextUmpPart(live)
-                            tryParseSegmentsIfNeeded()
-                            if (readCached(position, ByteArray(1), 0, 1) != null) return
-                            if (!ok) break
-                        }
-                        if (inDeclaredIndex && live.eof && live.cursorHint > format.indexEnd &&
-                            readCached(position, ByteArray(1), 0, 1) == null
-                        ) {
-                            markIndexUnavailableAndFillGap()
+                        try {
+                            while (!live.eof && !failed) {
+                                val ok = readNextUmpPart(live)
+                                tryParseSegmentsIfNeeded()
+                                if (hasCachedByte(position)) return
+                                if (!ok) break
+                            }
+                            if (inDeclaredIndex && live.eof && live.cursorHint > format.indexEnd &&
+                                !hasCachedByte(position)
+                            ) {
+                                markIndexUnavailableAndFillGap()
+                                live.closeQuietly()
+                                activeStream = null
+                                return
+                            }
+                        } catch (e: IOException) {
                             live.closeQuietly()
                             activeStream = null
-                            return
+                            if (e is InterruptedIOException && Thread.currentThread().isInterrupted) throw e
+                            TrackLog.d(TAG, "SABR active stream closed at pos=$position (${e.message}), reopening")
                         }
                     }
                     live.closeQuietly()
@@ -377,8 +395,9 @@ object SabrProtocol {
 
                 // 2. Otherwise open a fresh SABR POST starting at target segment, returning as soon
                 // as the requested byte arrives (without buffering the entire HTTP body first!).
-                repeat(3) { attempt ->
-                    if (failed) return
+                var lastError: IOException? = null
+                for (attempt in 0 until 3) {
+                    if (failed || hasCachedByte(position)) return
                     tryParseSegmentsIfNeeded()
                     val activeSegs = if (segments.isNotEmpty()) {
                         segments
@@ -387,26 +406,45 @@ object SabrProtocol {
                     }
 
                     val targetSeg = activeSegs.firstOrNull { position >= it.startByte && position <= it.endByte }
-                        ?: if (activeSegs.isNotEmpty() && position > format.indexEnd) {
-                            activeSegs.lastOrNull { position >= it.startByte } ?: activeSegs.last()
+                        ?: if (activeSegs.isNotEmpty() && position > activeSegs.last().endByte) {
+                            activeSegs.last()
                         } else {
                             null
                         }
 
-                    val targetTimeMs = targetSeg?.startMs ?: 0L
-                    val reqStartByte = targetSeg?.startByte ?: 0L
-                    val syntheticPrevEndMs = targetSeg?.takeIf { it.index > 1 }?.startMs ?: 0L
-                    val syntheticPrevSegEnd = targetSeg?.takeIf { it.index > 1 }?.let { it.index - 1 } ?: 0
+                    val pastLastSeg = targetSeg != null && position > targetSeg.endByte
+                    val targetTimeMs = if (pastLastSeg) {
+                        targetSeg.startMs + targetSeg.durationMs
+                    } else {
+                        targetSeg?.startMs ?: 0L
+                    }
+                    val reqStartByte = if (pastLastSeg) {
+                        targetSeg.endByte + 1L
+                    } else {
+                        targetSeg?.startByte ?: 0L
+                    }
+                    val syntheticPrevEndMs = if (pastLastSeg) {
+                        targetTimeMs
+                    } else {
+                        targetSeg?.takeIf { it.index > 1 }?.startMs ?: 0L
+                    }
+                    val syntheticPrevSegEnd = if (pastLastSeg) {
+                        targetSeg.index
+                    } else {
+                        targetSeg?.takeIf { it.index > 1 }?.let { it.index - 1 } ?: 0
+                    }
 
                     val body = encodeAbrRequest(
                         playerTimeMs = targetTimeMs,
                         syntheticBufferedEndMs = syntheticPrevEndMs,
                         syntheticBufferedEndSeg = syntheticPrevSegEnd,
+                        includeInitFormatId = hasCachedByte(0L),
                     )
 
+                    val rn = requestCounter.incrementAndGet()
                     val url = activeAbrUrl.toHttpUrlOrNull()?.newBuilder()
                         ?.apply {
-                            if (isAudio) setQueryParameter("rn", (attempt + 1).toString())
+                            setQueryParameter("rn", rn.toString())
                         }?.build()?.toString() ?: activeAbrUrl
 
                     val req = Request.Builder()
@@ -427,43 +465,59 @@ object SabrProtocol {
                         .build()
 
                     backoffMs = 0L
-                    val response = Http.client.newCall(req).execute()
-                    if (!response.isSuccessful) {
-                        val code = response.code
-                        response.close()
-                        TrackLog.w(TAG, "SABR POST HTTP $code for $videoId itag=${format.itag}")
-                        if (code in setOf(403, 404, 410)) failed = true
-                        throw IOException("SABR HTTP $code")
+                    try {
+                        val response = Http.client.newCall(req).execute()
+                        if (!response.isSuccessful) {
+                            val code = response.code
+                            response.close()
+                            TrackLog.w(TAG, "SABR POST HTTP $code for $videoId itag=${format.itag}")
+                            if (code in setOf(403, 404, 410)) failed = true
+                            throw IOException("SABR HTTP $code")
+                        }
+                        val stream = response.body?.byteStream() ?: run {
+                            response.close()
+                            throw IOException("Empty SABR body")
+                        }
+                        val initMediaCursor = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L, reqStartByte)
+                        val opened = ActiveUmpStream(response, stream, reqStartByte, initMediaCursor)
+                        activeStream = opened
+                        while (!opened.eof && !failed) {
+                            val ok = readNextUmpPart(opened)
+                            tryParseSegmentsIfNeeded()
+                            if (hasCachedByte(position)) return
+                            if (!ok) break
+                        }
+                        val skippedDeclaredIndex = inDeclaredIndex && opened.cursorHint > format.indexEnd &&
+                            !hasCachedByte(position)
+                        opened.closeQuietly()
+                        if (activeStream === opened) activeStream = null
+                        if (failed) return
+                        if (skippedDeclaredIndex) {
+                            markIndexUnavailableAndFillGap()
+                            return
+                        }
+                        val wait = backoffMs.coerceIn(0L, 400L)
+                        if (wait > 0L) sleepInterruptibly(wait)
+                    } catch (e: IOException) {
+                        activeStream?.closeQuietly()
+                        activeStream = null
+                        if (e is InterruptedIOException && Thread.currentThread().isInterrupted) throw e
+                        if (failed) throw e
+                        lastError = e
+                        if (attempt < 2) {
+                            TrackLog.d(TAG, "SABR POST attempt ${attempt + 1} failed (${e.message}), retrying")
+                            sleepInterruptibly(backoffMs.coerceIn(100L, 400L))
+                        }
                     }
-                    val stream = response.body?.byteStream() ?: run {
-                        response.close()
-                        throw IOException("Empty SABR body")
-                    }
-                    val initMediaCursor = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L, reqStartByte)
-                    val opened = ActiveUmpStream(response, stream, reqStartByte, initMediaCursor)
-                    activeStream = opened
-                    while (!opened.eof && !failed) {
-                        val ok = readNextUmpPart(opened)
-                        tryParseSegmentsIfNeeded()
-                        if (readCached(position, ByteArray(1), 0, 1) != null) return
-                        if (!ok) break
-                    }
-                    val skippedDeclaredIndex = inDeclaredIndex && opened.cursorHint > format.indexEnd &&
-                        readCached(position, ByteArray(1), 0, 1) == null
-                    opened.closeQuietly()
-                    if (activeStream === opened) activeStream = null
-                    if (failed) return
-                    if (skippedDeclaredIndex) {
-                        markIndexUnavailableAndFillGap()
-                        return
-                    }
-                    val wait = backoffMs.coerceIn(0L, 400L)
-                    if (wait > 0L) Thread.sleep(wait)
                 }
 
-                if (inDeclaredIndex && readCached(position, ByteArray(1), 0, 1) == null) {
-                    markIndexUnavailableAndFillGap()
-                    TrackLog.d(TAG, "SABR indexRange [$position] missing after UMP response")
+                if (!hasCachedByte(position) && !failed) {
+                    if (inDeclaredIndex) {
+                        markIndexUnavailableAndFillGap()
+                        TrackLog.d(TAG, "SABR indexRange [$position] missing after UMP response")
+                    } else if (lastError != null) {
+                        throw lastError
+                    }
                 }
             }
         }
@@ -472,6 +526,7 @@ object SabrProtocol {
             playerTimeMs: Long,
             syntheticBufferedEndMs: Long,
             syntheticBufferedEndSeg: Int,
+            includeInitFormatId: Boolean,
         ): ByteArray {
             val formatMsg = ProtoWriter().apply {
                 writeInt32(1, format.itag)
@@ -480,11 +535,11 @@ object SabrProtocol {
             }.toByteArray()
 
             val abrState = ProtoWriter().apply {
-                writeInt64(16, 8_000_000L)
-                writeInt32(23, 1) // visibility = visible
-                writeInt64(28, playerTimeMs)
-                writeFloat(35, 1.0f)
-                writeInt32(40, if (isAudio) 1 else 2) // audio-only vs video-only
+                writeInt64(23, 8_000_000L) // bandwidth_estimate_bytes_per_sec
+                writeInt64(28, playerTimeMs) // player_time_ms
+                writeInt32(34, 1) // visibility
+                writeFloat(35, 1.0f) // playback_rate
+                writeInt32(40, if (isAudio) 1 else 2) // enabled_track_types_bitfield
             }.toByteArray()
 
             val clientInfo = ProtoWriter().apply {
@@ -510,7 +565,9 @@ object SabrProtocol {
 
             return ProtoWriter().apply {
                 writeBytes(1, abrState)
-                writeBytes(2, formatMsg)
+                if (includeInitFormatId) {
+                    writeBytes(2, formatMsg)
+                }
                 if (syntheticBufferedEndSeg >= 1) {
                     val tr = ProtoWriter().apply {
                         writeInt64(1, 0L)
@@ -544,6 +601,7 @@ object SabrProtocol {
             val sequenceNumber: Int,
             val startRange: Long?,
             val startMs: Long,
+            val durationMs: Long,
         )
 
         private fun readNextUmpPart(live: ActiveUmpStream): Boolean {
@@ -616,7 +674,8 @@ object SabrProtocol {
                                     startByte = startOffset,
                                     endByte = endOffset - 1,
                                     startMs = mh.startMs,
-                                    durationMs = 2_000L,
+                                    durationMs = mh.durationMs.takeIf { it > 0L }
+                                        ?: if (isAudio) 10_000L else 5_000L,
                                 )
                             }
                         }
@@ -648,6 +707,9 @@ object SabrProtocol {
                 PART_SABR_ERROR -> {
                     val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
                     TrackLog.w(TAG, "SABR_ERROR (${payload.size}B) for $videoId itag=${format.itag}")
+                    failed = true
+                    live.eof = true
+                    return false
                 }
                 PART_SABR_CONTEXT_UPDATE, PART_SABR_CONTEXT_SENDING_POLICY -> {
                     val payload = readExact(input, partSize) ?: run { live.eof = true; return false }
@@ -681,6 +743,7 @@ object SabrProtocol {
             var seq = 0
             var startRange: Long? = null
             var startMs = 0L
+            var durationMs = 0L
             while (r.nextTag()) {
                 when (r.field) {
                     1 -> headerId = r.readVarint().toInt()
@@ -689,11 +752,12 @@ object SabrProtocol {
                     8 -> isInit = r.readVarint() != 0L
                     9 -> seq = r.readVarint().toInt()
                     11 -> startMs = r.readVarint()
+                    12 -> durationMs = r.readVarint()
                     else -> r.skip()
                 }
             }
             if (headerId < 0 || itag <= 0) return null
-            return MediaHeaderInfo(headerId, itag, isInit, seq, startRange, startMs)
+            return MediaHeaderInfo(headerId, itag, isInit, seq, startRange, startMs, durationMs)
         }
     }
 
@@ -822,9 +886,20 @@ object SabrProtocol {
             segmentPayloadStart = cuesStartOffset
         }
 
+        // Skip the outer Cues element header (`1C 53 BB 6B` + size VINT) so byte `0xBB` inside
+        // the `Cues` element ID is never mistaken for a `CuePoint` (`0xBB`).
+        var p = 0
+        for (i in 0 until cuesBytes.size - 4) {
+            if (cuesBytes[i] == 0x1C.toByte() && cuesBytes[i + 1] == 0x53.toByte() &&
+                cuesBytes[i + 2] == 0xBB.toByte() && cuesBytes[i + 3] == 0x6B.toByte()
+            ) {
+                val cuesLen = readEbmlVint(cuesBytes, i + 4)
+                if (cuesLen != null) p = cuesLen.nextPos
+                break
+            }
+        }
         // Scan Cues for CuePoint (0xBB) -> CueTime (0xB3) & CueClusterPosition (0xF1).
         val rawPoints = ArrayList<Pair<Long, Long>>() // timeMs to absByteStart
-        var p = 0
         while (p < cuesBytes.size - 4) {
             if ((cuesBytes[p].toInt() and 0xFF) == 0xBB) {
                 val lenRes = readEbmlVint(cuesBytes, p + 1) ?: break
@@ -916,6 +991,16 @@ object SabrProtocol {
         return v
     }
 
+    private fun sleepInterruptibly(ms: Long) {
+        if (ms <= 0L) return
+        try {
+            Thread.sleep(ms)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("SABR retry interrupted")
+        }
+    }
+
     private fun readUmpVarInt(input: InputStream): Long? = readUmpVarIntWithSize(input)?.first
 
     private fun readUmpVarIntWithSize(input: InputStream): Pair<Long, Int>? {
@@ -955,7 +1040,7 @@ object SabrProtocol {
         var off = 0
         while (off < count) {
             val r = input.read(out, off, count - off)
-            if (r < 0) return if (off == 0) null else out.copyOf(off)
+            if (r < 0) return null
             off += r
         }
         return out

@@ -4,8 +4,8 @@ package com.music.bitchord.data.innertube
  * Pure Morphe spoofing client catalog mirroring
  * `app.morphe.extension.shared.spoof.ClientType` and `SpoofVideoStreamsPatch` (`v2.6.0`).
  *
- * Defaults to [VISIONOS_1_02] (fast direct streams without JS/PoToken/SABR overhead) and
- * automatically steps through signed-in/VR/SABR fallback clients if needed.
+ * Defaults to signed-in [TV_SABR] matching Morphe YouTube's default, and automatically steps
+ * through [TV_SABR_WII_U], [TV_DASH], [VISIONOS_1_02], and Web/VR fallbacks if needed.
  */
 enum class MorpheClientType(
     val id: Int,
@@ -289,16 +289,15 @@ enum class MorpheClientType(
         val SELECTABLE_CLIENTS: List<MorpheClientType> = entries.filter { it.userSelectable }
 
         fun fromStorageKey(key: String?): MorpheClientType =
-            entries.firstOrNull { it.name == key && it.userSelectable } ?: VISIONOS_1_02
+            entries.firstOrNull { it.name == key && it.userSelectable } ?: TV_SABR
 
         /**
          * Morphe fallback chain starting at [preferred].
          *
          * Always tries [preferred] first (paired with [TV_SABR_WII_U] when [preferred] is
-         * [TV_SABR]), then steps through fast direct clients ([VISIONOS_1_02], [VISIONOS_1_06],
-         * [ANDROID_VR_DASH], [ANDROID_CREATOR]) before SABR/JS fallbacks ([TV_SABR], [TV_DASH],
-         * [MWEB], [WEB]). When anonymous traffic is bot-blocked while signed in,
-         * `MorpheStreamResolver.isClientCooledDown` automatically skips `!canLogin` entries.
+         * [TV_SABR]). When signed in, prioritizes signed-in clients ([TV_SABR], [TV_SABR_WII_U],
+         * [TV_DASH], [MWEB], [WEB], [ANDROID_CREATOR]) before falling back to anonymous clients
+         * ([VISIONOS_1_02], [VISIONOS_1_06], [ANDROID_VR_DASH], ...).
          */
         fun fallbackOrder(
             preferred: MorpheClientType,
@@ -310,23 +309,27 @@ enum class MorpheClientType(
             if (preferred == TV_SABR) {
                 ordered += TV_SABR_WII_U
             }
-            ordered += VISIONOS_1_02
-            ordered += VISIONOS_1_06
-            ordered += ANDROID_VR_DASH
             if (signedIn) {
                 if (!tvCookieRejected) {
                     ordered += TV_SABR
                     ordered += TV_SABR_WII_U
                     ordered += TV_DASH
                 }
-                ordered += ANDROID_CREATOR
+                ordered += VISIONOS_1_02
+                ordered += VISIONOS_1_06
+                ordered += ANDROID_VR_DASH
                 ordered += MWEB
                 ordered += WEB
+                ordered += ANDROID_CREATOR
+            } else {
+                ordered += TV_SABR
+                ordered += TV_SABR_WII_U
+                ordered += VISIONOS_1_02
+                ordered += VISIONOS_1_06
+                ordered += ANDROID_VR_DASH
+                ordered += TV_DASH
             }
             ordered += ANDROID_VR_SABR
-            ordered += TV_SABR
-            ordered += TV_SABR_WII_U
-            ordered += TV_DASH
             ordered += ANDROID_XR_DASH
             ordered += VISIONOS_1_03
             ordered += VISIONOS_1_06_AV1
