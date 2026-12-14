@@ -36,6 +36,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -228,6 +229,7 @@ object ShortsPlayerEngine {
             true,
         )
         .setHandleAudioBecomingNoisy(true)
+        .setSeekParameters(SeekParameters.CLOSEST_SYNC)
         .setWakeMode(C.WAKE_MODE_NONE)
         .build()
         .apply {

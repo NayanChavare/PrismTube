@@ -183,7 +183,7 @@ object MorpheStreamResolver {
     )
 
     @Volatile
-    var preferredClient: () -> MorpheClientType = { MorpheClientType.TV_SABR }
+    var preferredClient: () -> MorpheClientType = { MorpheClientType.VISIONOS_1_02 }
 
     @Volatile
     var spoofingEnabled: () -> Boolean = { true }
@@ -250,13 +250,16 @@ object MorpheStreamResolver {
         loadVisitorCache()
         scope.launch {
             delay(1_500L)
-            runCatching { MorpheJavaScript.ensurePlayerJs() }
-            val cookie = Innertube.cookie?.takeIf { preferredClient().canLogin }
-            val origin = originFor(preferredClient())
+            val preferred = preferredClient()
+            if (preferred.requireJS) {
+                runCatching { MorpheJavaScript.ensurePlayerJs() }
+            }
+            val cookie = Innertube.cookie?.takeIf { preferred.canLogin }
+            val origin = originFor(preferred)
             val auth = cookie?.let { sapisidFrom(it) }?.let { sapisidHash(it, origin) }
             runCatching {
                 getVisitorId(
-                    clientType = preferredClient(),
+                    clientType = preferred,
                     signedIn = auth != null,
                     cookie = cookie,
                     authHeader = auth,
@@ -729,17 +732,8 @@ object MorpheStreamResolver {
                     gl = Innertube.currentRegion,
                     visitorData = fetched.visitorData,
                 )
-                resolvedVideoUrl = if (!videoHandle.probeInit()) {
-                    videoHandle.failed = true
-                    videoHandle.closeStream()
-                    clientCooldownUntilMs[clientType] = MonotonicClock.nowMs() + SABR_COOLDOWN_MS
-                    TrackLog.w(TAG, "SABR video probe failed on ${clientType.name} for $videoId", about = videoId)
-                    continue
-                } else {
-                    SabrProtocol.register(videoHandle)
-                }
-                resolvedAudioUrl = pickedAudio?.let { audioFmt ->
-                    val audioHandle = SabrProtocol.StreamHandle(
+                val audioHandle = pickedAudio?.let { audioFmt ->
+                    SabrProtocol.StreamHandle(
                         id = SabrProtocol.createId(),
                         videoId = videoId,
                         clientType = clientType,
@@ -754,42 +748,63 @@ object MorpheStreamResolver {
                         gl = Innertube.currentRegion,
                         visitorData = fetched.visitorData,
                     )
-                    if (!audioHandle.probeInit()) {
-                        audioHandle.failed = true
-                        audioHandle.closeStream()
-                        TrackLog.w(TAG, "SABR paired audio probe failed on ${clientType.name} for $videoId", about = videoId)
-                        null
-                    } else {
-                        val audioUri = SabrProtocol.register(audioHandle)
-                        val extractedAudio = Extracted(
-                            videoId = videoId,
-                            url = audioUri,
-                            kbps = audioFmt.bitrate / 1000,
-                            mimeType = audioFmt.mimeType,
-                            loudnessDb = audioFmt.loudnessDb,
-                            clientName = clientType.clientName,
-                            profileId = clientType.name,
-                            headers = headers,
-                        )
-                        cachePairedAudio(videoId, extractedAudio)
-                        if (minted.size >= MAX_REMEMBERED) minted.clear()
-                        minted[audioUri] = extractedAudio
-                        audioUri
-                    }
                 }
-                if (pickedAudio != null && resolvedAudioUrl == null) continue
+                val (vOk, aOk) = coroutineScope {
+                    val v = async(Dispatchers.IO) { videoHandle.probeInit() }
+                    val a = async(Dispatchers.IO) { audioHandle?.probeInit() ?: true }
+                    v.await() to a.await()
+                }
+                if (!vOk || !aOk) {
+                    videoHandle.failed = true
+                    videoHandle.closeStream()
+                    audioHandle?.let {
+                        it.failed = true
+                        it.closeStream()
+                    }
+                    if (!vOk) {
+                        clientCooldownUntilMs[clientType] = MonotonicClock.nowMs() + SABR_COOLDOWN_MS
+                        TrackLog.w(TAG, "SABR video probe failed on ${clientType.name} for $videoId", about = videoId)
+                    } else {
+                        TrackLog.w(TAG, "SABR paired audio probe failed on ${clientType.name} for $videoId", about = videoId)
+                    }
+                    continue
+                }
+                resolvedVideoUrl = SabrProtocol.register(videoHandle)
+                resolvedAudioUrl = if (audioHandle != null && pickedAudio != null) {
+                    val audioUri = SabrProtocol.register(audioHandle)
+                    val extractedAudio = Extracted(
+                        videoId = videoId,
+                        url = audioUri,
+                        kbps = pickedAudio.bitrate / 1000,
+                        mimeType = pickedAudio.mimeType,
+                        loudnessDb = pickedAudio.loudnessDb,
+                        clientName = clientType.clientName,
+                        profileId = clientType.name,
+                        headers = headers,
+                    )
+                    cachePairedAudio(videoId, extractedAudio)
+                    if (minted.size >= MAX_REMEMBERED) minted.clear()
+                    minted[audioUri] = extractedAudio
+                    audioUri
+                } else {
+                    null
+                }
             } else {
                 val (videoOk, audioOk) = coroutineScope {
-                    val v = async { StreamResolver.probeVideoStream(pickedVideo.url, headers) }
-                    val a = async { pickedAudio != null && StreamResolver.probeAudioStream(pickedAudio.url, headers) }
+                    val v = async(Dispatchers.IO) { StreamResolver.probeVideoStream(pickedVideo.url, headers) }
+                    val a = async(Dispatchers.IO) { pickedAudio == null || StreamResolver.probeAudioStream(pickedAudio.url, headers) }
                     v.await() to a.await()
                 }
                 if (!videoOk) {
                     TrackLog.w(TAG, "video probe failed on ${clientType.name} for $videoId", about = videoId)
                     continue
                 }
+                if (pickedAudio != null && !audioOk) {
+                    TrackLog.w(TAG, "paired audio probe failed on ${clientType.name} for $videoId", about = videoId)
+                    continue
+                }
                 resolvedVideoUrl = pickedVideo.url
-                resolvedAudioUrl = if (pickedAudio != null && audioOk) {
+                resolvedAudioUrl = if (pickedAudio != null) {
                     val extractedAudio = Extracted(
                         videoId = videoId,
                         url = pickedAudio.url,
@@ -850,21 +865,26 @@ object MorpheStreamResolver {
                     )
                     val pickedAudio = audioFormats.maxByOrNull { it.bitrate }
                     val headers = headersForClient(signedOutLoginClient)
-                    val audioUrl = if (pickedAudio != null && StreamResolver.probeAudioStream(pickedAudio.url, headers)) {
-                        pickedAudio.url
-                    } else null
-                    _lastBotBlocked.value = false
-                    return VideoStream(
-                        videoId = videoId,
-                        url = pickedVideo.url,
-                        width = pickedVideo.width,
-                        height = pickedVideo.height,
-                        mimeType = pickedVideo.mimeType,
-                        headers = headers,
-                        heights = videoFormats.map { it.qualityHeight }.filter { it > 0 }.distinct().sortedDescending(),
-                        profileId = signedOutLoginClient.name,
-                        audioUrl = audioUrl,
-                    )
+                    val (videoOk, audioOk) = coroutineScope {
+                        val v = async(Dispatchers.IO) { StreamResolver.probeVideoStream(pickedVideo.url, headers) }
+                        val a = async(Dispatchers.IO) { pickedAudio == null || StreamResolver.probeAudioStream(pickedAudio.url, headers) }
+                        v.await() to a.await()
+                    }
+                    if (videoOk && (pickedAudio == null || audioOk)) {
+                        val audioUrl = pickedAudio?.url
+                        _lastBotBlocked.value = false
+                        return VideoStream(
+                            videoId = videoId,
+                            url = pickedVideo.url,
+                            width = pickedVideo.width,
+                            height = pickedVideo.height,
+                            mimeType = pickedVideo.mimeType,
+                            headers = headers,
+                            heights = videoFormats.map { it.qualityHeight }.filter { it > 0 }.distinct().sortedDescending(),
+                            profileId = signedOutLoginClient.name,
+                            audioUrl = audioUrl,
+                        )
+                    }
                 }
             }
         }
@@ -1017,15 +1037,15 @@ object MorpheStreamResolver {
         val signedIn = Innertube.cookie != null
         val candidates = if (signedIn) {
             buildList {
+                add(MorpheClientType.VISIONOS_1_02)
+                add(MorpheClientType.VISIONOS_1_06)
+                add(MorpheClientType.ANDROID_VR_DASH)
                 if (!tvCookieRejected) {
                     add(MorpheClientType.TV_DASH)
                 }
+                add(MorpheClientType.ANDROID_XR_DASH)
                 add(MorpheClientType.MWEB)
                 add(MorpheClientType.WEB)
-                add(MorpheClientType.VISIONOS_1_02)
-                add(MorpheClientType.ANDROID_VR_DASH)
-                add(MorpheClientType.VISIONOS_1_06)
-                add(MorpheClientType.ANDROID_XR_DASH)
                 add(MorpheClientType.TV_SIMPLY)
                 add(MorpheClientType.TV_DASH)
                 add(MorpheClientType.TV_SABR)
@@ -1110,7 +1130,7 @@ object MorpheStreamResolver {
         allowSabr: Boolean,
     ): List<MorpheClientType> {
         val signedIn = Innertube.cookie != null
-        val preferred = if (spoofingEnabled()) preferredClient() else MorpheClientType.TV_SABR
+        val preferred = if (spoofingEnabled()) preferredClient() else MorpheClientType.VISIONOS_1_02
         return MorpheClientType.fallbackOrder(preferred, signedIn = signedIn, tvCookieRejected = tvCookieRejected)
             .filterNot { it.name in skipProfiles }
             .filter { allowSabr || !it.requireSABR }
@@ -1193,7 +1213,7 @@ object MorpheStreamResolver {
         val pageId = if (signedIn) Innertube.currentPageId() else null
         val dataSyncId = if (signedIn) Innertube.currentDataSyncId() else null
         val sessionTag = if (signedIn) accountScopeTag(sapisid, authUser, pageId) else null
-        val maxAttempts = if (clientType.clientName == "VISIONOS") 2 else 1
+        val maxAttempts = if (clientType.clientName == "VISIONOS") 3 else 1
         var refreshVisitor = false
 
         for (attempt in 0 until maxAttempts) {
@@ -1336,7 +1356,9 @@ object MorpheStreamResolver {
                         reason.contains("private", ignoreCase = true) ||
                             reason.contains("not available", ignoreCase = true) ||
                             reason.contains("unavailable", ignoreCase = true) ||
-                            reason.contains("removed", ignoreCase = true)
+                            reason.contains("removed", ignoreCase = true) ||
+                            ((!signedIn || clientType.canLogin) &&
+                                reason.contains("members", ignoreCase = true))
                         ) -> reason
                     status.equals("LOGIN_REQUIRED", ignoreCase = true) && reason.contains("private", ignoreCase = true) -> reason
                     else -> null
@@ -1372,7 +1394,8 @@ object MorpheStreamResolver {
             val hlsUrl = (streamingData["hlsManifestUrl"] as? JsonPrimitive)?.contentOrNull
             val dashUrl = (streamingData["dashManifestUrl"] as? JsonPrimitive)?.contentOrNull
             val isLiveBroadcast = (videoDetails?.get("isLive") as? JsonPrimitive)?.booleanOrNull == true ||
-                ((videoDetails?.get("isLiveContent") as? JsonPrimitive)?.booleanOrNull == true && (!hlsUrl.isNullOrBlank() || !dashUrl.isNullOrBlank()))
+                rawAbrUrl?.contains("yt_live_broadcast") == true ||
+                rawAbrUrl?.contains("yt_premiere_broadcast") == true
             val ucfgB64 = ((playerNode["playerConfig"] as? JsonObject)
                 ?.get("mediaCommonConfig") as? JsonObject)
                 ?.get("mediaUstreamerRequestConfig")?.let { it as? JsonObject }
@@ -1473,6 +1496,10 @@ object MorpheStreamResolver {
             }
 
             val poBytes = poTokenResult?.streamingDataPoToken?.let(::decodeBase64Flex)
+            val hasVodFormats = parsed.any { !StreamResolver.isLiveUrl(it.url) }
+            val streamIsLive = isLiveBroadcast ||
+                parsed.any { StreamResolver.isLiveUrl(it.url) } ||
+                (!hasVodFormats && (!hlsUrl.isNullOrBlank() || !dashUrl.isNullOrBlank()))
             return ClientFetchResult(
                 clientType = clientType,
                 visitorData = responseVisitor ?: visitorId,
@@ -1482,7 +1509,7 @@ object MorpheStreamResolver {
                 hlsManifestUrl = hlsUrl,
                 dashManifestUrl = dashUrl,
                 formats = parsed,
-                isLive = isLiveBroadcast || !hlsUrl.isNullOrBlank() || !dashUrl.isNullOrBlank() || parsed.any { StreamResolver.isLiveUrl(it.url) },
+                isLive = streamIsLive,
             )
         }
         return null

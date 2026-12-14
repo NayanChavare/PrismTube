@@ -566,8 +566,16 @@ fun YouTubeVideoFeedCard(
             verticalAlignment = Alignment.Top,
         ) {
             val channelLabel = item.subtitle.substringBefore(" • ").trim()
-            val resolvedAvatar = item.channelAvatarUrl
-                ?: com.music.bitchord.data.YtMusicRepository.cachedChannelAvatar(item.channelId)
+            val avatarVersion by com.music.bitchord.data.YtMusicRepository.channelAvatarVersion.collectAsStateWithLifecycle()
+            val resolvedAvatar = remember(item.channelAvatarUrl, item.channelId, item.videoId, avatarVersion) {
+                item.channelAvatarUrl
+                    ?: com.music.bitchord.data.YtMusicRepository.cachedChannelAvatar(item.channelId, item.videoId)
+            }
+            if (resolvedAvatar == null && item.isVideo && (!item.channelId.isNullOrBlank() || !item.videoId.isNullOrBlank())) {
+                androidx.compose.runtime.LaunchedEffect(item.channelId, item.videoId) {
+                    com.music.bitchord.data.YtMusicRepository.ensureChannelAvatar(item.channelId, item.videoId)
+                }
+            }
             val avatarMod = Modifier
                 .size(36.dp)
                 .clip(CircleShape)

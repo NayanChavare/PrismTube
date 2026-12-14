@@ -2,10 +2,10 @@ package com.music.bitchord.data.innertube
 
 /**
  * Pure Morphe spoofing client catalog mirroring
- * `app.morphe.extension.shared.spoof.ClientType` and `SpoofVideoStreamsPatch`.
+ * `app.morphe.extension.shared.spoof.ClientType` and `SpoofVideoStreamsPatch` (`v2.6.0`).
  *
- * Defaults to [TV_SABR] (Morphe's YouTube default) and automatically steps through
- * fallback clients if a stream is unavailable, gated, or refused.
+ * Defaults to [VISIONOS_1_02] (fast direct streams without JS/PoToken/SABR overhead) and
+ * automatically steps through signed-in/VR/SABR fallback clients if needed.
  */
 enum class MorpheClientType(
     val id: Int,
@@ -88,7 +88,7 @@ enum class MorpheClientType(
         osVersion = "",
         clientPlatform = "GAME_CONSOLE",
         userAgent = "Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 Firefox/65.0 LeanbackShell/01.00.01.75 Sony PS4/ (PS4, , no, CH)",
-        canLogin = false,
+        canLogin = true,
         supportsMultiAudioTracks = true,
         requireJS = true,
         requirePoToken = true,
@@ -130,6 +130,33 @@ enum class MorpheClientType(
         userAgent = "com.google.visionosyoutube/1.06 (RealityDevice14,1; U; CPU visionOS 27_2 like Mac OS X; en_US) gzip",
         supportsMultiAudioTracks = true,
     ),
+    VISIONOS_1_06_AV1(
+        id = 101,
+        clientName = "VISIONOS",
+        displayName = "visionOS 1.06 AV1",
+        clientVersion = "1.06",
+        deviceMake = "Apple",
+        deviceModel = "RealityDevice17,1",
+        osName = "visionOS",
+        osVersion = "27.2",
+        userAgent = "com.google.visionosyoutube/1.06 (RealityDevice17,1; U; CPU visionOS 27_2 like Mac OS X; en_US) gzip",
+        supportsMultiAudioTracks = true,
+        userSelectable = false,
+    ),
+    ANDROID_VR_SABR(
+        id = 28,
+        clientName = "ANDROID_VR",
+        displayName = "Android VR (SABR)",
+        clientVersion = "1.73.21",
+        deviceMake = "Pico",
+        deviceModel = "A8110",
+        osName = "Android",
+        osVersion = "10",
+        androidSdkVersion = 29,
+        userAgent = "com.google.android.apps.youtube.vr.pico/1.73.21 (Linux; U; Android 10; en_US; A8110 Build/5.13.7) gzip",
+        supportsMultiAudioTracks = true,
+        requireSABR = true,
+    ),
     ANDROID_VR_DASH(
         id = 28,
         clientName = "ANDROID_VR",
@@ -142,6 +169,35 @@ enum class MorpheClientType(
         androidSdkVersion = 29,
         userAgent = "com.google.android.apps.youtube.vr.pico/1.64.34 (Linux; U; Android 10; en_US; A8110 Build/5.13.7) gzip",
         usePlayerEndpoint = false,
+    ),
+    ANDROID_VR_EXPERIMENTAL(
+        id = 28,
+        clientName = "ANDROID_VR",
+        displayName = "Android VR Experimental",
+        clientVersion = "1.91.10",
+        deviceMake = "Pico",
+        deviceModel = "A8110",
+        osName = "Android",
+        osVersion = "10",
+        androidSdkVersion = 29,
+        userAgent = "com.google.android.apps.youtube.vr.pico/1.91.10 (Linux; U; Android 10; en_US; A8110 Build/5.13.7) gzip",
+        supportsMultiAudioTracks = true,
+        requireSABR = true,
+    ),
+    ANDROID_XR_SABR(
+        id = 28,
+        clientName = "ANDROID_VR",
+        displayName = "Android XR (SABR)",
+        clientVersion = "1.73.21",
+        deviceMake = "Samsung",
+        deviceModel = "SM-I610",
+        osName = "Android",
+        osVersion = "14",
+        androidSdkVersion = 34,
+        userAgent = "com.google.android.apps.youtube.xr/1.73.21 (Linux; U; Android 14; en_US; SM-I610 Build/UML1.250710.002.A1) gzip",
+        supportsMultiAudioTracks = true,
+        requireSABR = true,
+        userSelectable = false,
     ),
     ANDROID_XR_DASH(
         id = 28,
@@ -157,6 +213,21 @@ enum class MorpheClientType(
         usePlayerEndpoint = false,
         userSelectable = false,
     ),
+    ANDROID_XR_EXPERIMENTAL(
+        id = 28,
+        clientName = "ANDROID_VR",
+        displayName = "Android XR Experimental",
+        clientVersion = "1.91.10",
+        deviceMake = "Samsung",
+        deviceModel = "SM-I610",
+        osName = "Android",
+        osVersion = "14",
+        androidSdkVersion = 34,
+        userAgent = "com.google.android.apps.youtube.xr/1.91.10 (Linux; U; Android 14; en_US; SM-I610 Build/UML1.250710.002.A1) gzip",
+        supportsMultiAudioTracks = true,
+        requireSABR = true,
+        userSelectable = false,
+    ),
     ANDROID_CREATOR(
         id = 14,
         clientName = "ANDROID_CREATOR",
@@ -168,7 +239,7 @@ enum class MorpheClientType(
         osVersion = "16",
         androidSdkVersion = 36,
         userAgent = "com.google.android.apps.youtube.creator/26.10.000 (Linux; U; Android 16; en_US; Pixel 10 Pro XL Build/BD3A.251005.003.W3) gzip",
-        canLogin = false,
+        canLogin = true,
         requireLogin = true,
     ),
     MWEB(
@@ -181,7 +252,7 @@ enum class MorpheClientType(
         osName = "Android",
         osVersion = "10",
         clientPlatform = "MOBILE",
-        userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+        userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36",
         canLogin = true,
         supportsMultiAudioTracks = true,
         requireJS = true,
@@ -192,12 +263,13 @@ enum class MorpheClientType(
         id = 1,
         clientName = "WEB",
         displayName = "Desktop Web (SABR)",
-        clientVersion = "2.20261110.07.00",
+        clientVersion = "2.20261119.07.00",
         deviceMake = "",
         deviceModel = "",
-        osName = "",
+        osName = "X11",
         osVersion = "",
-        userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+        clientPlatform = "DESKTOP",
+        userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0",
         canLogin = true,
         supportsMultiAudioTracks = true,
         requireJS = true,
@@ -212,18 +284,21 @@ enum class MorpheClientType(
 
     companion object {
         const val DESKTOP_USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0"
 
         val SELECTABLE_CLIENTS: List<MorpheClientType> = entries.filter { it.userSelectable }
 
         fun fromStorageKey(key: String?): MorpheClientType =
-            entries.firstOrNull { it.name == key && it.userSelectable } ?: TV_SABR
+            entries.firstOrNull { it.name == key && it.userSelectable } ?: VISIONOS_1_02
 
         /**
          * Morphe fallback chain starting at [preferred].
-         * When [signedIn] is true, clients supporting Google WebView cookie auth ([MWEB], [WEB],
-         * and TV clients unless rejected) are prioritized before anonymous-only clients to avoid
-         * unauthenticated bot-checks and waterfall latency.
+         *
+         * Always tries [preferred] first (paired with [TV_SABR_WII_U] when [preferred] is
+         * [TV_SABR]), then steps through fast direct clients ([VISIONOS_1_02], [VISIONOS_1_06],
+         * [ANDROID_VR_DASH], [ANDROID_CREATOR]) before SABR/JS fallbacks ([TV_SABR], [TV_DASH],
+         * [MWEB], [WEB]). When anonymous traffic is bot-blocked while signed in,
+         * `MorpheStreamResolver.isClientCooledDown` automatically skips `!canLogin` entries.
          */
         fun fallbackOrder(
             preferred: MorpheClientType,
@@ -231,36 +306,32 @@ enum class MorpheClientType(
             tvCookieRejected: Boolean = false,
         ): List<MorpheClientType> {
             val ordered = LinkedHashSet<MorpheClientType>()
-            if (signedIn) {
-                if (!tvCookieRejected) {
-                    ordered += TV_DASH
-                }
-                if (preferred.canLogin && !(tvCookieRejected && preferred.clientName.startsWith("TVHTML5"))) {
-                    ordered += preferred
-                }
-                ordered += MWEB
-                ordered += WEB
-                if (!tvCookieRejected) {
-                    ordered += TV_SABR
-                    ordered += TV_SABR_WII_U
-                }
-                ordered += preferred
-            } else {
-                ordered += preferred
-                if (preferred == TV_SABR) {
-                    ordered += TV_SABR_WII_U
-                }
+            ordered += preferred
+            if (preferred == TV_SABR) {
+                ordered += TV_SABR_WII_U
             }
-            ordered += TV_SABR
-            ordered += TV_SABR_WII_U
-            ordered += TV_DASH
-            ordered += TV_SIMPLY
-            ordered += ANDROID_CREATOR
             ordered += VISIONOS_1_02
             ordered += VISIONOS_1_06
             ordered += ANDROID_VR_DASH
+            if (signedIn) {
+                if (!tvCookieRejected) {
+                    ordered += TV_SABR
+                    ordered += TV_SABR_WII_U
+                    ordered += TV_DASH
+                }
+                ordered += ANDROID_CREATOR
+                ordered += MWEB
+                ordered += WEB
+            }
+            ordered += ANDROID_VR_SABR
+            ordered += TV_SABR
+            ordered += TV_SABR_WII_U
+            ordered += TV_DASH
             ordered += ANDROID_XR_DASH
             ordered += VISIONOS_1_03
+            ordered += VISIONOS_1_06_AV1
+            ordered += ANDROID_VR_EXPERIMENTAL
+            ordered += TV_SIMPLY
             ordered += MWEB
             ordered += WEB
             return ordered.toList()

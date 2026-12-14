@@ -231,4 +231,187 @@ class HomeMixAndSearchAvatarParserTest {
         assertEquals("UCartistA", track.artistId)
         assertNotNull(track.thumbnailUrl)
     }
+
+    @Test
+    fun searchOfficialArtistCardAndLockupCommandRunsPropagateAvatar() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "twoColumnSearchResultsRenderer": {
+                  "primaryContents": {
+                    "sectionListRenderer": {
+                      "contents": [
+                        {
+                          "itemSectionRenderer": {
+                            "contents": [
+                              {
+                                "officialCardViewModel": {
+                                  "header": {
+                                    "pageHeaderViewModel": {
+                                      "title": {
+                                        "dynamicTextViewModel": {
+                                          "text": { "content": "Billie Eilish" },
+                                          "rendererContext": {
+                                            "commandContext": {
+                                              "onTap": {
+                                                "innertubeCommand": {
+                                                  "browseEndpoint": { "browseId": "UCiGm_E4ZwYSHV3bcW1pnSeQ" }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "image": {
+                                        "contentPreviewImageViewModel": {
+                                          "image": {
+                                            "sources": [
+                                              { "url": "https://yt3.ggpht.com/billie=s176-c-k", "width": 176, "height": 176 }
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "metadata": {
+                                        "contentMetadataViewModel": {
+                                          "metadataRows": [
+                                            { "metadataParts": [{ "text": { "content": "@BillieEilish" } }] },
+                                            { "metadataParts": [{ "text": { "content": "58.8M subscribers" } }] }
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "contents": [
+                                    {
+                                      "horizontalShelfViewModel": {
+                                        "items": [
+                                          {
+                                            "lockupViewModel": {
+                                              "contentId": "V1Pl8CzNzCw",
+                                              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                                              "metadata": {
+                                                "lockupMetadataViewModel": {
+                                                  "title": { "content": "Billie Eilish, Khalid - lovely" },
+                                                  "metadata": {
+                                                    "contentMetadataViewModel": {
+                                                      "metadataRows": [
+                                                        {
+                                                          "metadataParts": [{
+                                                            "text": {
+                                                              "content": "Billie Eilish",
+                                                              "commandRuns": [{
+                                                                "onTap": {
+                                                                  "innertubeCommand": {
+                                                                    "browseEndpoint": { "browseId": "UCiGm_E4ZwYSHV3bcW1pnSeQ" }
+                                                                  }
+                                                                }
+                                                              }]
+                                                            }
+                                                          }]
+                                                        }
+                                                      ]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        val page = InnertubeParser.parseWebVideoSearchPage(payload)
+        val browse = page.rows.filterIsInstance<SearchResult.Browse>().map { it.item }
+        val tracks = page.rows.filterIsInstance<SearchResult.Track>().map { it.song }
+
+        assertEquals(1, browse.size)
+        assertEquals("UCiGm_E4ZwYSHV3bcW1pnSeQ", browse.first().browseId)
+        assertEquals("https://yt3.ggpht.com/billie=s176-c-k", browse.first().thumbnailUrl)
+        assertEquals(1, tracks.size)
+        assertEquals("V1Pl8CzNzCw", tracks.first().videoId)
+        assertEquals("UCiGm_E4ZwYSHV3bcW1pnSeQ", tracks.first().artistId)
+        assertEquals("https://yt3.ggpht.com/billie=s176-c-k", tracks.first().channelAvatarUrl)
+    }
+
+    @Test
+    fun homeLockupWithoutDecoratedAvatarExtractsChannelIdFromCommandRuns() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [
+                    {
+                      "tabRenderer": {
+                        "content": {
+                          "richGridRenderer": {
+                            "contents": [
+                              {
+                                "richItemRenderer": {
+                                  "content": {
+                                    "lockupViewModel": {
+                                      "contentId": "V9PVRfjEBTI",
+                                      "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                                      "metadata": {
+                                        "lockupMetadataViewModel": {
+                                          "title": { "content": "Billie Eilish - BIRDS OF A FEATHER" },
+                                          "metadata": {
+                                            "contentMetadataViewModel": {
+                                              "metadataRows": [
+                                                {
+                                                  "metadataParts": [{
+                                                    "text": {
+                                                      "content": "Billie Eilish",
+                                                      "commandRuns": [{
+                                                        "onTap": {
+                                                          "innertubeCommand": {
+                                                            "browseEndpoint": { "browseId": "UCiGm_E4ZwYSHV3bcW1pnSeQ" }
+                                                          }
+                                                        }
+                                                      }]
+                                                    }
+                                                  }]
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        val shelves = InnertubeParser.parseWebHome(payload, "Home")
+        assertEquals(1, shelves.size)
+        val item = shelves.first().items.single()
+        assertEquals("V9PVRfjEBTI", item.videoId)
+        assertEquals("UCiGm_E4ZwYSHV3bcW1pnSeQ", item.channelId)
+    }
 }

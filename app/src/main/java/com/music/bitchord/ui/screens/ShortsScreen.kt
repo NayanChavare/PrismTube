@@ -186,7 +186,7 @@ fun ShortsScreen(
                         shorts.getOrNull(idx + 1)?.videoId,
                     ),
                 )
-                if (idx >= shorts.lastIndex - 3) {
+                if (idx >= (shorts.lastIndex - 2).coerceAtLeast(1) || (shorts.size <= 2 && idx == shorts.lastIndex)) {
                     latestLoadMore?.invoke()
                 }
             }

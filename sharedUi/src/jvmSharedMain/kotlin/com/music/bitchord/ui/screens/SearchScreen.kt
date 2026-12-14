@@ -7,6 +7,7 @@ import com.music.bitchord.ui.components.SwipeToQueueBox
 import com.music.bitchord.ui.components.contextClick
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.YtMusicRepository
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -1106,7 +1107,10 @@ private fun YouTubeSearchVideoRow(
     onLongPress: () -> Unit,
     onSwipeToQueue: () -> Unit,
 ) {
-    val resolvedAvatarUrl = song.channelAvatarUrl ?: YtMusicRepository.cachedChannelAvatar(song.artistId)
+    val avatarVersion = YtMusicRepository.channelAvatarVersion.collectAsStateWithLifecycle().value
+    val resolvedAvatarUrl = remember(song.channelAvatarUrl, song.artistId, song.videoId, avatarVersion) {
+        song.channelAvatarUrl ?: YtMusicRepository.cachedChannelAvatar(song.artistId, song.videoId)
+    }
     val shelfItem = remember(song, resolvedAvatarUrl) {
         ShelfItem(
             title = song.title,

@@ -454,7 +454,7 @@ object MusicVideoEngine {
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled)
             .build()
         val isVideoItem = exo.currentMediaItem?.toSong()?.isVideo == true
-        exo.skipSilenceEnabled = AppSettings.skipSilence.value && (!isVideoItem || disabled)
+        exo.skipSilenceEnabled = AppSettings.skipSilence.value && !isVideoItem
     }
 
     private fun ensurePrefs(appContext: Context) {

@@ -134,6 +134,32 @@ object InnertubeParser {
     fun parseWebVideoSearchPage(response: JsonObject): SearchPage {
         val seen = HashSet<String>()
         val rows = mutableListOf<SearchResult>()
+        val knownAvatars = HashMap<String, String>()
+
+        fun parseOfficialCard(renderer: JsonObject) {
+            val hdr = renderer.o("header").o("pageHeaderViewModel")
+            if (hdr != null) {
+                val titleObj = hdr.o("title").o("dynamicTextViewModel")
+                val title = titleObj.o("text").s("content")?.takeIf { it.isNotBlank() }
+                val browseId = titleObj.o("rendererContext").o("commandContext").o("onTap")
+                    .o("innertubeCommand").o("browseEndpoint").s("browseId")
+                    ?: hdr.o("rendererContext").o("commandContext").o("onTap")
+                        .o("innertubeCommand").o("browseEndpoint").s("browseId")
+                    ?: hdr.o("image").o("contentPreviewImageViewModel").o("rendererContext")
+                        .o("commandContext").o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
+                val thumb = extractPageHeaderAvatar(hdr)
+                if (!browseId.isNullOrBlank() && !thumb.isNullOrBlank()) {
+                    knownAvatars[browseId] = thumb
+                }
+                if (!browseId.isNullOrBlank() && !title.isNullOrBlank() && seen.add("b:$browseId")) {
+                    val metaTexts = hdr.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
+                        .flatMap { it.a("metadataParts").orEmpty() }
+                        .mapNotNull { it.o("text").s("content")?.takeIf { t -> t.isNotBlank() } }
+                    val subtitle = metaTexts.joinToString(" • ")
+                    rows += SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.ARTIST))
+                }
+            }
+        }
 
         fun parseChannel(renderer: JsonObject) {
             val browseId = renderer.s("channelId")
@@ -145,6 +171,7 @@ object InnertubeParser {
             val subtitle = listOf(handle, videosCount).filter { it.isNotBlank() }.joinToString(" • ")
             val thumb = renderer.o("thumbnail").a("thumbnails").best()
                 ?: renderer.o("avatar").a("thumbnails").best()
+            if (!thumb.isNullOrBlank()) knownAvatars[browseId] = thumb
             if (seen.add("b:$browseId")) {
                 rows += SearchResult.Browse(BrowseItem(browseId, title, subtitle, thumb, BrowseType.ARTIST))
             }
@@ -214,16 +241,33 @@ object InnertubeParser {
         fun walk(element: JsonElement?) {
             when (element) {
                 is JsonObject -> {
+                    element["officialCardViewModel"]?.let { it as? JsonObject }?.let { oc ->
+                        parseOfficialCard(oc)
+                        oc["contents"]?.let { walk(it) }
+                        return
+                    }
                     element["channelRenderer"]?.let { it as? JsonObject }?.let { parseChannel(it); return }
                     element["videoRenderer"]?.let { it as? JsonObject }?.let { r ->
-                        parseWebVideoRenderer(r)?.let { song ->
+                        parseWebVideoRenderer(r)?.let { raw ->
+                            val song = if (raw.channelAvatarUrl == null && raw.artistId != null) {
+                                knownAvatars[raw.artistId]?.let { raw.copy(channelAvatarUrl = it) } ?: raw
+                            } else raw
+                            if (song.artistId != null && !song.channelAvatarUrl.isNullOrBlank()) {
+                                knownAvatars.putIfAbsent(song.artistId, song.channelAvatarUrl)
+                            }
                             if (seen.add("v:${song.videoId}")) rows += SearchResult.Track(song)
                         }
                         return
                     }
                     element["lockupViewModel"]?.let { it as? JsonObject }?.let { r ->
-                        val song = parseLockupVideo(r)
-                        if (song != null) {
+                        val parsed = parseLockupVideo(r)
+                        if (parsed != null) {
+                            val song = if (parsed.channelAvatarUrl == null && parsed.artistId != null) {
+                                knownAvatars[parsed.artistId]?.let { parsed.copy(channelAvatarUrl = it) } ?: parsed
+                            } else parsed
+                            if (song.artistId != null && !song.channelAvatarUrl.isNullOrBlank()) {
+                                knownAvatars.putIfAbsent(song.artistId, song.channelAvatarUrl)
+                            }
                             if (seen.add("v:${song.videoId}")) rows += SearchResult.Track(song)
                         } else {
                             parseWebMixLockupItem(r)?.let { mix ->
@@ -355,8 +399,7 @@ object InnertubeParser {
             ?: metadata.s("title")?.takeIf { it.isNotBlank() }
             ?: legacy.s("title")?.takeIf { it.isNotBlank() }
 
-        val avatar = pageHeader.o("image").o("decoratedAvatarViewModel")
-            .o("avatar").o("avatarViewModel").o("image").a("sources").best()
+        val avatar = extractPageHeaderAvatar(pageHeader)
             ?: metadata.o("avatar").a("thumbnails").best()
             ?: legacy.o("avatar").a("thumbnails").best()
 
@@ -1196,8 +1239,9 @@ object InnertubeParser {
             renderer.o("viewCountText").webText()
         }
         val published = renderer.o("publishedTimeText").webText()
-        val avatar = renderer.o("channelThumbnailSupportedRenderers")
-            .o("channelThumbnailWithLinkRenderer").o("thumbnail").a("thumbnails").best()
+        val avatar = song.channelAvatarUrl
+            ?: renderer.o("channelThumbnailSupportedRenderers")
+                .o("channelThumbnailWithLinkRenderer").o("thumbnail").a("thumbnails").best()
             ?: renderer.o("channelThumbnail").a("thumbnails").best()
         val subtitle = listOfNotNull(
             song.artist.takeIf { it.isNotBlank() },
@@ -1234,14 +1278,8 @@ object InnertubeParser {
         }
         val subtitle = parts.ifEmpty { listOfNotNull(song.artist.takeIf { it.isNotBlank() }) }
             .joinToString(" • ")
-        val avatar = metadata.o("image").o("decoratedAvatarViewModel")
-            .o("avatar").o("avatarViewModel").o("image").a("sources").best()
-            ?: metadata.o("image").o("avatarStackViewModel").a("avatars")
-                ?.firstOrNull()?.o("avatarViewModel")?.o("image")?.a("sources").best()
-        val channelId = song.artistId
-            ?: metadata.o("image").o("decoratedAvatarViewModel")
-                .o("rendererContext").o("commandContext").o("onTap")
-                .o("innertubeCommand").o("browseEndpoint").s("browseId")
+        val avatar = song.channelAvatarUrl ?: extractLockupAvatar(metadata)
+        val channelId = song.artistId ?: extractLockupChannelId(metadata)
         val duration = extractWebDurationOrLive(renderer, subtitle)
         val (feedbackToken, channelFeedbackToken) = extractWebHomeFeedbackTokens(renderer)
         return ShelfItem(
@@ -1406,13 +1444,8 @@ object InnertubeParser {
         }
         val primaryChannel = parts.firstOrNull().orEmpty()
         val fullArtist = parts.joinToString(" • ")
-        val avatar = metadata.o("image").o("decoratedAvatarViewModel")
-            .o("avatar").o("avatarViewModel").o("image").a("sources").best()
-            ?: metadata.o("image").o("avatarStackViewModel").a("avatars")
-                ?.firstOrNull()?.o("avatarViewModel")?.o("image")?.a("sources").best()
-        val channelId = metadata.o("image").o("decoratedAvatarViewModel")
-            .o("rendererContext").o("commandContext").o("onTap")
-            .o("innertubeCommand").o("browseEndpoint").s("browseId")
+        val avatar = extractLockupAvatar(metadata)
+        val channelId = extractLockupChannelId(metadata)
         val rawThumb = renderer.o("contentImage").o("thumbnailViewModel")
             .o("image").a("sources").best()
         val thumb = upgradeVideoThumb(videoId, rawThumb)
@@ -1431,6 +1464,53 @@ object InnertubeParser {
             channelFeedbackToken = channelFeedbackToken,
             channelAvatarUrl = avatar,
         )
+    }
+
+    private fun extractPageHeaderAvatar(pageHeader: JsonObject?): String? =
+        pageHeader.o("image").o("decoratedAvatarViewModel")
+            .o("avatar").o("avatarViewModel").o("image").a("sources").best()
+            ?: pageHeader.o("image").o("contentPreviewImageViewModel").o("image").a("sources").best()
+            ?: pageHeader.o("image").o("avatarViewModel").o("image").a("sources").best()
+
+    private fun extractLockupAvatar(metadata: JsonObject?): String? {
+        val image = metadata.o("image") ?: return null
+        return image.o("decoratedAvatarViewModel")
+            .o("avatar").o("avatarViewModel").o("image").a("sources").best()
+            ?: image.o("avatarStackViewModel").a("avatars")
+                ?.firstOrNull()?.o("avatarViewModel")?.o("image")?.a("sources").best()
+            ?: image.o("avatarViewModel").o("image").a("sources").best()
+            ?: image.o("contentPreviewImageViewModel").o("image").a("sources").best()
+    }
+
+    private fun extractLockupChannelId(metadata: JsonObject?): String? {
+        if (metadata == null) return null
+        val image = metadata.o("image")
+        image.o("decoratedAvatarViewModel")
+            .o("rendererContext").o("commandContext").o("onTap")
+            .o("innertubeCommand").o("browseEndpoint").s("browseId")
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        image.o("avatarStackViewModel")
+            .o("rendererContext").o("commandContext").o("onTap")
+            .o("innertubeCommand").o("browseEndpoint").s("browseId")
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        val rows = metadata.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
+        for (row in rows) {
+            for (part in row.a("metadataParts").orEmpty()) {
+                val cmdRuns = part.o("text").a("commandRuns").orEmpty()
+                for (run in cmdRuns) {
+                    val bid = run.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
+                    if (!bid.isNullOrBlank() && (bid.startsWith("UC") || bid.startsWith("@"))) {
+                        return bid
+                    }
+                }
+                val partTap = part.o("rendererContext").o("commandContext").o("onTap")
+                    .o("innertubeCommand").o("browseEndpoint").s("browseId")
+                if (!partTap.isNullOrBlank() && (partTap.startsWith("UC") || partTap.startsWith("@"))) {
+                    return partTap
+                }
+            }
+        }
+        return null
     }
 
     /**

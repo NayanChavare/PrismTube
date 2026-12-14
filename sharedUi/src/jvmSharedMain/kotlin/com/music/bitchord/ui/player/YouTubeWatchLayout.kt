@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.sp
@@ -696,7 +697,8 @@ internal fun YouTubeWatchLayout(
                         }
                     }
                 } else {
-                    val avatar = remember(song.videoId, song.channelAvatarUrl, channelId, watchInfo?.channelAvatarUrl) {
+                    val avatarVersion by YtMusicRepository.channelAvatarVersion.collectAsStateWithLifecycle()
+                    val avatar = remember(song.videoId, song.channelAvatarUrl, channelId, watchInfo?.channelAvatarUrl, avatarVersion) {
                         watchInfo?.channelAvatarUrl?.takeIf { it.isNotBlank() }
                             ?: song.channelAvatarUrl?.takeIf { it.isNotBlank() }
                             ?: YtMusicRepository.cachedChannelAvatar(channelId)
@@ -1212,7 +1214,8 @@ private fun UpNextVideoCard(
                 .size(36.dp)
                 .clip(CircleShape)
                 .let { if (onChannelClick != null) it.clickable(onClick = onChannelClick) else it }
-            val cachedAvatar = remember(video.videoId, video.channelAvatarUrl, video.artistId) {
+            val avatarVersion by YtMusicRepository.channelAvatarVersion.collectAsStateWithLifecycle()
+            val cachedAvatar = remember(video.videoId, video.channelAvatarUrl, video.artistId, avatarVersion) {
                 video.channelAvatarUrl?.takeIf { it.isNotBlank() }
                     ?: YtMusicRepository.cachedChannelAvatar(video.artistId)
             }

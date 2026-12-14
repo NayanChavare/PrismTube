@@ -258,6 +258,7 @@ import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.ui.components.QueueActionNoticeHost
 import com.music.bitchord.ui.components.TopBarAccountButton
+import com.music.bitchord.ui.components.TopBarBrandPill
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.sharedui.resources.Res as SharedRes
 import com.music.bitchord.sharedui.resources.search_hint
@@ -2336,7 +2337,6 @@ private fun BitChordApp(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .drawWithContent { if (!watchFullscreen) drawContent() }
                         .then(if (rootHazeActive) Modifier.hazeSource(hazeState) else Modifier)
                         .then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
                 ) {
@@ -3022,6 +3022,11 @@ private fun BitChordApp(
                     artworkPageChrome = true,
                     backButtonHazeState = if (captureFeedLayers) feedHazeState else null,
                     trailingTitle = null,
+                    leading = if (route == null && detail == null && selectedTab == TAB_HOME) {
+                        { TopBarBrandPill(hazeState = if (captureFeedLayers) feedHazeState else null) }
+                    } else {
+                        null
+                    },
                     scrolled = {
                         when {
                             route != null -> true
@@ -3205,8 +3210,9 @@ private fun BitChordApp(
                 )
                     }
                 }
-                }
 
+                // Keep the Watch overlay inside the root appBackdrop / hazeSource box so the
+                // floating bottom bar samples and refracts the Video Player content just like Home.
                 if (watchInActivity && activeWatchSong != null) {
                     BackHandler(enabled = showNowPlaying) { dismissPlayer() }
                     InActivityWatchPlayerOverlay(
@@ -3216,6 +3222,7 @@ private fun BitChordApp(
                         reducePlayerMotion = reducePlayerMotion,
                         content = { nowPlaying(activeWatchSong) },
                     )
+                }
                 }
 
                 val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing

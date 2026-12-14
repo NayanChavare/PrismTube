@@ -35,6 +35,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
@@ -591,6 +592,7 @@ class PlaybackService : MediaLibraryService() {
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ true)
         .setHandleAudioBecomingNoisy(true)
+        .setSeekParameters(SeekParameters.CLOSEST_SYNC)
         .setWakeMode(C.WAKE_MODE_NONE)
         .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
         .build()
@@ -637,8 +639,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun syncSkipSilence(exoPlayer: ExoPlayer, desired: Boolean = AppSettings.skipSilence.value) {
         val isVideo = exoPlayer.currentMediaItem?.toSong()?.isVideo == true
-        val videoActive = isVideo && !exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
-        exoPlayer.skipSilenceEnabled = desired && !videoActive
+        exoPlayer.skipSilenceEnabled = desired && !isVideo
     }
 
     private fun applySettings(player: ExoPlayer) {
@@ -3067,11 +3068,11 @@ class PlaybackService : MediaLibraryService() {
         const val PROGRESS_SAVE_INTERVAL_TICKS = 4
         const val STREAM_CHUNK_BYTES = 1L * 1024 * 1024
         const val MIN_SILENCE_US = 1_000_000L
-        const val VIDEO_MIN_BUFFER_MS = 20_000
-        const val VIDEO_MAX_BUFFER_MS = 50_000
-        const val BACK_BUFFER_MS = 30 * 1000
+        const val VIDEO_MIN_BUFFER_MS = 12_000
+        const val VIDEO_MAX_BUFFER_MS = 25_000
+        const val BACK_BUFFER_MS = 15 * 1000
         const val START_PLAYBACK_MS = 500
-        const val RESUME_PLAYBACK_MS = 2_000
+        const val RESUME_PLAYBACK_MS = 1_500
         const val RESOLVE_TIMEOUT_MS = 120_000L
         const val MAX_RECOVERIES = 2
         const val MAX_CONSECUTIVE_SKIPS = 4
