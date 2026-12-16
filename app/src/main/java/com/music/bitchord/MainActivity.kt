@@ -2426,11 +2426,11 @@ private fun BitChordApp(
                     val held = remember(key) { mutableStateOf(live) }
                     if (live != null) held.value = live
                     val page = held.value
-                    // This state belongs to this AnimatedContent slot, not to
-                    // whichever detail happens to be at the top of the stack
-                    // while the slot is fading out.
-                    val pageDetailListState = remember(key) {
-                        detailListStates.getOrPut(key) { LazyListState() }
+                    // Match [detailListStates]'s browseId key so header collapse
+                    // observation and pruning operate on the exact same LazyListState.
+                    val detailStateKey = (destination as? AppDestination.Release)?.browseId ?: key
+                    val pageDetailListState = remember(detailStateKey) {
+                        detailListStates.getOrPut(detailStateKey) { LazyListState() }
                     }
                     val pageContent: @Composable () -> Unit = {
                         if (pageRoute == AppRoute.History) {

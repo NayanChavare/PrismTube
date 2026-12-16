@@ -349,9 +349,31 @@ object MusicVideoEngine {
         }
     }
 
+    fun trimMemory(aggressive: Boolean = false) {
+        val activeId = servicePlayer?.currentMediaItem?.mediaId
+        if (aggressive) {
+            streams.entries.removeAll { it.key != activeId }
+            loadedProfiles.entries.removeAll { it.key != activeId }
+            loadedCaps.entries.removeAll { it.key != activeId }
+            refused.entries.removeAll { it.key != activeId }
+            noPicture.clear()
+            stepDown.clear()
+            slowNetworkCap.clear()
+        } else {
+            if (streams.size > 16) streams.entries.removeAll { it.key != activeId }
+            if (refused.size > 24) refused.entries.removeAll { it.key != activeId }
+            if (loadedProfiles.size > 32) loadedProfiles.entries.removeAll { it.key != activeId }
+            if (loadedCaps.size > 32) loadedCaps.entries.removeAll { it.key != activeId }
+            if (noPicture.size > 48) noPicture.clear()
+            if (stepDown.size > 32) stepDown.clear()
+            if (slowNetworkCap.size > 32) slowNetworkCap.clear()
+        }
+    }
+
     /** Resolves cached or fresh video + paired audio stream for [PlaybackService]. Safe off main thread. */
     suspend fun resolveVideoForPlayback(videoId: String): MorpheStreamResolver.VideoStream? {
         if (videoId in noPicture) return null
+        if (streams.size > 16) trimMemory(aggressive = false)
         val cap = capFor(videoId)
         loadedCaps[videoId] = cap
         cachedStream(videoId, cap)?.let { cached ->
@@ -377,6 +399,7 @@ object MusicVideoEngine {
 
     fun cachedStreamForPlayback(videoId: String): MorpheStreamResolver.VideoStream? {
         if (videoId in noPicture) return null
+        if (streams.size > 16) trimMemory(aggressive = false)
         val cap = capFor(videoId)
         return cachedStream(videoId, cap)?.also { cached ->
             loadedCaps[videoId] = cap
@@ -603,7 +626,11 @@ internal fun AndroidMusicVideo(
                 val opaque = alpha >= 0.999f
                 if (it.isOpaque != opaque) it.isOpaque = opaque
             },
-            onRelease = { if (view === it) view = null },
+            onRelease = {
+                it.surfaceTextureListener = null
+                it.keepScreenOn = false
+                if (view === it) view = null
+            },
             modifier = layoutMod,
         )
     }

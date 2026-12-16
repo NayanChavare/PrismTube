@@ -283,7 +283,7 @@ object MorpheJavaScript {
             .header("User-Agent", MorpheClientType.DESKTOP_USER_AGENT)
             .build()
         Http.client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) null else resp.body?.string()
+            if (!resp.isSuccessful) null else resp.body.string()
         }
     }.getOrNull()
 

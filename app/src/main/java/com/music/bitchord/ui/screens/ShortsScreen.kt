@@ -517,62 +517,69 @@ private fun ShortVideoPage(
                     onClick = onTogglePlayPause,
                 ),
         ) {
-            if (!isActive || !videoRendered) {
-                AsyncImage(
-                    model = short.thumbnailUrl,
-                    contentDescription = short.title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
             if (isActive) {
                 ShortsVideoSurface(
                     videoId = short.videoId,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (!videoRendered) {
-                    if (playbackError != null) {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 24.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = playbackError,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                text = "Retry",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.Black,
+            }
+            AnimatedVisibility(
+                visible = !isActive || !videoRendered,
+                enter = androidx.compose.animation.EnterTransition.None,
+                exit = fadeOut(androidx.compose.animation.core.tween(120)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        model = short.thumbnailUrl,
+                        contentDescription = short.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (isActive) {
+                        if (playbackError != null) {
+                            Column(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White)
-                                    .clickable(onClick = onRetryPlayback)
-                                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(24.dp),
-                            )
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 24.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = playbackError,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = "Retry",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.Black,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White)
+                                        .clickable(onClick = onRetryPlayback)
+                                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
                         }
                     }
                 }

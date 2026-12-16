@@ -2173,6 +2173,28 @@ private fun YouTubeChannelContent(
         maxWidth >= 600.dp -> 2
         else -> 1
     }
+    var userScrolled by rememberSaveable(page.browseId) { mutableStateOf(false) }
+    LaunchedEffect(page.browseId, listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
+                userScrolled = true
+            }
+        }
+    }
+    // Keep channel opening anchored at the very top (index 0) when async banner or
+    // landing sections prepend above `ch-identity` before the user scrolls.
+    LaunchedEffect(
+        page.browseId,
+        page.bannerUrl != null,
+        page.sections.isNotEmpty(),
+        page.songs is UiState.Success,
+    ) {
+        if (!userScrolled && !listState.isScrollInProgress &&
+            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+        ) {
+            listState.scrollToItem(0, 0)
+        }
+    }
 
     LazyColumn(
         state = listState,

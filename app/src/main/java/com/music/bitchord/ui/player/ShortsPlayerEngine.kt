@@ -334,8 +334,8 @@ object ShortsPlayerEngine {
                                 ?.substringAfterLast('/')
                                 ?.toLongOrNull()
                                 ?: -1L
-                            val data = resp.body?.bytes()
-                            if (data != null && data.isNotEmpty()) {
+                            val data = resp.body.bytes()
+                            if (data.isNotEmpty()) {
                                 headCache[url] = CachedHead(data, totalBytes)
                             }
                         }
@@ -363,6 +363,14 @@ object ShortsPlayerEngine {
             return
         }
         loadJob?.cancel()
+        // Keep RAM bounded across long Shorts sessions by clearing cold SABR chunks
+        // and stale head jobs when switching Shorts.
+        SabrProtocol.trimMemory(aggressive = false)
+        if (headJobs.size > 4) {
+            headJobs.keys.toList().forEach { key ->
+                headJobs.remove(key)?.cancel()
+            }
+        }
         if (loadedId != null && loadedId != videoId) {
             PlaybackTracker.onTrackChanged(((player?.currentPosition ?: 0L) / 1000L).coerceAtLeast(0L))
         }
@@ -441,7 +449,12 @@ object ShortsPlayerEngine {
     }
 
     internal fun markFrameDrawn(videoId: String) {
-        if (loadedId == videoId && player?.playbackState != Player.STATE_IDLE && _renderedVideoId.value != videoId) {
+        val exo = player ?: return
+        if (loadedId == videoId &&
+            exo.playbackState == Player.STATE_READY &&
+            exo.playWhenReady &&
+            _renderedVideoId.value != videoId
+        ) {
             _renderedVideoId.value = videoId
         }
     }
@@ -491,6 +504,14 @@ object ShortsPlayerEngine {
             it.release()
         }
         player = null
+    }
+
+    fun trimMemory(aggressive: Boolean = false) {
+        headCache.clear()
+        if (aggressive) {
+            val active = loadedId
+            streamCache.entries.removeAll { it.key != active }
+        }
     }
 
     private fun isDashStream(stream: MorpheStreamResolver.VideoStream): Boolean =
@@ -600,11 +621,9 @@ fun ShortsVideoSurface(
     LaunchedEffect(textureView, awake) {
         textureView?.keepScreenOn = awake
     }
-    val alpha by animateFloatAsState(
-        targetValue = if (rendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 80),
-        label = "shortsVideoAlpha",
-    )
+    // Snap TextureView opaque immediately when the first decoded frame arrives while
+    // the thumbnail cover overlay on top fades cleanly out — avoiding any black flash.
+    val surfaceAlpha = if (rendered) 1f else 0f
     val aspect = videoAspect.coerceIn(0.25f, 3f)
 
     DisposableEffect(textureView, videoId) {
@@ -642,9 +661,14 @@ fun ShortsVideoSurface(
             },
             update = { view ->
                 textureView = view
-                view.alpha = alpha
-                val opaque = alpha >= 0.999f
+                view.alpha = surfaceAlpha
+                val opaque = surfaceAlpha >= 0.999f
                 if (view.isOpaque != opaque) view.isOpaque = opaque
+            },
+            onRelease = { view ->
+                view.surfaceTextureListener = null
+                view.keepScreenOn = false
+                if (textureView === view) textureView = null
             },
             modifier = Modifier.layout { measurable, constraints ->
                 val width = constraints.maxWidth.coerceAtLeast(1)

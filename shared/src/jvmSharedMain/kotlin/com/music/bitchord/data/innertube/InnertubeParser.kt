@@ -1376,7 +1376,7 @@ object InnertubeParser {
         for (item in collectRenderers(renderer, "listItemViewModel")) {
             val text = item.o("title").s("content").orEmpty()
             val iconName = item.o("leadingImage").a("sources").orEmpty()
-                .firstNotNullOfOrNull { it.o("clientResource").o("imageName").let { img -> (img as? JsonPrimitive)?.contentOrNull } }
+                .firstNotNullOfOrNull { it.o("clientResource").s("imageName") }
                 ?: item.o("leadingImage").o("sources").toString()
             val onTap = item.o("rendererContext").o("commandContext").o("onTap")
             val token = onTap.o("innertubeCommand").o("feedbackEndpoint").s("feedbackToken")
@@ -1514,17 +1514,26 @@ object InnertubeParser {
     }
 
     /**
-     * Upgrades small signed thumbnail crops (like Up Next 336x188 `hqdefault.jpg?sqp=...`) to
-     * crisp `hq720.jpg` (1280x720 16:9) without black letterbox bars.
+     * Upgrades low-res / cropped YouTube thumbnails (`default`, `mqdefault`, `hqdefault`,
+     * `vi_webp` WebP variants, `frame0`, and `?sqp=` crops) to crisp 1280x720 16:9 `hq720.jpg`.
      */
     private fun upgradeVideoThumb(videoId: String, raw: String?): String {
         val url = raw?.let { if (it.startsWith("//")) "https:$it" else it }
-        if (url == null) return "https://i.ytimg.com/vi/$videoId/hq720.jpg"
-        if (url.contains("i.ytimg.com/vi/$videoId/hqdefault.jpg") ||
-            url.contains("i.ytimg.com/vi/$videoId/mqdefault.jpg") ||
-            url.contains("i.ytimg.com/vi/$videoId/default.jpg")
-        ) {
-            return "https://i.ytimg.com/vi/$videoId/hq720.jpg"
+        if (url.isNullOrBlank()) return "https://i.ytimg.com/vi/$videoId/hq720.jpg"
+        val isYtImg = url.contains("ytimg.com/vi/$videoId/") || url.contains("ytimg.com/vi_webp/$videoId/")
+        if (isYtImg) {
+            val isAlreadyMax = url.contains("/maxresdefault.") && !url.contains("sqp=")
+            if (isAlreadyMax) return url
+            val isLowResOrSigned = url.contains("/hqdefault.") ||
+                url.contains("/mqdefault.") ||
+                url.contains("/sddefault.") ||
+                url.contains("/default.") ||
+                url.contains("/frame0.") ||
+                url.contains("/vi_webp/") ||
+                url.contains("sqp=")
+            if (isLowResOrSigned) {
+                return "https://i.ytimg.com/vi/$videoId/hq720.jpg"
+            }
         }
         return url
     }
@@ -2855,7 +2864,10 @@ object InnertubeParser {
             videoId = videoId,
             title = title,
             artist = artist,
-            thumbnailUrl = renderer.o("thumbnail").a("thumbnails").best(),
+            thumbnailUrl = upgradeVideoThumb(
+                videoId,
+                renderer.o("thumbnail").a("thumbnails").best(),
+            ),
             durationText = renderer.o("lengthText").runs().takeIf { it.isNotBlank() },
             artistId = credits.artistId,
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),

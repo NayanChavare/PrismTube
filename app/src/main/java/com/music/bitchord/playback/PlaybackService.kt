@@ -2765,6 +2765,8 @@ class PlaybackService : MediaLibraryService() {
             for (item in mediaItems) {
                 val id = item.mediaId
                 val searchQuery = item.requestMetadata.searchQuery
+                val cachedSong = songCache[id]
+                val metaUri = item.requestMetadata.mediaUri
                 when {
                     id.startsWith("auto-browse:") -> {
                         runCatching { autoBrowseSelection(id) }.getOrNull()?.let { (context, index) ->
@@ -2776,14 +2778,14 @@ class PlaybackService : MediaLibraryService() {
                             YtMusicRepository.search(searchQuery, SearchFilter.VIDEOS).getOrNull()
                                 ?.mapNotNull { if (it is SearchResult.Track) it.song else null }
                         }.orEmpty()
+                        if (songCache.size + songs.size > 200) songCache.clear()
                         songs.forEach { songCache[it.videoId] = it }
                         resolved.addAll(songs.map { it.toMediaItem() })
                     }
-                    songCache.containsKey(id) -> resolved.add(songCache[id]!!.toMediaItem())
+                    cachedSong != null -> resolved.add(cachedSong.toMediaItem())
                     item.localConfiguration != null -> resolved.add(item)
-                    item.requestMetadata.mediaUri != null -> {
-                        val uri = item.requestMetadata.mediaUri!!
-                        val videoId = uri.getQueryParameter("v") ?: uri.lastPathSegment.orEmpty()
+                    metaUri != null -> {
+                        val videoId = metaUri.getQueryParameter("v") ?: metaUri.lastPathSegment.orEmpty()
                         if (videoId.isNotEmpty() && !videoId.startsWith("http")) {
                             resolved.add(
                                 (songCache[videoId] ?: Song(
@@ -2795,7 +2797,7 @@ class PlaybackService : MediaLibraryService() {
                                 )).toMediaItem(),
                             )
                         } else {
-                            resolved.add(item.buildUpon().setUri(uri).build())
+                            resolved.add(item.buildUpon().setUri(metaUri).build())
                         }
                     }
                     else -> resolved.add((songCache[id] ?: item.toSong()).toMediaItem())

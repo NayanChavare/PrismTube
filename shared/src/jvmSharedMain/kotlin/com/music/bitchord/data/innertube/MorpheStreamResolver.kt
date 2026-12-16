@@ -377,6 +377,31 @@ object MorpheStreamResolver {
         excluded.getOrPut(videoId) { ConcurrentHashMap() }[profileId] = MonotonicClock.nowMs() + EXCLUDE_MS
     }
 
+    fun trimMemory(aggressive: Boolean = false) {
+        val now = MonotonicClock.nowMs()
+        clientFetchCache.entries.removeAll { now - it.value.second > CLIENT_FETCH_TTL_MS }
+        pairedAudioCache.entries.removeAll { now - it.value.second > EXCLUDE_MS }
+        liveHlsCache.entries.removeAll { now - it.value.second > EXCLUDE_MS }
+        excluded.entries.removeAll { (_, map) ->
+            map.entries.removeAll { it.value <= now }
+            map.isEmpty()
+        }
+        if (aggressive) {
+            clientFetchCache.clear()
+            pairedAudioCache.clear()
+            audioTracksCache.clear()
+            liveHlsCache.clear()
+            liveHeadersByVideoId.clear()
+            excluded.clear()
+        } else {
+            if (pairedAudioCache.size > 24) pairedAudioCache.clear()
+            if (audioTracksCache.size > 24) audioTracksCache.clear()
+            if (liveHlsCache.size > 24) liveHlsCache.clear()
+            if (liveHeadersByVideoId.size > 24) liveHeadersByVideoId.clear()
+            if (excluded.size > 32) excluded.clear()
+        }
+    }
+
     fun onSessionChanged() {
         excluded.clear()
         minted.clear()
@@ -773,26 +798,27 @@ object MorpheStreamResolver {
                     }
                     continue
                 }
-                resolvedVideoUrl = SabrProtocol.register(videoHandle)
-                resolvedAudioUrl = if (audioHandle != null && pickedAudio != null) {
-                    val audioUri = SabrProtocol.register(audioHandle)
-                    val extractedAudio = Extracted(
-                        videoId = videoId,
-                        url = audioUri,
-                        kbps = pickedAudio.bitrate / 1000,
-                        mimeType = pickedAudio.mimeType,
-                        loudnessDb = pickedAudio.loudnessDb,
-                        clientName = clientType.clientName,
-                        profileId = clientType.name,
-                        headers = headers,
-                    )
-                    cachePairedAudio(videoId, extractedAudio)
-                    if (minted.size >= MAX_REMEMBERED) minted.clear()
-                    minted[audioUri] = extractedAudio
-                    audioUri
-                } else {
-                    null
-                }
+            val resolved = if (pickedAudio != null && audioHandle != null) {
+                val audioUri = SabrProtocol.register(audioHandle)
+                val extractedAudio = Extracted(
+                    videoId = videoId,
+                    url = audioUri,
+                    kbps = pickedAudio.bitrate / 1000,
+                    mimeType = pickedAudio.mimeType,
+                    loudnessDb = pickedAudio.loudnessDb,
+                    clientName = clientType.clientName,
+                    profileId = clientType.name,
+                    headers = headers,
+                )
+                cachePairedAudio(videoId, extractedAudio)
+                if (minted.size >= MAX_REMEMBERED) minted.clear()
+                minted[audioUri] = extractedAudio
+                audioUri
+            } else {
+                null
+            }
+            resolvedVideoUrl = SabrProtocol.register(videoHandle)
+            resolvedAudioUrl = resolved
             } else {
                 val (videoOk, audioOk) = coroutineScope {
                     val v = async(Dispatchers.IO) { StreamResolver.probeVideoStream(pickedVideo.url, headers) }
@@ -828,7 +854,7 @@ object MorpheStreamResolver {
                 }
             }
 
-            resolvedVideoUrl?.let { videoUrl ->
+            resolvedVideoUrl.let { videoUrl ->
                 _lastBotBlocked.value = false
                 TrackLog.d(
                     TAG,
@@ -1099,17 +1125,18 @@ object MorpheStreamResolver {
             coolDownIfBlocked(clientType, fetched)
             val tracks = fetched.formats
                 .asSequence()
-                .filter { it.isAudio && !it.audioTrackId.isNullOrBlank() }
-                .distinctBy { it.audioTrackId }
-                .map { fmt ->
-                    val rawName = fmt.audioTrackName?.trim().orEmpty().ifBlank { fmt.audioTrackId!! }
+                .filter { it.isAudio }
+                .mapNotNull { fmt ->
+                    val trackId = fmt.audioTrackId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val rawName = fmt.audioTrackName?.trim().orEmpty().ifBlank { trackId }
                     AudioTrackOption(
-                        trackId = fmt.audioTrackId!!,
+                        trackId = trackId,
                         displayName = rawName,
                         isOriginal = fmt.isOriginalAudio,
                         isDefault = fmt.audioIsDefault,
                     )
                 }
+                .distinctBy { it.trackId }
                 .toList()
                 .sortedWith(compareByDescending<AudioTrackOption> { it.isOriginal }.thenBy { it.displayName })
             if (tracks.isNotEmpty()) {
@@ -1259,7 +1286,7 @@ object MorpheStreamResolver {
                             header("Referer", "$origin/")
                         }
                         visitorId?.let { header("X-Goog-Visitor-Id", it) }
-                        if (signedIn && cookie != null && authHeader != null) {
+                        if (signedIn && authHeader != null) {
                             header("Cookie", cookie)
                             header("Authorization", authHeader)
                             header("X-Origin", origin)

@@ -274,6 +274,35 @@ object SabrProtocol {
             }
         }
 
+        internal fun releaseChunks(keepInit: Boolean = false) {
+            synchronized(chunkLock) {
+                if (keepInit && chunks.containsKey(0L)) {
+                    val init = chunks[0L]
+                    chunks.clear()
+                    if (init != null) {
+                        chunks[0L] = init
+                        cachedTotalBytes = init.size.toLong()
+                    } else {
+                        cachedTotalBytes = 0L
+                    }
+                } else {
+                    chunks.clear()
+                    cachedTotalBytes = 0L
+                }
+            }
+            if (!keepInit) {
+                synchronized(discoveredSegments) { discoveredSegments.clear() }
+                segments = emptyList()
+            }
+        }
+
+        internal fun releaseAll() {
+            closeStream()
+            releaseChunks(keepInit = false)
+        }
+
+        internal fun currentCachedBytes(): Long = synchronized(chunkLock) { cachedTotalBytes }
+
         private fun hasCachedByte(position: Long): Boolean = synchronized(chunkLock) {
             for ((start, data) in chunks) {
                 if (position >= start && position < start + data.size) return true
@@ -313,6 +342,7 @@ object SabrProtocol {
                     chunks.remove(victimKey)?.let { cachedTotalBytes -= it.size }
                 }
             }
+            trimGlobalCache(protect = this)
         }
 
         private fun tryParseSegmentsIfNeeded() {
@@ -474,12 +504,14 @@ object SabrProtocol {
                             if (code in setOf(403, 404, 410)) failed = true
                             throw IOException("SABR HTTP $code")
                         }
-                        val stream = response.body?.byteStream() ?: run {
-                            response.close()
-                            throw IOException("Empty SABR body")
+                        val opened = try {
+                            val stream = response.body.byteStream()
+                            val initMediaCursor = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L, reqStartByte)
+                            ActiveUmpStream(response, stream, reqStartByte, initMediaCursor)
+                        } catch (t: Throwable) {
+                            runCatching { response.close() }
+                            throw t
                         }
-                        val initMediaCursor = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L, reqStartByte)
-                        val opened = ActiveUmpStream(response, stream, reqStartByte, initMediaCursor)
                         activeStream = opened
                         while (!opened.eof && !failed) {
                             val ok = readNextUmpPart(opened)
@@ -763,13 +795,14 @@ object SabrProtocol {
 
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private const val MAX_CACHE_BYTES = 16L * 1024 * 1024
-    private const val MAX_HANDLES = 48
+    private const val MAX_CACHE_BYTES = 6L * 1024 * 1024
+    private const val MAX_GLOBAL_CACHE_BYTES = 24L * 1024 * 1024
+    private const val MAX_HANDLES = 12
 
-    private val handles = object : LinkedHashMap<String, StreamHandle>(24, 0.75f, true) {
+    private val handles = object : LinkedHashMap<String, StreamHandle>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamHandle>?): Boolean {
             if (size > MAX_HANDLES) {
-                eldest?.value?.closeStream()
+                eldest?.value?.releaseAll()
                 return true
             }
             return false
@@ -780,6 +813,7 @@ object SabrProtocol {
         synchronized(handles) {
             handles[handle.id] = handle
         }
+        trimGlobalCache(protect = handle)
         return handle.buildUri()
     }
 
@@ -793,9 +827,37 @@ object SabrProtocol {
         return synchronized(handles) { handles[host] }
     }
 
+    fun trimGlobalCache(protect: StreamHandle? = null, maxBytes: Long = MAX_GLOBAL_CACHE_BYTES) {
+        val snapshot = synchronized(handles) { handles.values.toList() }
+        var total = 0L
+        for (h in snapshot) total += h.currentCachedBytes()
+        if (total <= maxBytes) return
+        for (h in snapshot) {
+            if (total <= maxBytes) break
+            if (h === protect) continue
+            val before = h.currentCachedBytes()
+            if (before > 0L) {
+                h.releaseChunks(keepInit = false)
+                total -= before
+            }
+        }
+        if (total > maxBytes && protect != null) {
+            protect.releaseChunks(keepInit = true)
+        }
+    }
+
+    fun trimMemory(aggressive: Boolean = false) {
+        if (aggressive) {
+            val snapshot = synchronized(handles) { handles.values.toList() }
+            for (h in snapshot) h.releaseChunks(keepInit = true)
+        } else {
+            trimGlobalCache(maxBytes = MAX_GLOBAL_CACHE_BYTES / 2)
+        }
+    }
+
     fun clearAll() {
         synchronized(handles) {
-            handles.values.forEach { it.closeStream() }
+            handles.values.forEach { it.releaseAll() }
             handles.clear()
         }
     }

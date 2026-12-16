@@ -33,10 +33,13 @@ import com.music.bitchord.download.PlaylistSync
 import androidx.work.Configuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
 
 class BitChordApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
+
+    private val appIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         // SLF4J (through Ktor) has no provider here and says so on System.err, which
@@ -111,7 +114,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // first would restore it into the value about to be wiped.
             restoredSession.profiles.firstOrNull { it.profileId == restoredSession.activeProfileId }
                 ?.let { Innertube.selectChannel(it.pageId, it.dataSyncId, it.authUser) }
-            CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
+            appIoScope.launch { runCatching { Innertube.ensureSessionScope() } }
         }
         AppSettings.init(this, authStore)
         SearchHistory.init(this)
@@ -158,9 +161,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // [Downloads.init] (the record is the reference) and off the joined
         // thread, because deleting files is not something the first frame should
         // wait for, and the age guard means nothing in flight can match.
-        CoroutineScope(Dispatchers.IO).launch {
-            Downloads.reclaimOrphanedPackages(this@BitChordApplication)
-            Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+        appIoScope.launch {
+            runCatching { Downloads.reclaimOrphanedPackages(this@BitChordApplication) }
+            runCatching { Downloads.reclaimOrphanedArtwork(this@BitChordApplication) }
         }
     }
 
@@ -239,6 +242,21 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     private val emulatedGpu: Boolean by lazy {
         listOf("/vendor/lib64", "/vendor/lib", "/system/lib64", "/system/lib")
             .any { java.io.File("$it/egl/libEGL_emulation.so").exists() }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = aggressive)
+        com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)
+        com.music.bitchord.ui.player.ShortsPlayerEngine.trimMemory(aggressive = aggressive)
+        com.music.bitchord.ui.player.MusicVideoEngine.trimMemory(aggressive = aggressive)
+        com.music.bitchord.data.YtMusicRepository.clearWatchInfoCache()
+        if (aggressive) {
+            SingletonImageLoader.get(this).memoryCache?.clear()
+        }
     }
 
     companion object {

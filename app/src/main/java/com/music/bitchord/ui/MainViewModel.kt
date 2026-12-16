@@ -2514,7 +2514,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val state = when {
                 local != null -> local
                 resolved == BrowseType.ARTIST -> {
-                    YtMusicRepository.artistPage(browseId).fold(
+                    YtMusicRepository.artistPage(
+                        browseId = browseId,
+                        onInitial = { partial ->
+                            val inLocalSubs = _subscribedChannels.value.any { it.channelId == browseId }
+                            val sub = if (inLocalSubs) {
+                                (partial.subscription ?: SubscriptionState(browseId, true)).copy(subscribed = true)
+                            } else {
+                                partial.subscription
+                            }
+                            _detailStack.value = _detailStack.value.map {
+                                if (it.browseId == browseId && it.songs is UiState.Loading) {
+                                    it.copy(
+                                        sections = partial.sections.ifEmpty { it.sections },
+                                        thumbnailUrl = partial.thumbnailUrl ?: it.thumbnailUrl,
+                                        title = partial.name ?: it.title,
+                                        description = partial.description ?: it.description,
+                                        subscriberCountText = partial.subscriberCountText ?: it.subscriberCountText,
+                                        monthlyListenerCount = partial.monthlyListenerCount ?: it.monthlyListenerCount,
+                                        bannerUrl = partial.bannerUrl ?: it.bannerUrl,
+                                        channelHandle = partial.channelHandle ?: it.channelHandle,
+                                        videoCountText = partial.videoCountText ?: it.videoCountText,
+                                        subscription = sub ?: it.subscription,
+                                    )
+                                } else {
+                                    it
+                                }
+                            }
+                        },
+                    ).fold(
                         onSuccess = { page ->
                             sections = page.sections
                             artwork = page.thumbnailUrl

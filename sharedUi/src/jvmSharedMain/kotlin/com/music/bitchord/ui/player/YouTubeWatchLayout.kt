@@ -1172,11 +1172,28 @@ private fun UpNextVideoCard(
             .clickable(onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 10.dp),
     ) {
-        var useFallbackThumb by remember(video.videoId, video.thumbnailUrl) { mutableStateOf(false) }
-        val thumbModel = if (useFallbackThumb) {
-            "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg"
-        } else {
-            video.thumbnailUrl ?: "https://i.ytimg.com/vi/${video.videoId}/hq720.jpg"
+        var thumbTier by remember(video.videoId, video.thumbnailUrl) { mutableStateOf(0) }
+        val normalizedThumb = remember(video.videoId, video.thumbnailUrl) {
+            val raw = video.thumbnailUrl
+            val isLowYtImg = raw.isNullOrBlank() ||
+                (raw.contains("ytimg.com/") && (
+                    raw.contains("/hqdefault.") ||
+                        raw.contains("/mqdefault.") ||
+                        raw.contains("/default.") ||
+                        raw.contains("/vi_webp/") ||
+                        raw.contains("sqp=")
+                    )) ||
+                (video.isVideo && raw.contains("googleusercontent.com"))
+            if (isLowYtImg && video.videoId.length == 11) {
+                "https://i.ytimg.com/vi/${video.videoId}/hq720.jpg"
+            } else {
+                raw ?: "https://i.ytimg.com/vi/${video.videoId}/hq720.jpg"
+            }
+        }
+        val thumbModel = when (thumbTier) {
+            0 -> normalizedThumb
+            1 -> "https://i.ytimg.com/vi/${video.videoId}/sddefault.jpg"
+            else -> "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg"
         }
         Box(
             modifier = Modifier
@@ -1190,8 +1207,8 @@ private fun UpNextVideoCard(
                 contentDescription = video.title,
                 contentScale = ContentScale.Crop,
                 onError = {
-                    if (!useFallbackThumb && thumbModel != "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg") {
-                        useFallbackThumb = true
+                    if (thumbTier < 2) {
+                        thumbTier++
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
