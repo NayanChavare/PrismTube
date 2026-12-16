@@ -1811,7 +1811,7 @@ private fun BitChordApp(
         val withDuration = if (song.durationMillis() <= 0L &&
             player.song?.videoId == song.videoId && player.durationMs > 0L
         ) {
-            song.copy(durationText = formatDurationText(player.durationMs))
+            song.copy(durationText = com.music.bitchord.data.model.formatDurationMillis(player.durationMs))
         } else {
             song
         }
@@ -4275,14 +4275,6 @@ private fun SongSort.localizedLabel(): String = when (this) {
     SongSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
     SongSort.DATE_ADDED_ASC -> stringResource(R.string.sort_date_added_oldest)
     SongSort.DATE_ADDED_DESC -> stringResource(R.string.sort_date_added)
-}
-
-/** `M:SS`/`H:MM:SS`, the same shape parses back. */
-private fun formatDurationText(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(Locale.ROOT, minutes, seconds)
 }
 
 /**

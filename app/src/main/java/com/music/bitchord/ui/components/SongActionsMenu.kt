@@ -795,10 +795,7 @@ private fun sleepTimerCountdown(): String? {
         }
         value = null
     }
-    return remaining?.let {
-        val seconds = it / 1000
-        "%d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
-    }
+    return remaining?.let { com.music.bitchord.data.model.formatDurationMillis(it) }
 }
 
 /**

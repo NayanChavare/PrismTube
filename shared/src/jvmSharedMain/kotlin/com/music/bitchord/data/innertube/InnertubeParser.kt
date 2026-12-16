@@ -24,6 +24,7 @@ import com.music.bitchord.data.model.ShortsFeed
 import com.music.bitchord.data.model.shelfLayoutFor
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
+import com.music.bitchord.data.model.formatDurationSeconds
 import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.SubscriptionState
 import com.music.bitchord.data.model.UserPlaylist
@@ -2341,14 +2342,7 @@ object InnertubeParser {
             }
         }
         if (seconds == 0L) return null
-        val hours = seconds / 3_600
-        val minutes = seconds % 3_600 / 60
-        val secs = seconds % 60
-        return if (hours > 0) {
-            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, secs)
-        } else {
-            String.format(Locale.ROOT, "%d:%02d", minutes, secs)
-        }
+        return formatDurationSeconds(seconds)
     }
 
     /** The show an episode row's subtitle links to, by the page type that link opens. */

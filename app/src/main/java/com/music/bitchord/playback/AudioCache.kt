@@ -464,7 +464,7 @@ object AudioCache {
         val artist = song?.artist?.takeIf { it.isNotBlank() } ?: uri?.getQueryParameter("a")
         val album = song?.albumName?.takeIf { it.isNotBlank() } ?: uri?.getQueryParameter("l")
         val duration = song?.durationText
-            ?: uri?.getQueryParameter("d")?.toIntOrNull()?.let { "%d:%02d".format(Locale.ROOT, it / 60, it % 60) }
+            ?: uri?.getQueryParameter("d")?.toLongOrNull()?.let { com.music.bitchord.data.model.formatDurationSeconds(it) }
         title?.takeIf { it.isNotBlank() }?.let { mutations.set(META_TITLE, it) }
         artist?.takeIf { it.isNotBlank() }?.let { mutations.set(META_ARTIST, it) }
         album?.takeIf { it.isNotBlank() }?.let { mutations.set(META_ALBUM, it) }

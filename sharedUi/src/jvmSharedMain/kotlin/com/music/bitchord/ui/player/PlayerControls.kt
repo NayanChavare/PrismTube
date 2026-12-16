@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.isSpecified
 import com.music.bitchord.data.model.ArtistCredit
 import com.music.bitchord.data.model.CreditSegment
 import com.music.bitchord.data.model.creditSegments
+import com.music.bitchord.data.model.formatDurationMillis
 import com.music.bitchord.sharedui.resources.*
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.geometry.Rect
@@ -129,7 +130,6 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.model.Song
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
@@ -1642,12 +1642,7 @@ internal fun Modifier.bleedHorizontally(gutter: Dp): Modifier = layout { measura
     }
 }
 
-private fun formatTime(ms: Long): String {
-    if (ms <= 0) return "0:00"
-    val minutes = TimeUnit.MILLISECONDS.toMinutes(ms)
-    val seconds = TimeUnit.MILLISECONDS.toSeconds(ms) % 60
-    return "%d:%02d".format(Locale.ROOT, minutes, seconds)
-}
+private fun formatTime(ms: Long): String = formatDurationMillis(ms)
 
 /**
  * The gap between the two timestamps under the seek bar: just the "Lossless"
