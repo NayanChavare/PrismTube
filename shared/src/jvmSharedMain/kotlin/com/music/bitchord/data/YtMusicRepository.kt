@@ -230,7 +230,6 @@ object YtMusicRepository {
 
     private val YOUTUBE_EXPLORE_DESTINATIONS = listOf(
         Triple("Trending Gaming", "UCOpNcN46UbXVtpKMrmU4Abg", "Egh0cmVuZGluZw%3D%3D"),
-        Triple("News", "FEnews_destination", null),
         Triple("Sports", "UCEgdi0XIXXZ-qJOFPf4JSKw", null),
         Triple("Live", "UC4R8DWoMoI7CAwX8_LjQHig", null),
         Triple("Learning", "UCtFRv9O2AHqOZjjynzrv-xg", null),
@@ -310,7 +309,13 @@ object YtMusicRepository {
                 Innertube.webBrowse("FEwhat_to_watch")
             }.getOrNull()
             val primaryShelves = whatToWatchResponse
-                ?.let { InnertubeParser.parseWebHome(it, defaultTitle = "Recommended") }
+                ?.let {
+                    InnertubeParser.parseWebHome(
+                        it,
+                        defaultTitle = "Recommended",
+                        excludeNewsShelves = true,
+                    )
+                }
                 .orEmpty()
             val continuation = whatToWatchResponse?.let { InnertubeParser.continuationToken(it) }
 
@@ -339,7 +344,11 @@ object YtMusicRepository {
     /** Loads the next page of YouTube `WEB` Home videos. */
     suspend fun youtubeMoreHome(token: String): Result<HomeFeed> = call("youtube:home:more") {
         val response = Innertube.webBrowseContinuation(token)
-        val shelves = InnertubeParser.parseWebHome(response, defaultTitle = "Recommended")
+        val shelves = InnertubeParser.parseWebHome(
+            response,
+            defaultTitle = "Recommended",
+            excludeNewsShelves = true,
+        )
         warmShelfAvatars(shelves)
         HomeFeed(
             shelves = shelves,

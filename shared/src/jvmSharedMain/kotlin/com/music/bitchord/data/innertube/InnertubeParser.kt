@@ -303,18 +303,47 @@ object InnertubeParser {
         val posterUrl: String? = null,
     )
 
+    private val HIDDEN_HOME_NEWS_SHELVES = setOf(
+        "top news",
+        "breaking news",
+        "top headlines",
+        "live news",
+        "latest news",
+        "news",
+    )
+
+    private fun isHiddenHomeNewsShelf(title: String): Boolean {
+        val normalized = title.trim().lowercase(Locale.ROOT)
+        return normalized in HIDDEN_HOME_NEWS_SHELVES ||
+            normalized.contains("top news") ||
+            normalized.contains("breaking news")
+    }
+
     /**
      * Parses a regular YouTube `WEB` browse response (`FEwhat_to_watch`,
      * `FEsubscriptions`, channel/destination grids) into video [HomeShelf]s.
      */
-    fun parseWebHome(response: JsonObject, defaultTitle: String): List<HomeShelf> {
+    fun parseWebHome(
+        response: JsonObject,
+        defaultTitle: String,
+        excludeNewsShelves: Boolean = false,
+    ): List<HomeShelf> {
         val shelves = mutableListOf<HomeShelf>()
         val seenVideos = HashSet<String>()
 
-        fun walkOrderedVideos(root: JsonElement, items: MutableList<ShelfItem>) {
+        fun walkOrderedVideos(
+            root: JsonElement,
+            items: MutableList<ShelfItem>,
+            descendIntoNamedShelves: Boolean = true,
+        ) {
             when (root) {
                 is JsonObject -> {
                     if (root.keys.any { it in AD_CONTAINER_KEYS }) return
+                    if (!descendIntoNamedShelves &&
+                        (root.containsKey("shelfRenderer") || root.containsKey("richShelfRenderer"))
+                    ) {
+                        return
+                    }
                     val navBrowse = root.o("navigationEndpoint").o("browseEndpoint").s("browseId")
                         ?: root.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
                     if (navBrowse in BLOCKED_BROWSE_IDS) return
@@ -353,16 +382,20 @@ object InnertubeParser {
                         }
                         return
                     }
-                    root.values.forEach { walkOrderedVideos(it, items) }
+                    root.values.forEach { walkOrderedVideos(it, items, descendIntoNamedShelves) }
                 }
-                is JsonArray -> root.forEach { walkOrderedVideos(it, items) }
+                is JsonArray -> root.forEach { walkOrderedVideos(it, items, descendIntoNamedShelves) }
                 else -> Unit
             }
         }
 
-        fun appendVideos(title: String, root: JsonElement) {
+        fun appendVideos(
+            title: String,
+            root: JsonElement,
+            descendIntoNamedShelves: Boolean = true,
+        ) {
             val items = mutableListOf<ShelfItem>()
-            walkOrderedVideos(root, items)
+            walkOrderedVideos(root, items, descendIntoNamedShelves)
             if (items.isNotEmpty()) {
                 shelves += HomeShelf(
                     title = title,
@@ -372,15 +405,27 @@ object InnertubeParser {
             }
         }
 
-        for (shelf in collectRenderers(response, "shelfRenderer")) {
-            val title = shelf.o("title").webText().ifBlank { defaultTitle }
-            appendVideos(title, shelf)
+        fun appendNamedShelves() {
+            for (shelf in collectRenderers(response, "shelfRenderer")) {
+                val title = shelf.o("title").webText().ifBlank { defaultTitle }
+                if (excludeNewsShelves && isHiddenHomeNewsShelf(title)) continue
+                appendVideos(title, shelf)
+            }
+            for (richShelf in collectRenderers(response, "richShelfRenderer")) {
+                val title = richShelf.o("title").webText().ifBlank { defaultTitle }
+                if (excludeNewsShelves && isHiddenHomeNewsShelf(title)) continue
+                appendVideos(title, richShelf)
+            }
         }
-        for (richShelf in collectRenderers(response, "richShelfRenderer")) {
-            val title = richShelf.o("title").webText().ifBlank { defaultTitle }
-            appendVideos(title, richShelf)
+
+        if (excludeNewsShelves) {
+            // Keep personalized top-level grid recommendations ahead of any secondary shelves.
+            appendVideos(defaultTitle, response, descendIntoNamedShelves = false)
+            appendNamedShelves()
+        } else {
+            appendNamedShelves()
+            appendVideos(defaultTitle, response)
         }
-        appendVideos(defaultTitle, response)
         return shelves
     }
 

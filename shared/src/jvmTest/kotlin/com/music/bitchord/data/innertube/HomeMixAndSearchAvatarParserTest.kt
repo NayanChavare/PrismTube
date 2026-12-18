@@ -414,4 +414,91 @@ class HomeMixAndSearchAvatarParserTest {
         assertEquals("V9PVRfjEBTI", item.videoId)
         assertEquals("UCiGm_E4ZwYSHV3bcW1pnSeQ", item.channelId)
     }
+
+    @Test
+    fun parseWebHomeExcludesTopAndBreakingNewsShelvesFromHome() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [
+                    {
+                      "tabRenderer": {
+                        "content": {
+                          "richGridRenderer": {
+                            "contents": [
+                              {
+                                "richItemRenderer": {
+                                  "content": {
+                                    "videoRenderer": {
+                                      "videoId": "recVid11111",
+                                      "title": { "runs": [ { "text": "Recommended Video" } ] }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "richSectionRenderer": {
+                                  "content": {
+                                    "richShelfRenderer": {
+                                      "title": { "runs": [ { "text": "Top news" } ] },
+                                      "contents": [
+                                        {
+                                          "richItemRenderer": {
+                                            "content": {
+                                              "videoRenderer": {
+                                                "videoId": "newsVid2222",
+                                                "title": { "runs": [ { "text": "Top News Story" } ] }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "richSectionRenderer": {
+                                  "content": {
+                                    "richShelfRenderer": {
+                                      "title": { "runs": [ { "text": "Breaking news" } ] },
+                                      "contents": [
+                                        {
+                                          "richItemRenderer": {
+                                            "content": {
+                                              "videoRenderer": {
+                                                "videoId": "brkVid33333",
+                                                "title": { "runs": [ { "text": "Breaking News Clip" } ] }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        val shelves = InnertubeParser.parseWebHome(
+            payload,
+            defaultTitle = "Recommended",
+            excludeNewsShelves = true,
+        )
+        assertEquals(1, shelves.size)
+        assertEquals("Recommended", shelves.first().title)
+        assertEquals(listOf("recVid11111"), shelves.first().items.map { it.videoId })
+    }
 }
