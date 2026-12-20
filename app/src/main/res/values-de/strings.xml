@@ -214,6 +214,8 @@
     <string name="show_nerd_stats">Technische Details anzeigen</string>
     <string name="show_nerd_stats_subtitle">Codec, Bitrate und Abtastrate im Player</string>
     <string name="theme">Design</string>
+    <string name="material_expressive">Material 3 Expressive</string>
+    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
     <string name="reduce_animation">Animationen reduzieren</string>
     <string name="reduce_animation_subtitle">Friert den Farbverlauf des Hauptplayers ein, statt ihn treiben zu lassen</string>
     <string name="reduce_dynamic_blur">Dynamische Unschärfe reduzieren</string>

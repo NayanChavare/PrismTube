@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import androidx.media3.common.Player
 import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.innertube.MorpheClientType
@@ -74,6 +75,7 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
+    val materialExpressive = MutableStateFlow(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
     val autoplay = MutableStateFlow(true)
@@ -159,6 +161,10 @@ object AppSettings {
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
+        materialExpressive.value = prefs.getBoolean(
+            KEY_MATERIAL_EXPRESSIVE,
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        )
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
@@ -356,6 +362,11 @@ object AppSettings {
     fun setThemeMode(value: ThemeMode) {
         themeMode.value = value
         prefs.edit().putString(KEY_THEME, value.name).apply()
+    }
+
+    fun setMaterialExpressive(value: Boolean) {
+        materialExpressive.value = value
+        prefs.edit().putBoolean(KEY_MATERIAL_EXPRESSIVE, value).apply()
     }
 
     fun setAppFont(value: AppFont) {
@@ -571,6 +582,7 @@ object AppSettings {
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
+    private const val KEY_MATERIAL_EXPRESSIVE = "material_expressive"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"

@@ -38,6 +38,7 @@ class PlayerDock {
      */
     private var miniArt: LayoutCoordinates? = null
     private var miniArtCorner: Dp = 8.dp
+    private var miniBar: LayoutCoordinates? = null
 
     /**
      * How far the player sheet sits below fully open, in pixels. Set by the
@@ -57,6 +58,12 @@ class PlayerDock {
     var attached by mutableStateOf(false)
         internal set
 
+    /**
+     * True while the host pins the player container at origin and morphs its
+     * clip directly out of / into [miniBar].
+     */
+    var containerMorph by mutableStateOf(false)
+
     /** Reported by the mini player's cover whenever it is placed. */
     fun reportMiniArt(coordinates: LayoutCoordinates, corner: Dp) {
         miniArt = coordinates
@@ -68,7 +75,19 @@ class PlayerDock {
         if (miniArt === coordinates) miniArt = null
     }
 
+    /** Reported by the mini player's outer pill whenever it is placed. */
+    fun reportMiniBar(coordinates: LayoutCoordinates) {
+        miniBar = coordinates
+    }
+
+    /** From the mini player pill leaving composition. */
+    fun releaseMiniBar(coordinates: LayoutCoordinates) {
+        if (miniBar === coordinates) miniBar = null
+    }
+
     internal fun hasMiniArt(): Boolean = miniArt?.isAttached == true
+
+    fun hasMiniBar(): Boolean = miniBar?.isAttached == true
 
     /**
      * Both corners mapped through every transform above the cover, not its
@@ -95,8 +114,35 @@ class PlayerDock {
 
     internal fun miniArtCorner(): Dp = miniArtCorner
 
-    /** The sheet's offset this frame, or null with no sheet laid out. */
-    internal fun offset(): Float? = sheetOffset?.invoke()?.takeUnless { it.isNaN() }
+    /** The mini player pill's bounds in screen coordinates, for cross-window morphs. */
+    fun miniBarOnScreen(): Rect? {
+        val coordinates = miniBar?.takeIf { it.isAttached } ?: return null
+        val size = coordinates.size.toSize()
+        return Rect(
+            coordinates.localToScreen(Offset.Zero),
+            coordinates.localToScreen(Offset(size.width, size.height)),
+        )
+    }
+
+    /** The mini player pill's bounds in root coordinates, for in-activity morphs. */
+    fun miniBarInRoot(): Rect? {
+        val coordinates = miniBar?.takeIf { it.isAttached } ?: return null
+        val size = coordinates.size.toSize()
+        return Rect(
+            coordinates.localToRoot(Offset.Zero),
+            coordinates.localToRoot(Offset(size.width, size.height)),
+        )
+    }
+
+    /**
+     * The sheet's layout offset this frame, or null with no sheet laid out.
+     * Returns `0f` when [containerMorph] is active because the host pins the
+     * sheet at origin and morphs the container clip instead.
+     */
+    internal fun offset(): Float? {
+        val raw = sheetOffset?.invoke()?.takeUnless { it.isNaN() } ?: return null
+        return if (containerMorph) 0f else raw
+    }
 
     /**
      * 1 with the player fully open, 0 down on the mini player. 0 too while
@@ -104,9 +150,9 @@ class PlayerDock {
      */
     fun openFraction(): Float {
         val travel = sheetTravel
-        val offset = offset() ?: return 0f
+        val raw = sheetOffset?.invoke()?.takeUnless { it.isNaN() } ?: return 0f
         if (travel <= 0f) return 0f
-        return (1f - offset / travel).coerceIn(0f, 1f)
+        return (1f - raw / travel).coerceIn(0f, 1f)
     }
 
     /**
@@ -118,13 +164,28 @@ class PlayerDock {
     val coversMiniArt: Boolean
         get() = coversMiniArtState.value
 
+    /** True while the expanding/collapsing player pill covers the mini player bar. */
+    val coversMiniBar: Boolean
+        get() = coversMiniBarState.value
+
+    /**
+     * Smoothly fades the mini player pill out over the first quarter of the
+     * container morph so it dissolves into the expanding card instead of
+     * popping out abruptly on frame 1.
+     */
+    fun miniBarAlpha(): Float {
+        if (!containerMorph || !attached) return 1f
+        return if (openFraction() > 0.001f) 0f else 1f
+    }
+
     // Derived, so a reader hears about it twice a transition — when it flips
     // — rather than on every frame of the sheet's travel. Read straight off
     // the fraction, the cover's layer re-ran every frame of an open or a close,
     // and every one of those invalidated the page's whole window behind the
     // player: a full redraw, liquid glass and all, for a cover that hadn't
     // changed.
-    private val coversMiniArtState = derivedStateOf { attached && openFraction() > 0f }
+    private val coversMiniArtState = derivedStateOf { !containerMorph && attached && openFraction() > 0f }
+    private val coversMiniBarState = derivedStateOf { containerMorph && attached && openFraction() > 0f }
 }
 
 /** The [PlayerDock] around the player, if its host has a mini player to dock into. */

@@ -1,6 +1,21 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp as lerpRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.lerp as lerpDp
+import androidx.compose.ui.unit.toSize
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +63,7 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -74,6 +91,7 @@ import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.theme.HideStatusBar
+import com.music.bitchord.ui.theme.HideSystemBars
 import com.music.bitchord.ui.theme.StatusBarIcons
 import com.music.bitchord.ui.theme.rememberScreenOrientation
 import dev.chrisbanes.haze.HazeState
@@ -182,6 +200,7 @@ fun NowPlayingScreen(
     onDragDown: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
     onVideoFullscreenChanged: (Boolean) -> Unit = {},
+    onVideoFullscreenProgress: (Float) -> Unit = {},
     isLive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -279,8 +298,14 @@ fun NowPlayingScreen(
     }
     val videoFullscreen = videoMode && if (fullscreenInPlace) inPlaceFullscreen else sideways
     val latestFullscreenCb by rememberUpdatedState(onVideoFullscreenChanged)
+    val latestFullscreenProgressCb by rememberUpdatedState(onVideoFullscreenProgress)
     LaunchedEffect(videoFullscreen) { latestFullscreenCb(videoFullscreen) }
-    DisposableEffect(Unit) { onDispose { latestFullscreenCb(false) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            latestFullscreenProgressCb(0f)
+            latestFullscreenCb(false)
+        }
+    }
 
     val enterFullscreen = {
         if (fullscreenInPlace) {
@@ -404,6 +429,7 @@ fun NowPlayingScreen(
     val dock = LocalPlayerDock.current
     if (dock != null) {
         DisposableEffect(dock) {
+            dock.attached = true
             onDispose { dock.attached = false }
         }
     }
@@ -416,7 +442,7 @@ fun NowPlayingScreen(
                 }
                 val offset = dock.offset() ?: return@onGloballyPositioned
                 dockFrame.anchorFor = coordinates.size
-                dockFrame.anchor = coordinates.positionOnScreen() - Offset(0f, offset.toInt().toFloat())
+                dockFrame.anchor = coordinates.positionOnScreen() - Offset(0f, offset.roundToInt().toFloat())
                 if (!dock.attached) dock.attached = true
             }
         } else {
@@ -425,6 +451,7 @@ fun NowPlayingScreen(
     )
 
     val playerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val frostOff by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = if (frostOff) null else PlayerPlatform.host.rememberPlayerFrost()
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
@@ -479,133 +506,270 @@ fun NowPlayingScreen(
             }
         }
 
-        if (videoFullscreen) {
-            PlayerBackHandler(enabled = true) { exitFullscreen() }
-            Box(modifier = Modifier.fillMaxSize().then(videoDockHost)) {
-                FullscreenVideoPlayer(
-                    song = song,
-                    isPlaying = isPlaying,
-                    artRequest = art.request,
-                    rendered = videoRendered,
-                    onRenderedChanged = { videoRendered = it },
-                    onExitFullscreen = exitFullscreen,
-                    onOpenQuality = { showVideoQuality = true },
-                    isLoading = isLoading,
-                    playbackSpeed = playbackSpeed,
-                    onOpenSpeed = { showVideoSpeed = true },
-                    onSeekBy = onSeekBy,
-                    onHoldSpeed2x = onHoldSpeed2x,
-                    activeCaptionText = activeCaptionText,
-                    captionsAvailable = captionTracks.isNotEmpty(),
-                    captionsActive = selectedCaption != null,
-                    onOpenCaptions = { showCaptionsSheet = true },
-                    audioTracksAvailable = audioTracks.size > 1,
-                    onOpenAudioTrack = { showAudioTrackSheet = true },
-                    loopEnabled = loopCurrentVideo,
-                    onToggleLoop = onToggleLoopVideo,
-                    isLive = isLiveStream,
-                    scrubber = {
-                        PlayerTimelineSlot(
-                            isLive = isLiveStream,
-                            shown = shown,
-                            durationMs = durationMs,
-                            loading = false,
-                            onScrub = onScrub,
-                            onScrubFinished = onScrubFinished,
-                            highContrastVideo = true,
-                        ) {
-                            PlaybackQualityLabel(
-                                song = song,
-                                isLoading = isLoading,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 8.dp),
-                            )
+        if (videoMode) {
+            PlayerBackHandler(enabled = videoFullscreen) { exitFullscreen() }
+            HideSystemBars(videoFullscreen)
+            val fsProgress by animateFloatAsState(
+                targetValue = if (videoFullscreen) 1f else 0f,
+                animationSpec = if (reduceAnimation) {
+                    snap()
+                } else {
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = 185f,
+                        visibilityThreshold = 0.001f,
+                    )
+                },
+                label = "videoFullscreenMorph",
+            )
+            LaunchedEffect(Unit) {
+                snapshotFlow { fsProgress }
+                    .collect { latestFullscreenProgressCb(it.coerceIn(0f, 1f)) }
+            }
+            var containerOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+            var watchVideoRectInRoot by remember { mutableStateOf(Rect.Zero) }
+            var watchVideoCorner by remember { mutableStateOf(0.dp) }
+            val density = LocalDensity.current
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(videoDockHost)
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached && fsProgress <= 0.001f) {
+                            containerOriginInRoot = coords.positionInRoot()
                         }
                     },
-                    transport = {
-                        TransportRow(
-                            isPlaying = isPlaying,
-                            isLoading = isLoading,
-                            previousEnabled = hasPrevious || pastRestartPoint,
-                            nextEnabled = effectiveHasNext,
-                            onPrevious = onPrevious,
-                            onPlayPause = onPlayPause,
-                            onNext = effectiveOnNext,
-                            compact = true,
-                            highContrastBackdrop = true,
-                        )
-                    },
+            ) {
+                val containerW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+                val containerH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+
+                // Layer 1: Opaque Watch background behind everything so Home never bleeds through.
+                val watchBgColor = MaterialTheme.colorScheme.background
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(0f)
+                        .background(watchBgColor),
                 )
-            }
-        } else if (videoMode) {
-            YouTubeWatchLayout(
-                song = song,
-                isPlaying = isPlaying,
-                rendered = videoRendered,
-                onRenderedChanged = { videoRendered = it },
-                likeStatus = likeStatus,
-                onToggleLike = onToggleLike,
-                onPlayPause = onPlayPause,
-                onEnterFullscreen = enterFullscreen,
-                onOpenQuality = { showVideoQuality = true },
-                onEnterPip = PlayerPlatform.host::requestPip,
-                onOpenMenu = onOpenMenu,
-                onSave = onSave,
-                onMinimize = onMinimize,
-                onShare = onShare,
-                onOpenChannel = onOpenArtist,
-                onPlayRelated = onPlayRelated,
-                fallbackQueue = queue,
-                autoplayEnabled = autoplayEnabled,
-                onToggleAutoplay = onToggleAutoplay,
-                loopEnabled = loopCurrentVideo,
-                onToggleLoop = onToggleLoopVideo,
-                isLoading = isLoading,
-                playbackSpeed = playbackSpeed,
-                onOpenSpeed = { showVideoSpeed = true },
-                onSeekBy = onSeekBy,
-                onHoldSpeed2x = onHoldSpeed2x,
-                isLive = isLiveStream,
-                scrubber = {
-                    PlayerTimelineSlot(
-                        isLive = isLiveStream,
-                        shown = shown,
-                        durationMs = durationMs,
-                        loading = false,
-                        onScrub = onScrub,
-                        onScrubFinished = onScrubFinished,
-                        highContrastVideo = true,
-                    ) {
-                        PlaybackQualityLabel(
-                            song = song,
-                            isLoading = isLoading,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 8.dp),
+
+                // Layer 2: Pure black fullscreen backdrop behind the expanding video frame
+                // and ABOVE Watch UI (Up next, title, comments) so nothing ghosts over the video.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(2.5f)
+                        .graphicsLayer {
+                            val t = fsProgress.coerceIn(0f, 1f)
+                            alpha = t * t * (3f - 2f * t)
+                        }
+                        .background(Color.Black),
+                )
+
+                // Layer 3: THE ONE SINGLE MusicVideoSurface (TextureView).
+                // Sits below Watch UI (zIndex = 1f) at rest so Watch controls draw on top,
+                // then rises cleanly above Watch UI + black backdrop (zIndex = 3f) while
+                // morphing so Up Next / title never bleed through as a white ghost flash.
+                val fullRect = Rect(0f, 0f, containerW, containerH)
+                val hasWatchRect = watchVideoRectInRoot.width > 1f && watchVideoRectInRoot.height > 1f
+                val startRect = if (hasWatchRect) {
+                    watchVideoRectInRoot.translate(-containerOriginInRoot.x, -containerOriginInRoot.y)
+                } else {
+                    fullRect
+                }
+                val activeRect = if (hasWatchRect) lerpRect(startRect, fullRect, fsProgress) else fullRect
+                val activeCorner = lerpDp(watchVideoCorner, 0.dp, fsProgress)
+
+                Box(
+                    modifier = Modifier
+                        .zIndex(if (fsProgress > 0.001f) 3f else 1f)
+                        .layout { measurable, _ ->
+                            val w = activeRect.width.roundToInt().coerceAtLeast(1)
+                            val h = activeRect.height.roundToInt().coerceAtLeast(1)
+                            val placeable = measurable.measure(Constraints.fixed(w, h))
+                            layout(containerW.roundToInt(), containerH.roundToInt()) {
+                                placeable.place(
+                                    activeRect.left.roundToInt(),
+                                    activeRect.top.roundToInt(),
+                                )
+                            }
+                        }
+                        .clip(RoundedCornerShape(activeCorner))
+                        .background(Color.Black),
+                ) {
+                    if (!videoRendered) {
+                        val thumbModel = song.thumbnailUrl?.takeIf { it.isNotBlank() } ?: art.request
+                        AsyncImage(
+                            model = thumbModel,
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
-                },
-                windowWidth = windowWidth,
-                windowHeight = windowHeight,
-                videoAspect = videoAspectState.value,
-                bottomInset = bottomInset,
-                expandFraction = expandFraction,
-                onDragDown = onDragDown,
-                onDragEnd = onDragEnd,
-                activeCaptionText = activeCaptionText,
-                captionsAvailable = captionTracks.isNotEmpty(),
-                captionsActive = selectedCaption != null,
-                onOpenCaptions = { showCaptionsSheet = true },
-                audioTracksAvailable = audioTracks.size > 1,
-                currentAudioLabel = selectedAudioTrackId?.let { chosenId ->
-                    audioTracks.firstOrNull { it.trackId == chosenId }?.displayName
-                },
-                audioOverrideActive = selectedAudioTrackId != null,
-                onOpenAudioTrack = { showAudioTrackSheet = true },
-                watchState = watchSheetState,
-                modifier = Modifier.fillMaxSize().then(videoDockHost),
-            )
+                    MusicVideoSurface(
+                        videoId = song.videoId,
+                        fit = true,
+                        onRenderedChanged = { videoRendered = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // Layer 4: Watch layout & controls (transparent video slot over Layer 3).
+                if (fsProgress < 0.99f) {
+                    YouTubeWatchLayout(
+                        song = song,
+                        isPlaying = isPlaying,
+                        rendered = videoRendered,
+                        onRenderedChanged = { videoRendered = it },
+                        likeStatus = likeStatus,
+                        onToggleLike = onToggleLike,
+                        onPlayPause = onPlayPause,
+                        onEnterFullscreen = enterFullscreen,
+                        onOpenQuality = { showVideoQuality = true },
+                        onEnterPip = PlayerPlatform.host::requestPip,
+                        onOpenMenu = onOpenMenu,
+                        onSave = onSave,
+                        onMinimize = onMinimize,
+                        onShare = onShare,
+                        onOpenChannel = onOpenArtist,
+                        onPlayRelated = onPlayRelated,
+                        fallbackQueue = queue,
+                        autoplayEnabled = autoplayEnabled,
+                        onToggleAutoplay = onToggleAutoplay,
+                        loopEnabled = loopCurrentVideo,
+                        onToggleLoop = onToggleLoopVideo,
+                        isLoading = isLoading,
+                        playbackSpeed = playbackSpeed,
+                        onOpenSpeed = { showVideoSpeed = true },
+                        onSeekBy = onSeekBy,
+                        onHoldSpeed2x = onHoldSpeed2x,
+                        isLive = isLiveStream,
+                        scrubber = {
+                            PlayerTimelineSlot(
+                                isLive = isLiveStream,
+                                shown = shown,
+                                durationMs = durationMs,
+                                loading = false,
+                                onScrub = onScrub,
+                                onScrubFinished = onScrubFinished,
+                                highContrastVideo = true,
+                            ) {
+                                PlaybackQualityLabel(
+                                    song = song,
+                                    isLoading = isLoading,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 8.dp),
+                                )
+                            }
+                        },
+                        windowWidth = windowWidth,
+                        windowHeight = windowHeight,
+                        videoAspect = videoAspectState.value,
+                        bottomInset = bottomInset,
+                        expandFraction = expandFraction,
+                        onDragDown = onDragDown,
+                        onDragEnd = onDragEnd,
+                        activeCaptionText = activeCaptionText,
+                        captionsAvailable = captionTracks.isNotEmpty(),
+                        captionsActive = selectedCaption != null,
+                        onOpenCaptions = { showCaptionsSheet = true },
+                        audioTracksAvailable = audioTracks.size > 1,
+                        currentAudioLabel = selectedAudioTrackId?.let { chosenId ->
+                            audioTracks.firstOrNull { it.trackId == chosenId }?.displayName
+                        },
+                        audioOverrideActive = selectedAudioTrackId != null,
+                        onOpenAudioTrack = { showAudioTrackSheet = true },
+                        watchState = watchSheetState,
+                        renderVideoSurface = false,
+                        onVideoBoundsInRoot = { bounds, corner ->
+                            // Freeze bounds while morphing so hiding/showing system bars never
+                            // makes the expanding or shrinking video frame jump mid-transition.
+                            if (fsProgress <= 0.001f || watchVideoRectInRoot == Rect.Zero) {
+                                watchVideoRectInRoot = bounds
+                                watchVideoCorner = corner
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(2f)
+                            .graphicsLayer {
+                                val t = (fsProgress / 0.60f).coerceIn(0f, 1f)
+                                alpha = 1f - t * t * (3f - 2f * t)
+                            },
+                    )
+                }
+
+                // Layer 5: Fullscreen controls overlay (transparent over Layer 3's single TextureView).
+                if (fsProgress > 0.25f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(4f)
+                            .graphicsLayer {
+                                val t = ((fsProgress - 0.25f) / 0.60f).coerceIn(0f, 1f)
+                                alpha = t * t * (3f - 2f * t)
+                            },
+                    ) {
+                        FullscreenVideoPlayer(
+                            song = song,
+                            isPlaying = isPlaying,
+                            artRequest = art.request,
+                            rendered = videoRendered,
+                            onRenderedChanged = { videoRendered = it },
+                            onExitFullscreen = exitFullscreen,
+                            onOpenQuality = { showVideoQuality = true },
+                            isLoading = isLoading,
+                            playbackSpeed = playbackSpeed,
+                            onOpenSpeed = { showVideoSpeed = true },
+                            onSeekBy = onSeekBy,
+                            onHoldSpeed2x = onHoldSpeed2x,
+                            activeCaptionText = activeCaptionText,
+                            captionsAvailable = captionTracks.isNotEmpty(),
+                            captionsActive = selectedCaption != null,
+                            onOpenCaptions = { showCaptionsSheet = true },
+                            audioTracksAvailable = audioTracks.size > 1,
+                            onOpenAudioTrack = { showAudioTrackSheet = true },
+                            loopEnabled = loopCurrentVideo,
+                            onToggleLoop = onToggleLoopVideo,
+                            isLive = isLiveStream,
+                            renderVideoSurface = false,
+                            scrubber = {
+                                PlayerTimelineSlot(
+                                    isLive = isLiveStream,
+                                    shown = shown,
+                                    durationMs = durationMs,
+                                    loading = false,
+                                    onScrub = onScrub,
+                                    onScrubFinished = onScrubFinished,
+                                    highContrastVideo = true,
+                                ) {
+                                    PlaybackQualityLabel(
+                                        song = song,
+                                        isLoading = isLoading,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .padding(horizontal = 8.dp),
+                                    )
+                                }
+                            },
+                            transport = {
+                                TransportRow(
+                                    isPlaying = isPlaying,
+                                    isLoading = isLoading,
+                                    previousEnabled = hasPrevious || pastRestartPoint,
+                                    nextEnabled = effectiveHasNext,
+                                    onPrevious = onPrevious,
+                                    onPlayPause = onPlayPause,
+                                    onNext = effectiveOnNext,
+                                    compact = true,
+                                    highContrastBackdrop = true,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
         } else {
             FallbackAudioPlayer(
                 song = song,

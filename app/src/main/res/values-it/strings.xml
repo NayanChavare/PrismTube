@@ -254,6 +254,8 @@
     <string name="show_nerd_stats">Mostra statistiche per nerd</string>
     <string name="show_nerd_stats_subtitle">Codec, bitrate e frequenza di campionamento sul player</string>
     <string name="theme">Tema</string>
+    <string name="material_expressive">Material 3 Expressive</string>
+    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
     <string name="reduce_animation">Riduci animazioni</string>
     <string name="reduce_animation_subtitle">Blocca la sfumatura del player principale invece di farla muovere</string>
     <string name="reduce_dynamic_blur">Riduci sfocatura dinamica</string>

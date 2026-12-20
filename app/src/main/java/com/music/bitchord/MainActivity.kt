@@ -113,6 +113,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -276,7 +277,10 @@ import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
 import com.music.bitchord.ui.player.MusicVideoEngine
 import com.music.bitchord.ui.player.PlayerSheetMotion
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.lerp as lerpRect
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.graphics.Shape
@@ -284,6 +288,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.material3.SheetState
@@ -369,6 +375,7 @@ class MainActivity : AppCompatActivity() {
         MusicLink.consume(intent)
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+            val materialExpressive by AppSettings.materialExpressive.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
@@ -383,7 +390,7 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            BitChordTheme(darkTheme = darkTheme, font = appFont) {
+            BitChordTheme(darkTheme = darkTheme, font = appFont, expressive = materialExpressive) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for BitChord, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -554,6 +561,7 @@ private fun BitChordApp(
     var showNowPlaying by remember { mutableStateOf(false) }
     var optimisticWatchSong by remember { mutableStateOf<Song?>(null) }
     var watchFullscreen by remember { mutableStateOf(false) }
+    val watchFullscreenProgress = remember { mutableFloatStateOf(0f) }
     val floatingBarsHeight = remember { mutableIntStateOf(0) }
     val appForeground = com.music.bitchord.ui.rememberIsForeground()
     val artworkMotion = appForeground && !showNowPlaying
@@ -2217,15 +2225,11 @@ private fun BitChordApp(
             } else {
                 with(LocalDensity.current) { floatingBarsHeight.intValue.toDp() }
             },
-            expandFraction = computeWatchExpandFraction(
-                reducePlayerMotion = reducePlayerMotion,
-                showNowPlaying = showNowPlaying,
-                playerDock = playerDock,
-                playerSheetMotion = playerSheetMotion,
-            ),
+            expandFraction = if (reducePlayerMotion || showNowPlaying) 1f else 0f,
             onDragDown = playerSheetMotion::dragFromOpen,
             onDragEnd = playerSheetMotion::release,
             onVideoFullscreenChanged = { watchFullscreen = it },
+            onVideoFullscreenProgress = { watchFullscreenProgress.floatValue = it },
         )
     }
 
@@ -2292,13 +2296,16 @@ private fun BitChordApp(
 
         val inShortsTab = selectedTab == TAB_SHORTS && visibleEntry == null && detail == null
         val inShortsViewActive = inShortsTab && !(showNowPlaying && !playerSheetMotion.closing)
-        val watchOpaqueCover by remember(watchFullscreen, watchInActivity, activeWatchSong, reducePlayerMotion, playerDock) {
+        val watchFullscreenSettled by remember(watchFullscreen, watchFullscreenProgress) {
+            derivedStateOf { watchFullscreen && watchFullscreenProgress.floatValue >= 0.995f }
+        }
+        val watchOpaqueCover by remember(watchFullscreenSettled, watchInActivity, activeWatchSong, reducePlayerMotion, playerDock) {
             derivedStateOf {
-                watchFullscreen ||
+                watchFullscreenSettled ||
                     (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
             }
         }
-        val rootHazeNeeded = !reduceDynamicBlur && !watchFullscreen && (
+        val rootHazeNeeded = !reduceDynamicBlur && !watchFullscreenSettled && (
             !glassActive ||
                 songActions != null ||
                 browseActions != null ||
@@ -2322,14 +2329,14 @@ private fun BitChordApp(
             }
         }
         // Keep appBackdrop active whenever GlassNavBar or ShortsContractingNavBar is visible so both sample and blur the active feed/video cleanly.
-        val captureAppBackdrop = glassSamplesBackdrop && !watchFullscreen
+        val captureAppBackdrop = glassSamplesBackdrop && !watchFullscreenSettled
         val captureFeedLayers = !watchOpaqueCover && !inShortsTab
 
         Row(
             Modifier
                 .fillMaxSize()
                 .then(
-                    if (watchOpaqueCover || inShortsTab || watchFullscreen) Modifier
+                    if (watchOpaqueCover || inShortsTab || watchFullscreenSettled) Modifier
                     else Modifier.snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
                 ),
         ) {
@@ -2376,8 +2383,19 @@ private fun BitChordApp(
                         val tabSwap = initial is AppDestination.Tab && target is AppDestination.Tab
                         if (tabSwap) {
                             EnterTransition.None togetherWith ExitTransition.None
+                        } else if (reducePlayerMotion) {
+                            fadeIn(tween(140)) togetherWith fadeOut(tween(140))
                         } else {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                            (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                androidx.compose.animation.scaleIn(
+                                    initialScale = 0.965f,
+                                    animationSpec = tween(260, easing = OnboardingDismissEasing),
+                                )) togetherWith
+                                (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                                    androidx.compose.animation.scaleOut(
+                                        targetScale = 0.985f,
+                                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                    ))
                         }
                     },
                     modifier = Modifier
@@ -3226,31 +3244,27 @@ private fun BitChordApp(
                 }
 
                 val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing
-                if (!watchFullscreen) {
-                    val watchOpenNow = activeDock?.openFraction() ?: if (showNowPlaying) 1f else 0f
-                    val watchBgAlpha = if (watchInActivity) {
-                        ((watchOpenNow - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
+                if (!watchFullscreenSettled) {
                     // Drawn before the bars so their own glass reads on top of it.
                     // Keep the same tall bottom fade active in both Home and Portrait Watch so
-                    // the bottom haze around the bar does not shrink or pop during transitions.
+                    // the bottom haze around the bar does not shrink or pop during transitions,
+                    // and slide it smoothly down/up with fullscreen progress.
                     BottomFadeScrim(
                         withMiniPlayer = (player.song != null || activeWatchSong != null) && !inShortsViewActive,
-                        // Not the wash: by the foot of the screen the page has finished
-                        // easing out of it and into this, so this is what is actually
-                        // under the tab bar.
-                        pageColor = androidx.compose.ui.graphics.lerp(
-                            chromePageColor,
-                            Color(0xFF0B0B0D),
-                            watchBgAlpha,
-                        ),
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        pageColor = chromePageColor,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .graphicsLayer {
+                                val p = watchFullscreenProgress.floatValue.coerceIn(0f, 1f)
+                                translationY = size.height * p
+                                alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+                            },
                     )
 
                     FloatingBarsTapGuard(
-                        barsHeight = { floatingBarsHeight.intValue },
+                        barsHeight = {
+                            if (watchFullscreenProgress.floatValue > 0.05f) 0 else floatingBarsHeight.intValue
+                        },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -3329,9 +3343,11 @@ private fun BitChordApp(
                 LaunchedEffect(inShortsPlayer, appForeground) {
                     if (inShortsPlayer && !appForeground) {
                         com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
+                    } else if (!appForeground && !PipController.isInPip.value) {
+                        MusicVideoEngine.onAppBackgrounded()
                     }
                 }
-                if (!watchFullscreen) {
+                if (!watchFullscreenSettled) {
                 AppBottomNavRegion(
                     inShortsPlayer = inShortsPlayer,
                     glassActive = glassActive,
@@ -3347,6 +3363,7 @@ private fun BitChordApp(
                     activeDock = activeDock,
                     playerSheetMotion = playerSheetMotion,
                     reducePlayerMotion = reducePlayerMotion,
+                    fullscreenProgress = { watchFullscreenProgress.floatValue },
                     onMeasureHeight = { floatingBarsHeight.intValue = it },
                     onMeasureNavBarHeight = { navBarOnlyHeightPx.intValue = it },
                     onTabSelected = onTabSelected,
@@ -4334,6 +4351,11 @@ private object PlayerSheetShape : Shape {
         Outline.Rectangle(Rect(0f, -size.height, size.width, size.height))
 }
 
+private data class MorphRectShape(val rect: Rect, val radius: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(rect, CornerRadius(radius, radius)))
+}
+
 private const val TAB_HOME = 0
 private const val TAB_SHORTS = 1
 private const val TAB_SUBSCRIPTIONS = 2
@@ -4563,6 +4585,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     activeDock: com.music.bitchord.ui.player.PlayerDock?,
     playerSheetMotion: com.music.bitchord.ui.player.PlayerSheetMotion,
     reducePlayerMotion: Boolean,
+    fullscreenProgress: () -> Float = { 0f },
     onMeasureHeight: (Int) -> Unit,
     onMeasureNavBarHeight: (Int) -> Unit,
     onTabSelected: (Int) -> Unit,
@@ -4587,7 +4610,12 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     val miniVisibleAlpha = when {
         miniSong == null -> 0f
         !showNowPlaying -> 1f
-        else -> ((0.28f - openFractionNow) / 0.28f).coerceIn(0f, 1f)
+        else -> {
+            // Smoothly fade the real Liquid Glass mini player pill out over 0..0.22 on expand
+            // and back in over 0.22..0 on collapse so the morph handoff is 100% seamless.
+            val t = (1f - (openFractionNow / 0.22f)).coerceIn(0f, 1f)
+            t * t * (3f - 2f * t)
+        }
     }
 
     var descriptionShort by remember { mutableStateOf<ShortVideo?>(null) }
@@ -4610,6 +4638,11 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
             .align(Alignment.BottomCenter)
             .widthIn(max = FLOATING_BAR_MAX_WIDTH)
             .fillMaxWidth()
+            .graphicsLayer {
+                val p = fullscreenProgress().coerceIn(0f, 1f)
+                translationY = (size.height + 24.dp.toPx()) * p
+                alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+            }
             .onSizeChanged {
                 if (miniSong == null && !inShortsPlayer) onMeasureNavBarHeight(it.height)
                 onMeasureHeight(
@@ -4708,11 +4741,20 @@ private fun InActivityWatchPlayerOverlay(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
+    val useContainerMorph = !reducePlayerMotion
+    val morphBgColor = MaterialTheme.colorScheme.background
+    val morphPillColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val morphBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.26f)
+    val overlayOriginRef = remember { arrayOf(Offset.Zero) }
     val offsetProvider: () -> Float = remember(playerSheetMotion) { playerSheetMotion::position }
-    DisposableEffect(offsetProvider) {
+    DisposableEffect(offsetProvider, useContainerMorph) {
         playerSheetMotion.sheet = null
         playerDock.sheetOffset = offsetProvider
+        playerDock.containerMorph = useContainerMorph
         onDispose {
+            if (playerDock.containerMorph == useContainerMorph) {
+                playerDock.containerMorph = false
+            }
             if (playerDock.sheetOffset === offsetProvider) {
                 playerDock.sheetOffset = null
                 playerSheetMotion.onSheetGone()
@@ -4720,7 +4762,11 @@ private fun InActivityWatchPlayerOverlay(
         }
     }
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) overlayOriginRef[0] = coords.positionOnScreen()
+            },
         contentAlignment = Alignment.TopCenter,
     ) {
         val totalHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
@@ -4728,19 +4774,30 @@ private fun InActivityWatchPlayerOverlay(
             playerDock.sheetTravel = totalHeightPx
             playerSheetMotion.laidOut = true
         }
-        val rawOffset = if (reducePlayerMotion) 0f else playerSheetMotion.position()
-        val openFraction = when {
-            reducePlayerMotion -> 1f
-            rawOffset.isNaN() -> if (showNowPlaying) 1f else 0f
-            else -> (1f - rawOffset / totalHeightPx).coerceIn(0f, 1f)
+        val currentOpenFraction: () -> Float = {
+            if (reducePlayerMotion) {
+                1f
+            } else {
+                val raw = playerSheetMotion.position()
+                if (raw.isNaN()) (if (showNowPlaying) 1f else 0f) else (1f - raw / totalHeightPx).coerceIn(0f, 1f)
+            }
         }
-        val scrimAlpha = ((openFraction - 0.30f) / 0.70f).coerceIn(0f, 1f)
+        val touchBlocking by remember(reducePlayerMotion, showNowPlaying, playerSheetMotion, totalHeightPx) {
+            derivedStateOf { currentOpenFraction() > 0.25f }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f * scrimAlpha))
+                // Dimmed scrim drawn directly in draw phase — zero recomposition per frame.
+                .drawBehind {
+                    val open = currentOpenFraction()
+                    val eased = open * open * (3f - 2f * open)
+                    if (eased > 0f && !(open >= 0.999f && playerDock.attached)) {
+                        drawRect(color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * eased))
+                    }
+                }
                 .then(
-                    if (openFraction > 0.25f) {
+                    if (touchBlocking) {
                         Modifier.clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,
@@ -4750,10 +4807,117 @@ private fun InActivityWatchPlayerOverlay(
                     },
                 ),
         ) {
-            CompositionLocalProvider(
-                com.music.bitchord.ui.player.LocalPlayerDock provides playerDock.takeIf { !reducePlayerMotion },
+            // Single morphing container: expands directly out of the REAL mini player pill's
+            // exact screen rect into full screen (and contracts straight back into it).
+            // Over open 0..0.22 the container smoothly crossfades straight into/out of the
+            // real Liquid Glass mini player pill underneath — zero fake proxy, zero missing
+            // Next button, and zero end-of-collapse snap!
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (useContainerMorph) {
+                            val open = currentOpenFraction()
+                            val shellT = (open / 0.22f).coerceIn(0f, 1f)
+                            alpha = shellT * shellT * (3f - 2f * shellT)
+                            if (open < 0.999f) {
+                                val miniOnScreen = playerDock.miniBarOnScreen()
+                                if (miniOnScreen != null && miniOnScreen.width > 0f && miniOnScreen.height > 0f) {
+                                    val origin = overlayOriginRef[0]
+                                    val localMini = miniOnScreen.translate(-origin.x, -origin.y)
+                                    val full = Rect(0f, 0f, size.width, size.height)
+                                    val morphed = lerpRect(localMini, full, open)
+                                    val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
+                                    val radius = miniRadius * (1f - open)
+                                    shape = MorphRectShape(morphed, radius)
+                                    clip = true
+                                    translationY = 0f
+                                } else {
+                                    val cornerProgress = ((open - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                    val radius = 32.dp.toPx() * (1f - cornerProgress)
+                                    shape = MorphRectShape(Rect(0f, 0f, size.width, size.height), radius)
+                                    clip = radius > 0f
+                                    translationY = totalHeightPx * (1f - open)
+                                }
+                            } else {
+                                clip = false
+                                translationY = 0f
+                            }
+                        } else {
+                            alpha = 1f
+                            clip = false
+                            translationY = 0f
+                        }
+                    }
+                    .drawBehind {
+                        if (useContainerMorph) {
+                            val open = currentOpenFraction()
+                            if (open < 1f) {
+                                val bg = androidx.compose.ui.graphics.lerp(
+                                    morphPillColor.copy(alpha = 0.85f),
+                                    morphBgColor,
+                                    (open / 0.50f).coerceIn(0f, 1f),
+                                )
+                                drawRect(color = bg)
+                            }
+                        }
+                    },
             ) {
-                content()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (useContainerMorph) {
+                                val open = currentOpenFraction()
+                                if (open < 0.999f) {
+                                    val t = ((open - 0.14f) / 0.42f).coerceIn(0f, 1f)
+                                    alpha = t * t * (3f - 2f * t)
+                                    val s = androidx.compose.ui.util.lerp(0.95f, 1f, open)
+                                    scaleX = s
+                                    scaleY = s
+                                } else {
+                                    alpha = 1f
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                }
+                            }
+                        },
+                ) {
+                    CompositionLocalProvider(
+                        com.music.bitchord.ui.player.LocalPlayerDock provides playerDock.takeIf { !reducePlayerMotion },
+                    ) {
+                        content()
+                    }
+                }
+                // Hairline pill rim that melts away as the pill opens into full screen.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            if (useContainerMorph) {
+                                val open = currentOpenFraction()
+                                if (open in 0.01f..0.45f) {
+                                    val miniOnScreen = playerDock.miniBarOnScreen()
+                                    if (miniOnScreen != null && miniOnScreen.width > 0f && miniOnScreen.height > 0f) {
+                                        val origin = overlayOriginRef[0]
+                                        val localMini = miniOnScreen.translate(-origin.x, -origin.y)
+                                        val full = Rect(0f, 0f, size.width, size.height)
+                                        val morphed = lerpRect(localMini, full, open)
+                                        val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
+                                        val radius = miniRadius * (1f - open)
+                                        val rimAlpha = (1f - open / 0.45f).coerceIn(0f, 1f)
+                                        drawRoundRect(
+                                            color = morphBorderColor.copy(alpha = morphBorderColor.alpha * rimAlpha),
+                                            topLeft = morphed.topLeft,
+                                            size = morphed.size,
+                                            cornerRadius = CornerRadius(radius, radius),
+                                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                )
             }
         }
     }
@@ -4915,13 +5079,20 @@ private fun NowPlayingModalSheet(
             confirmValueChange = confirmSheetValue,
         )
     }
-    val latestWatchInActivity by rememberUpdatedState(watchHandledInActivity)
-    DisposableEffect(nowPlayingSheetState) {
+        val latestWatchInActivity by rememberUpdatedState(watchHandledInActivity)
+    val useContainerMorph = !reducePlayerMotion
+    val morphBgColor = MaterialTheme.colorScheme.background
+    var sheetOriginOnScreen by remember { mutableStateOf(Offset.Zero) }
+    DisposableEffect(nowPlayingSheetState, useContainerMorph) {
         val sheetRef = nowPlayingSheetState
         val offsetProvider: () -> Float = playerSheetMotion::position
         playerSheetMotion.sheet = sheetRef
         playerDock.sheetOffset = offsetProvider
+        playerDock.containerMorph = useContainerMorph
         onDispose {
+            if (playerDock.containerMorph == useContainerMorph) {
+                playerDock.containerMorph = false
+            }
             if (playerSheetMotion.sheet === sheetRef) {
                 playerSheetMotion.sheet = null
                 if (!latestWatchInActivity) {
@@ -4953,16 +5124,62 @@ private fun NowPlayingModalSheet(
         val playerMenuHaze = remember { HazeState() }
         Box(
             Modifier
-                .offset { IntOffset(0, playerSheetMotion.contentOffsetPx()) }
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) sheetOriginOnScreen = coords.positionOnScreen()
+                }
+                .offset {
+                    val y = if (useContainerMorph) {
+                        playerSheetMotion.cancelSheetOffsetPx()
+                    } else {
+                        playerSheetMotion.contentOffsetPx()
+                    }
+                    IntOffset(0, y)
+                }
                 .drawBehind {
                     val open = playerDock.openFraction()
                     if (!reducePlayerMotion && open > 0f && !(open >= 1f && playerDock.attached)) {
-                        val top = playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f
+                        val top = if (useContainerMorph) 0f else (playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f)
                         drawRect(
                             color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * open),
                             topLeft = Offset(0f, -top.toInt().toFloat()),
                             size = Size(size.width, size.height),
                         )
+                    }
+                }
+                .graphicsLayer {
+                    if (useContainerMorph) {
+                        val open = playerDock.openFraction()
+                        if (open < 1f) {
+                            val mini = playerDock.miniBarOnScreen()
+                            if (mini != null && mini.width > 0f && mini.height > 0f) {
+                                val localMini = mini.translate(-sheetOriginOnScreen)
+                                val full = Rect(0f, 0f, size.width, size.height)
+                                val morphed = lerpRect(localMini, full, open)
+                                val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
+                                val radius = miniRadius * (1f - open)
+                                shape = MorphRectShape(morphed, radius)
+                                clip = true
+                            } else {
+                                val cornerProgress = ((open - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                val radius = 32.dp.toPx() * (1f - cornerProgress)
+                                shape = MorphRectShape(Rect(0f, 0f, size.width, size.height), radius)
+                                clip = radius > 0f
+                            }
+                        } else {
+                            clip = false
+                        }
+                    } else {
+                        clip = false
+                    }
+                }
+                .drawBehind {
+                    if (useContainerMorph) {
+                        val open = playerDock.openFraction()
+                        if (open < 1f) {
+                            val t = ((open - 0.06f) / 0.66f).coerceIn(0f, 1f)
+                            val colorAlpha = t * t * (3f - 2f * t)
+                            drawRect(color = morphBgColor.copy(alpha = colorAlpha))
+                        }
                     }
                 }
                 .guardSheetFromContentTouches(nowPlayingSheetState)

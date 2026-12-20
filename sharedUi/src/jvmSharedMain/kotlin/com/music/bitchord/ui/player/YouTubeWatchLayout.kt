@@ -187,6 +187,8 @@ internal fun YouTubeWatchLayout(
     watchState: WatchSheetState = remember(song.videoId) {
         WatchSheetState(YtMusicRepository.cachedWatchInfo(song.videoId))
     },
+    renderVideoSurface: Boolean = true,
+    onVideoBoundsInRoot: (Rect, Dp) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var watchInfo by watchState.watchInfoState
@@ -200,6 +202,10 @@ internal fun YouTubeWatchLayout(
     val latestOnHoldSpeed2x by rememberUpdatedState(onHoldSpeed2x)
     val latestOnDragDown by rememberUpdatedState(onDragDown)
     val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val latestOnEnterFullscreen by rememberUpdatedState(onEnterFullscreen)
+    val latestExpandFraction by rememberUpdatedState(expandFraction)
+    val latestHolding2x by rememberUpdatedState(holding2x)
+    val latestOnVideoBoundsInRoot by rememberUpdatedState(onVideoBoundsInRoot)
     val watchScope = rememberCoroutineScope()
 
     DisposableEffect(Unit) {
@@ -219,10 +225,22 @@ internal fun YouTubeWatchLayout(
     val twoColumnLayout = windowWidth >= 840.dp || (windowWidth >= 600.dp && windowWidth > windowHeight)
     val playerContainerAspect = videoAspect.takeIf { it > 0f }?.coerceIn(0.85f, 16f / 9f) ?: (16f / 9f)
     val dock = LocalPlayerDock.current
+    val usesContainerMorph = dock?.containerMorph == true
+    val liveOpenFraction: () -> Float = { dock?.openFraction() ?: expandFraction }
     val collapseT = (1f - expandFraction).coerceIn(0f, 1f)
-    val bgAlpha = ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
-    val detailsAlpha = ((expandFraction - 0.48f) / 0.45f).coerceIn(0f, 1f)
-    val heroFadeAlpha = (expandFraction / 0.14f).coerceIn(0f, 1f)
+    val bgAlpha = if (usesContainerMorph) 1f else ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val detailsAlphaFn: () -> Float = {
+        val open = liveOpenFraction()
+        val t = ((open - 0.08f) / 0.80f).coerceIn(0f, 1f)
+        t * t * (3f - 2f * t)
+    }
+    val heroFadeAlpha = if (usesContainerMorph) 1f else (expandFraction / 0.14f).coerceIn(0f, 1f)
+    val watchBgColor = MaterialTheme.colorScheme.background
+    val watchSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val watchSurfaceActiveColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val watchHeaderSurfaceColor = MaterialTheme.colorScheme.surfaceContainer
+    val onWatchSurface = MaterialTheme.colorScheme.onSurface
+    val onWatchSurfaceMuted = MaterialTheme.colorScheme.onSurfaceVariant
     val watchPullNestedScroll = remember(onDragDown, onDragEnd) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -307,7 +325,9 @@ internal fun YouTubeWatchLayout(
                     .fillMaxWidth()
                     .height(boundedHeight)
                     .then(
-                        if (twoColumnLayout) {
+                        if (!renderVideoSurface) {
+                            Modifier
+                        } else if (twoColumnLayout) {
                             Modifier
                                 .clip(RoundedCornerShape(heroCornerDp))
                                 .background(Color.Black.copy(alpha = bgAlpha))
@@ -324,28 +344,81 @@ internal fun YouTubeWatchLayout(
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
                         val origin = coords.positionInRoot()
+                        val bounds = Rect(origin, coords.size.toSize())
                         videoRootOrigin = origin
-                        heroBounds = Rect(origin, coords.size.toSize())
+                        heroBounds = bounds
+                        latestOnVideoBoundsInRoot(bounds, heroCornerDp)
                     }
                 }
                 .pointerInput(Unit) {
+                    val upFullscreenThresholdPx = 48.dp.toPx()
+                    val upFlickDistancePx = 12.dp.toPx()
+                    val upFlickVelocityPx = -750f
+                    var dragStartRootY = 0f
+                    var totalDeltaY = 0f
+                    // 0 = undecided, 1 = collapse drag, 2 = swipe-up fullscreen consumed
+                    var gestureMode = 0
                     detectVerticalDragGestures(
                         onDragStart = { startOffset ->
                             velocityTracker.resetTracking()
-                            lastRootY = videoRootOrigin.y + startOffset.y
+                            dragStartRootY = videoRootOrigin.y + startOffset.y
+                            lastRootY = dragStartRootY
+                            totalDeltaY = 0f
+                            gestureMode = 0
                         },
                         onVerticalDrag = { change, _ ->
                             val rootPos = videoRootOrigin + change.position
                             val deltaY = rootPos.y - lastRootY
                             lastRootY = rootPos.y
+                            totalDeltaY = rootPos.y - dragStartRootY
                             velocityTracker.addPosition(change.uptimeMillis, rootPos)
-                            if (deltaY != 0f) latestOnDragDown(deltaY)
+                            when (gestureMode) {
+                                2 -> {
+                                    change.consume()
+                                }
+                                1 -> {
+                                    if (deltaY != 0f) latestOnDragDown(deltaY)
+                                }
+                                else -> {
+                                    val canSwipeFullscreen = !latestHolding2x && (dock?.openFraction() ?: latestExpandFraction) >= 0.98f
+                                    when {
+                                        canSwipeFullscreen && totalDeltaY <= -upFullscreenThresholdPx -> {
+                                            gestureMode = 2
+                                            change.consume()
+                                            latestOnEnterFullscreen()
+                                        }
+                                        totalDeltaY > viewConfiguration.touchSlop -> {
+                                            gestureMode = 1
+                                            if (deltaY != 0f) latestOnDragDown(deltaY)
+                                        }
+                                        !canSwipeFullscreen && deltaY != 0f -> {
+                                            gestureMode = 1
+                                            latestOnDragDown(deltaY)
+                                        }
+                                    }
+                                }
+                            }
                         },
                         onDragEnd = {
                             val vy = runCatching { velocityTracker.calculateVelocity().y }.getOrDefault(0f)
-                            latestOnDragEnd(vy)
+                            when (gestureMode) {
+                                2 -> Unit
+                                1 -> latestOnDragEnd(vy)
+                                else -> {
+                                    val canSwipeFullscreen = !latestHolding2x && (dock?.openFraction() ?: latestExpandFraction) >= 0.98f
+                                    if (canSwipeFullscreen && totalDeltaY <= -upFlickDistancePx && vy <= upFlickVelocityPx) {
+                                        latestOnEnterFullscreen()
+                                    } else {
+                                        latestOnDragEnd(vy)
+                                    }
+                                }
+                            }
+                            gestureMode = 0
                         },
-                        onDragCancel = { latestOnDragEnd(0f) },
+                        onDragCancel = {
+                            if (gestureMode == 1) latestOnDragEnd(0f)
+                            gestureMode = 0
+                        },
                     )
                 }
                 .videoPlayerGestures(
@@ -373,7 +446,7 @@ internal fun YouTubeWatchLayout(
                     .fillMaxSize()
                     .graphicsLayer {
                         alpha = heroFadeAlpha
-                        if (collapseT > 0.001f && heroBounds.width > 0f && heroBounds.height > 0f) {
+                        if (!usesContainerMorph && collapseT > 0.001f && heroBounds.width > 0f && heroBounds.height > 0f) {
                             val target = dock?.miniArtInRoot()
                             if (target != null && target.width > 0f && target.height > 0f) {
                                 val targetScale = (target.width / heroBounds.width).coerceIn(0.04f, 1f)
@@ -391,46 +464,48 @@ internal fun YouTubeWatchLayout(
                         }
                     }
                     .clip(RoundedCornerShape(heroCornerDp))
-                    .background(Color.Black),
+                    .then(if (renderVideoSurface) Modifier.background(Color.Black) else Modifier),
             ) {
-            if (!rendered) {
-                val thumbUrl = song.thumbnailUrl
-                if (!thumbUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = thumbUrl,
-                        contentDescription = song.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.35f)),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(60.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(30.dp),
+            if (renderVideoSurface) {
+                if (!rendered) {
+                    val thumbUrl = song.thumbnailUrl
+                    if (!thumbUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = thumbUrl,
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.35f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(60.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    } else {
+                        VideoLoadingBackdrop(Modifier.fillMaxSize())
                     }
-                } else {
-                    VideoLoadingBackdrop(Modifier.fillMaxSize())
                 }
+                MusicVideoSurface(
+                    videoId = song.videoId,
+                    fit = true,
+                    onRenderedChanged = onRenderedChanged,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
-            MusicVideoSurface(
-                videoId = song.videoId,
-                fit = true,
-                onRenderedChanged = onRenderedChanged,
-                modifier = Modifier.fillMaxSize(),
-            )
             if (rendered && isLoading && !(expandFraction > 0.7f && (controlsVisible || !isPlaying))) {
                 Box(
                     modifier = Modifier
@@ -614,7 +689,7 @@ internal fun YouTubeWatchLayout(
                         Text(
                             text = song.title,
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
+                            color = onWatchSurface,
                             maxLines = if (descriptionExpanded) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -622,7 +697,7 @@ internal fun YouTubeWatchLayout(
                         Icon(
                             imageVector = if (descriptionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = onWatchSurfaceMuted,
                             modifier = Modifier.padding(start = 6.dp, top = 2.dp),
                         )
                     }
@@ -635,7 +710,7 @@ internal fun YouTubeWatchLayout(
                         Text(
                             text = meta,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = onWatchSurfaceMuted,
                         )
                     }
                 }
@@ -645,14 +720,14 @@ internal fun YouTubeWatchLayout(
                         text = watchInfo?.description.orEmpty(),
                         links = watchInfo?.descriptionLinks.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = onWatchSurface.copy(alpha = 0.88f),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Show less",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = onWatchSurfaceMuted,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { descriptionExpanded = false }
@@ -692,7 +767,7 @@ internal fun YouTubeWatchLayout(
                                     .offset(x = (idx * 20).dp)
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .border(2.dp, Color(0xFF0B0B0D), CircleShape),
+                                    .border(2.dp, watchBgColor, CircleShape),
                             )
                         }
                     }
@@ -720,7 +795,7 @@ internal fun YouTubeWatchLayout(
                             channelName
                         },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = onWatchSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -733,7 +808,7 @@ internal fun YouTubeWatchLayout(
                         Text(
                             text = sub,
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.6f),
+                            color = onWatchSurfaceMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -828,7 +903,7 @@ internal fun YouTubeWatchLayout(
         Row(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color(0xFF0B0B0D).copy(alpha = bgAlpha))
+                .then(if (renderVideoSurface) Modifier.background(watchBgColor.copy(alpha = bgAlpha)) else Modifier)
                 .nestedScroll(watchPullNestedScroll)
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp),
@@ -845,14 +920,14 @@ internal fun YouTubeWatchLayout(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = detailsAlpha },
+                        .graphicsLayer { alpha = detailsAlphaFn() },
                     contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
                 ) {
                     renderMetaItems()
                     item(key = "watch-tablet-comments-teaser") {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = if (commentsOpen) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+                            color = if (commentsOpen) watchSurfaceActiveColor else watchSurfaceColor,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -866,7 +941,7 @@ internal fun YouTubeWatchLayout(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Comment,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = onWatchSurface,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -877,7 +952,7 @@ internal fun YouTubeWatchLayout(
                                         else -> "Tap to view comments"
                                     },
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = Color.White,
+                                    color = onWatchSurface,
                                 )
                             }
                         }
@@ -888,7 +963,7 @@ internal fun YouTubeWatchLayout(
                 modifier = Modifier
                     .weight(0.40f)
                     .fillMaxHeight()
-                    .graphicsLayer { alpha = detailsAlpha },
+                    .graphicsLayer { alpha = detailsAlphaFn() },
             ) {
                 if (commentsOpen) {
                     WatchCommentsHeader(
@@ -897,7 +972,7 @@ internal fun YouTubeWatchLayout(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF141418))
+                            .background(watchHeaderSurfaceColor)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                     VideoCommentsContent(
@@ -948,7 +1023,7 @@ internal fun YouTubeWatchLayout(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0B0D).copy(alpha = bgAlpha))
+            .then(if (renderVideoSurface) Modifier.background(watchBgColor.copy(alpha = bgAlpha)) else Modifier)
             .nestedScroll(watchPullNestedScroll)
             .statusBarsPadding(),
     ) {
@@ -965,9 +1040,9 @@ internal fun YouTubeWatchLayout(
                 onClose = { commentsOpen = false },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF141418))
+                    .background(watchHeaderSurfaceColor)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .graphicsLayer { alpha = detailsAlpha },
+                    .graphicsLayer { alpha = detailsAlphaFn() },
             )
             VideoCommentsContent(
                 continuation = watchInfo?.commentsContinuation,
@@ -976,7 +1051,7 @@ internal fun YouTubeWatchLayout(
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(bottom = bottomInset)
-                    .graphicsLayer { alpha = detailsAlpha },
+                    .graphicsLayer { alpha = detailsAlphaFn() },
             )
             return@Column
         }
@@ -986,7 +1061,7 @@ internal fun YouTubeWatchLayout(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .graphicsLayer { alpha = detailsAlpha },
+                .graphicsLayer { alpha = detailsAlphaFn() },
             contentPadding = PaddingValues(bottom = bottomInset + 24.dp),
         ) {
             renderMetaItems()
@@ -994,7 +1069,7 @@ internal fun YouTubeWatchLayout(
             item(key = "watch-comments-teaser") {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = watchSurfaceColor,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -1008,7 +1083,7 @@ internal fun YouTubeWatchLayout(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Comment,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = onWatchSurface,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(10.dp))
@@ -1019,7 +1094,7 @@ internal fun YouTubeWatchLayout(
                                 "Tap to view comments"
                             },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White,
+                            color = onWatchSurface,
                         )
                     }
                 }
@@ -1061,7 +1136,7 @@ private fun WatchActionChip(
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (highlighted) Color.White else Color.White.copy(alpha = 0.11f),
+        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick),
@@ -1074,13 +1149,13 @@ private fun WatchActionChip(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (highlighted) Color.Black else Color.White,
+                tint = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(18.dp),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                color = if (highlighted) Color.Black else Color.White,
+                color = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -1105,25 +1180,25 @@ private fun UpNextHeader(
         Text(
             text = "Up next",
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
         if (isMix) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color.White.copy(alpha = 0.14f),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Text(
                     text = "Mix",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
         } else {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = if (autoplayEnabled) Color.White else Color.White.copy(alpha = 0.12f),
+                color = if (autoplayEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = onToggleAutoplay),
@@ -1131,7 +1206,7 @@ private fun UpNextHeader(
                 Text(
                     text = if (autoplayEnabled) "Autoplay On" else "Autoplay Off",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = if (autoplayEnabled) Color.Black else Color.White.copy(alpha = 0.85f),
+                    color = if (autoplayEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
@@ -1143,14 +1218,14 @@ private fun UpNextHeader(
                 if (refreshing) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
-                        color = Color.White.copy(alpha = 0.8f),
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh recommendations",
-                        tint = Color.White.copy(alpha = 0.8f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1246,13 +1321,13 @@ private fun UpNextVideoCard(
                 Spacer(Modifier.width(12.dp))
             } else if (channelLabel.isNotBlank()) {
                 Box(
-                    modifier = avatarModifier.background(Color.White.copy(alpha = 0.14f)),
+                    modifier = avatarModifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = channelLabel.first().uppercaseChar().toString(),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1261,7 +1336,7 @@ private fun UpNextVideoCard(
                 Text(
                     text = video.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1270,7 +1345,7 @@ private fun UpNextVideoCard(
                     Text(
                         text = video.artist,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1472,11 +1547,15 @@ private fun WatchCollaboratorsDialog(
                     Text(
                         text = "Channels",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
                 channels.forEach { ch ->
@@ -1609,14 +1688,18 @@ private fun WatchCommentsHeader(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = listOfNotNull("Comments", commentCountText).joinToString(" • "),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Color.White,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onClose) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = Color.White)
-        }
+            Text(
+                text = listOfNotNull("Comments", commentCountText).joinToString(" • "),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onClose) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Close comments",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
     }
 }

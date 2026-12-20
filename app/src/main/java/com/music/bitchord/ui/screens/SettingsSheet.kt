@@ -2,6 +2,8 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.data.innertube.MorpheClientType
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.theme.LocalMaterialExpressive
+import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import android.content.Context
 import androidx.annotation.StringRes
 import android.content.Intent
@@ -147,6 +149,7 @@ fun SettingsScreen(
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val materialExpressive by AppSettings.materialExpressive.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
@@ -535,6 +538,23 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            if (isMaterialExpressiveSupported()) {
+                val expressiveTitle = stringResource(R.string.material_expressive)
+                row(expressiveTitle, "material", "you", "expressive", "android 17", "dynamic", "color", "theme", "blur") {
+                    SettingsRow(
+                        icon = SfIcons.Gradient,
+                        title = expressiveTitle,
+                        subtitle = stringResource(R.string.material_expressive_subtitle),
+                        trailing = {
+                            IosSwitch(
+                                checked = materialExpressive,
+                                onCheckedChange = AppSettings::setMaterialExpressive,
+                            )
+                        },
+                        onClick = { AppSettings.setMaterialExpressive(!materialExpressive) },
+                    )
+                }
+            }
             val spoofTitle = stringResource(R.string.morphe_spoof_streams_title)
             row(spoofTitle, "spoof", "morphe", "client", "sabr", "stream") {
                 SettingsRow(
@@ -802,7 +822,7 @@ internal fun AccountCard(
                 } else {
                     Modifier
                         .padding(horizontal = GROUP_INSET)
-                        .clip(GroupShape)
+                        .clip(settingsGroupShape())
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 },
             )
@@ -870,6 +890,11 @@ internal fun AccountCard(
 // ---- Building blocks --------------------------------------------------------
 
 internal val GroupShape = RoundedCornerShape(14.dp)
+internal val ExpressiveGroupShape = RoundedCornerShape(22.dp)
+
+@Composable
+internal fun settingsGroupShape(): RoundedCornerShape =
+    if (LocalMaterialExpressive.current) ExpressiveGroupShape else GroupShape
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp
@@ -1031,7 +1056,7 @@ internal fun SettingsGroup(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
+            .clip(settingsGroupShape())
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         content()

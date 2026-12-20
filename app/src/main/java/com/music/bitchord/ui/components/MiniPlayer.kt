@@ -343,6 +343,23 @@ internal fun Modifier.playerDockArt(dock: PlayerDock?, corner: Dp): Modifier {
         .graphicsLayer { alpha = if (dock.coversMiniArt) 0f else 1f }
 }
 
+/**
+ * Reports the mini player pill's own bounds so the expanding/contracting full
+ * player can morph directly out of and back into the pill container.
+ */
+@Composable
+internal fun Modifier.playerDockBar(dock: PlayerDock?): Modifier {
+    if (dock == null) return this
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    DisposableEffect(dock) {
+        onDispose { placed[0]?.let(dock::releaseMiniBar) }
+    }
+    return onPlaced { coordinates ->
+        placed[0] = coordinates
+        dock.reportMiniBar(coordinates)
+    }
+}
+
 /** The mini player's cover for a music video: 16:9 at the cover's 40dp height. */
 private val VIDEO_ART_WIDTH = 71.dp
 
@@ -388,6 +405,7 @@ fun MiniPlayer(
     Box(
         modifier = modifier
             .padding(horizontal = BAR_GUTTER)
+            .playerDockBar(dock)
             .graphicsLayer { alpha = accessoryAlpha }
             // Ahead of the surface, so a pull lifts the whole of it, frost and all.
             .then(

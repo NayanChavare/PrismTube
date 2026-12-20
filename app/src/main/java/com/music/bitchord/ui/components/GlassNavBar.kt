@@ -580,6 +580,7 @@ private fun GlassNowPlaying(
                 scaleY = pressScale
             }
             .then(modifier)
+            .playerDockBar(dock)
             .then(
                 if (interactive) {
                     Modifier.clickable(

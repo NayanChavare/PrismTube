@@ -68,8 +68,11 @@ object MusicVideoEngine {
     /** A googlevideo URL lives ~6 hours; cached stream descriptors stay valid well inside that. */
     private const val STREAM_TTL_MS = 60 * 60 * 1000L
 
-    /** Debounces Watch <-> Fullscreen <-> PiP surface handoffs before disabling video decode. */
+    /** Debounces Watch <-> Fullscreen <-> PiP surface handoffs before clearing the TextureView. */
     private const val SURFACE_DISABLE_GRACE_MS = 350L
+
+    /** Keeps video decode warm briefly while minimized in foreground so maximizing doesn't reload. */
+    private const val MINIMIZED_VIDEO_KEEPALIVE_MS = 45_000L
 
     private const val MIN_VIDEO_ASPECT = 0.25f
     private const val AUTO_HEIGHT = 1080
@@ -259,11 +262,30 @@ object MusicVideoEngine {
         exo?.let { setVideoTrackDisabled(it, disabled = true) }
     }
 
+    /** Disables video decode immediately when the app moves to background without PiP. */
+    fun onAppBackgrounded() {
+        if (surfaces.isNotEmpty()) return
+        disableVideoJob?.cancel()
+        disableVideoJob = null
+        val exo = servicePlayer ?: return
+        boundView?.let { old -> exo.clearVideoTextureView(old) }
+        boundView = null
+        _frameOn.value = null
+        _shownVideoId.value = null
+        if (prewarmedVideoId == null) {
+            setVideoTrackDisabled(exo, disabled = true)
+        }
+    }
+
     /** Whether video decoding should be enabled right now on the unified player. */
     fun shouldEnableVideoTrack(): Boolean = surfaces.isNotEmpty() || prewarmedVideoId != null
 
     /** Binds [view] to the service player while on screen and disables video decode when all surfaces leave. */
-    internal fun claim(view: TextureView, priority: Int): () -> Unit {
+    internal fun claim(
+        view: TextureView,
+        priority: Int,
+        keepTrackAliveInForeground: () -> Boolean = { false },
+    ): () -> Unit {
         ensurePrefs(view.context.applicationContext)
         disableVideoJob?.cancel()
         disableVideoJob = null
@@ -285,6 +307,7 @@ object MusicVideoEngine {
             surfaces.removeAll { it.view === view }
             if (!wasTop && boundView !== view) return@release
             disableVideoJob?.cancel()
+            val keepWarm = keepTrackAliveInForeground()
             disableVideoJob = scope.launch {
                 delay(SURFACE_DISABLE_GRACE_MS)
                 val next = top()
@@ -302,7 +325,12 @@ object MusicVideoEngine {
                     _shownVideoId.value = null
                     boundView?.let { old -> activeExo?.clearVideoTextureView(old) }
                     boundView = null
-                    if (prewarmedVideoId == null && activeExo != null) {
+                    if (keepWarm && prewarmedVideoId == null && activeExo != null && activeExo.isPlaying) {
+                        // Keep C.TRACK_TYPE_VIDEO warm briefly while minimized in foreground so
+                        // re-expanding resumes instantaneously with zero re-buffer or reload.
+                        delay(MINIMIZED_VIDEO_KEEPALIVE_MS)
+                    }
+                    if (surfaces.isEmpty() && prewarmedVideoId == null && activeExo != null) {
                         setVideoTrackDisabled(activeExo, disabled = true)
                     }
                 }
@@ -451,7 +479,7 @@ object MusicVideoEngine {
         exo.setVideoTextureView(view)
         // Media3 doesn't always re-fire onRenderedFirstFrame after a live surface swap while READY.
         surfaceFallbackFrameJob = scope.launch {
-            delay(120L)
+            delay(40L)
             val id = exo.currentMediaItem?.mediaId ?: return@launch
             if (boundView === view &&
                 _frameOn.value !== view &&
@@ -529,10 +557,15 @@ internal fun AndroidMusicVideo(
     val foreground = rememberIsForeground()
     val inPip by PipController.isInPip.collectAsStateWithLifecycle()
     val activeOnScreen = foreground || inPip
+    val latestActiveOnScreen by rememberUpdatedState(activeOnScreen)
     var view by remember { mutableStateOf<TextureView?>(null) }
     DisposableEffect(view, activeOnScreen, priority) {
         val target = view
-        val release = if (target != null && activeOnScreen) MusicVideoEngine.claim(target, priority) else null
+        val release = if (target != null && activeOnScreen) {
+            MusicVideoEngine.claim(target, priority) { latestActiveOnScreen }
+        } else {
+            null
+        }
         onDispose { release?.invoke() }
     }
 

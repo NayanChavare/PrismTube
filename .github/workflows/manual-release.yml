@@ -33,6 +33,11 @@ on:
         required: false
         default: ''
         type: string
+      use_copilot:
+        description: 'Use GitHub Copilot CLI to draft changelog (falls back automatically to GitHub notes)'
+        required: false
+        default: true
+        type: boolean
       git_ref:
         description: 'Optional branch, tag, or commit SHA to build (defaults to workflow branch)'
         required: false
@@ -112,10 +117,33 @@ jobs:
           done
           ls -lh release-assets
 
+      - name: Generate Changelog (Copilot with Fallback)
+        id: changelog
+        if: ${{ inputs.use_copilot }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -n "$COPILOT_GITHUB_TOKEN" ]; then
+            npm install -g @github/copilot || echo "Copilot CLI install failed; will fall back."
+          fi
+          if python3 .github/scripts/generate_changelog.py \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --output release-changelog.md \
+            --is-hotfix "${{ steps.meta.outputs.is_hotfix }}"; then
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+            rm -f release-changelog.md
+          fi
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           CUSTOM_NOTES: ${{ inputs.release_notes }}
+          CHANGELOG_GENERATED: ${{ steps.changelog.outputs.generated }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           TARGET="${{ steps.meta.outputs.target_sha }}"
@@ -125,6 +153,18 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/*.apk --clobber
+          elif [ "$CHANGELOG_GENERATED" = "true" ] && [ -s release-changelog.md ]; then
+            {
+              if [ -n "$CUSTOM_NOTES" ]; then
+                printf '%s\n\n' "$CUSTOM_NOTES"
+              fi
+              cat release-changelog.md
+            } > release-notes.md
+            gh release create "$TAG" release-assets/*.apk \
+              --title "PrismTube $TAG" \
+              --target "$TARGET" \
+              --notes-file release-notes.md \
+              $FLAGS
           elif [ -n "$CUSTOM_NOTES" ]; then
             AUTO_NOTES=$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
               -f tag_name="$TAG" \

@@ -1263,6 +1263,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         val watchPrefs = getApplication<android.app.Application>()
             .getSharedPreferences("local_watch_history", android.content.Context.MODE_PRIVATE)
+        com.music.bitchord.data.AccountAvatarCache.init(getApplication())
         com.music.bitchord.data.LocalWatchHistory.bindStorage(
             load = { watchPrefs.getString("entries", null) },
             save = { raw -> watchPrefs.edit().putString("entries", raw).apply() },
@@ -1272,6 +1273,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startTypeaheadMediaPipeline()
         loadHome()
         if (_signedIn.value) {
+            hydrateCachedAccount()
             restoreWatchLaterDiskCache(listenerKey())
             loadAccount()
         }
@@ -1335,26 +1337,81 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Immediately populates [_account] from the stored session + local avatar
+     * cache so the top-bar profile photo renders on frame 0 without waiting for
+     * a network round-trip.
+     */
+    private fun hydrateCachedAccount() {
+        val accountId = _activeAccountId.value ?: return
+        val session = authStore.sessions.firstOrNull { it.accountId == accountId } ?: return
+        val profileId = _activeProfileId.value ?: session.activeProfileId ?: return
+        val profile = session.profiles.firstOrNull { it.profileId == profileId } ?: return
+        val localAvatar = com.music.bitchord.data.AccountAvatarCache.cachedUri(accountId, profileId)
+        val avatar = localAvatar ?: profile.avatar
+        _account.value = Account(
+            name = profile.name,
+            email = profile.handle ?: session.email,
+            thumbnailUrl = avatar,
+        )
+        if (localAvatar == null && !profile.avatar.isNullOrBlank()) {
+            val identity = listenerKey()
+            viewModelScope.launch {
+                val cached = com.music.bitchord.data.AccountAvatarCache.ensureCached(
+                    accountId,
+                    profileId,
+                    profile.avatar,
+                ) ?: return@launch
+                if (identity != listenerKey()) return@launch
+                val current = _account.value ?: return@launch
+                _account.value = current.copy(thumbnailUrl = cached)
+            }
+        }
+    }
+
     private fun loadAccount() {
         val identity = listenerKey()
+        val accountId = _activeAccountId.value
+        val profileId = _activeProfileId.value
         viewModelScope.launch {
             val account = YtMusicRepository.account().getOrNull()
             if (identity != listenerKey()) return@launch
-            _account.value = account
+            if (account == null) return@launch
+            val cachedBefore = if (accountId != null && profileId != null) {
+                com.music.bitchord.data.AccountAvatarCache.cachedUri(accountId, profileId)
+            } else {
+                null
+            }
+            val remoteThumb = account.thumbnailUrl
+            val cachedSame = cachedBefore != null &&
+                accountId != null &&
+                profileId != null &&
+                com.music.bitchord.data.AccountAvatarCache.cachedRemoteUrl(accountId, profileId) == remoteThumb
+            _account.value = account.copy(
+                thumbnailUrl = if (cachedSame) cachedBefore else (cachedBefore ?: remoteThumb),
+            )
+            if (accountId != null && profileId != null && !remoteThumb.isNullOrBlank() && !cachedSame) {
+                val localUri = com.music.bitchord.data.AccountAvatarCache.ensureCached(
+                    accountId,
+                    profileId,
+                    remoteThumb,
+                )
+                if (identity == listenerKey() && localUri != null) {
+                    _account.value = _account.value?.copy(thumbnailUrl = localUri)
+                }
+            }
             // A channel picked in the in-app browser arrives as ids and nothing
             // else — the page's `ytcfg` never says what the channel is called.
             // The account menu, asked *as* that channel, answers with its name,
             // which is what the settings row needs to show.
-            if (account != null && _selectedChannelKey.value != null) {
+            if (_selectedChannelKey.value != null) {
                 _selectedChannelName.value = account.name
-                val accountId = _activeAccountId.value
-                val profileId = _activeProfileId.value
                 val session = accountId?.let { id -> authStore.sessions.firstOrNull { it.accountId == id } }
                 val updated = session?.let { saved -> saved.copy(
                     name = account.name, email = account.email,
                     profiles = saved.profiles.map { profile ->
                         if (profile.profileId == profileId) profile.copy(
-                            name = account.name, handle = account.email, avatar = account.thumbnailUrl,
+                            name = account.name, handle = account.email, avatar = remoteThumb,
                         ) else profile
                     },
                 ) }
@@ -3046,9 +3103,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _activeProfileId.value = profile.profileId
             _selectedChannelKey.value = profile.profileId
             _selectedChannelName.value = account.name
-            _account.value = account
+            val existingLocalAvatar = com.music.bitchord.data.AccountAvatarCache.cachedUri(accountId, profile.profileId)
+            val remoteThumb = account.thumbnailUrl
+            _account.value = account.copy(thumbnailUrl = existingLocalAvatar ?: remoteThumb)
             _channels.value = emptyList()
             _signedIn.value = true
+            if (!remoteThumb.isNullOrBlank()) {
+                viewModelScope.launch {
+                    val localUri = com.music.bitchord.data.AccountAvatarCache.ensureCached(
+                        accountId,
+                        profile.profileId,
+                        remoteThumb,
+                    )
+                    if (localUri != null && _activeAccountId.value == accountId && _activeProfileId.value == profile.profileId) {
+                        _account.value = _account.value?.copy(thumbnailUrl = localUri)
+                    }
+                }
+            }
 
             // Every resolver verdict and personalised page belongs to the
             // identity that was active before validation succeeded.
@@ -3110,6 +3181,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun removeAccount(accountId: String) {
         val fallback = authStore.removeAccount(accountId)
         forgetListenerCache(accountId)
+        com.music.bitchord.data.AccountAvatarCache.clearAccount(accountId)
         _googleAccounts.value = authStore.sessions
         if (fallback == null) { signOut(); return }
         selectProfile(fallback.accountId, fallback.activeProfileId ?: fallback.profiles.firstOrNull()?.profileId ?: return)
@@ -3316,6 +3388,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _playlists.value = cached.playlists
                 _playlistOwned.value = cached.owned
             } else {
+                hydrateCachedAccount()
                 restoreWatchLaterDiskCache(listenerKey())
             }
         }
@@ -3349,6 +3422,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         authStore.signOut()
+        current?.let(com.music.bitchord.data.AccountAvatarCache::clearAccount)
         listenerCache.clear()
         Innertube.cookie = null
         // The mirror image: verdicts reached with a session in hand say nothing

@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
@@ -118,8 +119,9 @@ internal fun FullscreenVideoPlayer(
     loopEnabled: Boolean = false,
     onToggleLoop: (() -> Unit)? = null,
     isLive: Boolean = false,
+    renderVideoSurface: Boolean = true,
 ) {
-    HideSystemBars(true)
+    if (renderVideoSurface) HideSystemBars(true)
     var controlsShown by remember { mutableStateOf(true) }
     // Bumped by every touch on the controls, so the idle timer starts over.
     var touches by remember { mutableIntStateOf(0) }
@@ -152,7 +154,27 @@ internal fun FullscreenVideoPlayer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .then(if (renderVideoSurface) Modifier.background(Color.Black) else Modifier)
+            .pointerInput(Unit) {
+                val exitDownThresholdPx = 56.dp.toPx()
+                var totalDownY = 0f
+                var triggered = false
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        totalDownY = 0f
+                        triggered = false
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (triggered) return@detectVerticalDragGestures
+                        totalDownY += dragAmount
+                        if (totalDownY >= exitDownThresholdPx) {
+                            triggered = true
+                            change.consume()
+                            onExitFullscreen()
+                        }
+                    },
+                )
+            }
             .videoPlayerGestures(
                 enabled = true,
                 onTap = { controlsShown = !controlsShown },
@@ -173,14 +195,25 @@ internal fun FullscreenVideoPlayer(
                 },
             ),
     ) {
-        // Black with a spinner until the picture's first frame lands.
-        if (!rendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
-        MusicVideoSurface(
-            videoId = song.videoId,
-            fit = true,
-            onRenderedChanged = onRenderedChanged,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (renderVideoSurface) {
+            // Show the video thumbnail until the fullscreen TextureView delivers its frame
+            // so entering/exiting fullscreen never flashes pure black.
+            if (!rendered) {
+                val thumbModel = song.thumbnailUrl?.takeIf { it.isNotBlank() } ?: artRequest
+                AsyncImage(
+                    model = thumbModel,
+                    contentDescription = song.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().background(Color.Black),
+                )
+            }
+            MusicVideoSurface(
+                videoId = song.videoId,
+                fit = true,
+                onRenderedChanged = onRenderedChanged,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         if (rendered && isLoading && !controlsShown) {
             Box(

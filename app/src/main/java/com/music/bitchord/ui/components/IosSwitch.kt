@@ -1,15 +1,21 @@
 package com.music.bitchord.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -33,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.theme.LocalMaterialExpressive
 
 /**
  * The iOS 26 switch: a wide green capsule and a white pill of a thumb, which
@@ -67,6 +74,15 @@ fun IosSwitch(
     enabled: Boolean = true,
     @Suppress("UNUSED_PARAMETER") colors: SwitchColors? = null,
 ) {
+    if (LocalMaterialExpressive.current) {
+        ExpressiveSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled,
+        )
+        return
+    }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -138,8 +154,130 @@ fun IosSwitch(
     }
 }
 
+/**
+ * Android 16/17 Material 3 Expressive switch: 52×32dp pill track, 2dp outline
+ * when unchecked, spring-sized thumb (16dp off / 24dp on / 28dp pressed), and
+ * dynamic primary/onPrimary checkmark glyph when checked.
+ * Spatial motion uses gentle damped springs; effects (color/alpha) stay
+ * non-bouncing (`DampingRatioNoBouncy`) per M3E motion specs.
+ */
+@Composable
+private fun ExpressiveSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val position by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 650f),
+        label = "m3eSwitchPos",
+    )
+    val thumbSize by animateDpAsState(
+        targetValue = when {
+            pressed -> M3eThumbPressedSize
+            checked -> M3eThumbCheckedSize
+            else -> M3eThumbUncheckedSize
+        },
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 750f),
+        label = "m3eSwitchThumbSize",
+    )
+    val checkAlpha by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f),
+        label = "m3eSwitchCheckAlpha",
+    )
+    val effectsColorSpec = spring<Color>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f)
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) scheme.primary else scheme.surfaceContainerHighest,
+        animationSpec = effectsColorSpec,
+        label = "m3eSwitchTrack",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) Color.Transparent else scheme.outline,
+        animationSpec = effectsColorSpec,
+        label = "m3eSwitchBorder",
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (checked) scheme.onPrimary else scheme.outline,
+        animationSpec = effectsColorSpec,
+        label = "m3eSwitchThumbColor",
+    )
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+
+    val haptics = rememberHaptics()
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(checked) {
+        if (settled) haptics.play(if (checked) Haptic.ToggleOn else Haptic.ToggleOff)
+        settled = true
+    }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .then(
+                if (onCheckedChange != null) {
+                    Modifier.minimumInteractiveComponentSize().toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .size(M3eTrackWidth, M3eTrackHeight)
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(M3eTrackBorder, borderColor, CircleShape),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    val startCenter = M3eUncheckedInset.toPx() + M3eThumbUncheckedSize.toPx() / 2f
+                    val endCenter = M3eTrackWidth.toPx() - M3eCheckedInset.toPx() - M3eThumbCheckedSize.toPx() / 2f
+                    val centerX = startCenter + (endCenter - startCenter) * position
+                    val x = centerX - thumbSize.toPx() / 2f
+                    translationX = if (ltr) x else (M3eTrackWidth.toPx() - thumbSize.toPx() - x)
+                }
+                .size(thumbSize)
+                .clip(CircleShape)
+                .background(thumbColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checkAlpha > 0.01f) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier
+                        .size(M3eCheckIconSize)
+                        .graphicsLayer { alpha = checkAlpha },
+                )
+            }
+        }
+    }
+}
+
 private val TrackWidth = 64.dp
 private val TrackHeight = 28.dp
 private val ThumbWidth = 40.dp
 private val ThumbHeight = 24.dp
 private val ThumbPadding = 2.dp
+
+private val M3eTrackWidth = 52.dp
+private val M3eTrackHeight = 32.dp
+private val M3eTrackBorder = 2.dp
+private val M3eThumbUncheckedSize = 16.dp
+private val M3eThumbCheckedSize = 24.dp
+private val M3eThumbPressedSize = 28.dp
+private val M3eUncheckedInset = 8.dp
+private val M3eCheckedInset = 4.dp
+private val M3eCheckIconSize = 16.dp
