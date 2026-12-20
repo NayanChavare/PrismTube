@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1532,29 +1533,32 @@ private fun WatchCollaboratorsDialog(
     onSelect: (WatchChannel) -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
+        val colorScheme = MaterialTheme.colorScheme
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = Color(0xFF18181E),
-            contentColor = Color.White,
+            shape = RoundedCornerShape(28.dp),
+            color = colorScheme.surfaceContainerHigh,
+            contentColor = colorScheme.onSurface,
+            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.35f)),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "Channels",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(
                             Icons.Rounded.Close,
                             contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -1562,8 +1566,8 @@ private fun WatchCollaboratorsDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colorScheme.surfaceContainerHighest)
                             .clickable { onSelect(ch) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1580,7 +1584,7 @@ private fun WatchCollaboratorsDialog(
                             Text(
                                 text = ch.name,
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White,
+                                color = colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1588,7 +1592,7 @@ private fun WatchCollaboratorsDialog(
                                 Text(
                                     text = sub,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.65f),
+                                    color = colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

@@ -401,6 +401,7 @@ fun MiniPlayer(
     // a pill instead of a rounded rectangle. Same idiom as [FloatingBottomBar]
     // directly below it, so the two shapes are the same family.
     val shape = RoundedCornerShape(percent = 50)
+    val tintSurface = LocalGlassTintOverride.current?.tint ?: MaterialTheme.colorScheme.surface
     val interactive = accessoryAlpha >= 0.25f
     Box(
         modifier = modifier
@@ -430,11 +431,11 @@ fun MiniPlayer(
             .clip(shape)
             .then(
                 if (reduceDynamicBlur) {
-                    Modifier.background(MaterialTheme.colorScheme.surface)
+                    Modifier.background(tintSurface)
                 } else {
                     Modifier.optimizedHazeEffect(
                         state = hazeState,
-                        style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                        style = HazeMaterials.thin(tintSurface),
                     )
                 },
             )

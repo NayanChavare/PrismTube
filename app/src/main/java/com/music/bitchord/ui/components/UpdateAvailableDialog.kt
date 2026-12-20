@@ -27,14 +27,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.halilibo.richtext.markdown.Markdown
 import com.halilibo.richtext.ui.RichTextStyle
 import com.halilibo.richtext.ui.material3.RichText
+import com.halilibo.richtext.ui.string.RichTextStringStyle
 import com.music.bitchord.R
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.settings.AppSettings
@@ -230,8 +233,23 @@ fun UpdateAvailableDialog(
                         // Column.background(...), not a Surface, so without
                         // this the notes render at LocalContentColor's black
                         // default regardless of theme.
+                        // RichText's default linkStyle is hardcoded Color.Blue,
+                        // which disappears against dark frosted glass. Match the
+                        // dialog's theme primary accent so links stay legible in
+                        // both Material 3 Expressive and Original themes.
+                        val linkColor = MaterialTheme.colorScheme.primary
+                        val richTextStyle = remember(linkColor) {
+                            RichTextStyle.Default.copy(
+                                stringStyle = RichTextStringStyle(
+                                    linkStyle = SpanStyle(
+                                        color = linkColor,
+                                        textDecoration = TextDecoration.Underline,
+                                    ),
+                                ),
+                            )
+                        }
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                            RichText(style = RichTextStyle.Default) {
+                            RichText(style = richTextStyle) {
                                 Markdown(notes)
                             }
                         }

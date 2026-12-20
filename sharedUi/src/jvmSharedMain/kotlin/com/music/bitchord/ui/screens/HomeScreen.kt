@@ -240,6 +240,74 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     currentSong: Song?,
     isPlaying: Boolean,
 ) {
+    // Consecutive headerless VIDEO shelves (e.g. paginated Home continuations)
+    // must flow into one continuous multi-column grid; chunking per shelf pads
+    // every trailing row with empty Spacers and leaves gaps mid-feed.
+    val pendingVideos = mutableListOf<Pair<ShelfItem, String>>()
+    var videoGroupIndex = 0
+    fun flushPendingVideos() {
+        if (pendingVideos.isEmpty()) return
+        val group = videoGroupIndex++
+        val entries = pendingVideos.toList()
+        pendingVideos.clear()
+        if (videoColumns <= 1) {
+            items(
+                count = entries.size,
+                key = { i ->
+                    val item = entries[i].first
+                    "yt-video:$group:$i:${item.videoId ?: item.title}"
+                },
+            ) { i ->
+                val (item, shelfTitle) = entries[i]
+                val isCurrent = currentSong != null && item.videoId == currentSong.videoId
+                YouTubeVideoFeedCard(
+                    item = item,
+                    onClick = { onItemClick(item, shelfTitle) },
+                    onLongPress = onItemLongPress?.let { { it(item) } },
+                    onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
+                    isCurrent = isCurrent,
+                    isPlaying = isCurrent && isPlaying,
+                    modifier = Modifier.padding(bottom = 18.dp),
+                )
+            }
+        } else {
+            val rows = entries.chunked(videoColumns)
+            items(
+                count = rows.size,
+                key = { rowIdx -> "yt-grid:$group:$rowIdx:${rows[rowIdx].firstOrNull()?.first?.videoId.orEmpty()}" },
+            ) { rowIdx ->
+                val rowItems = rows[rowIdx]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PAGE_GUTTER)
+                        .padding(bottom = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    for (col in 0 until videoColumns) {
+                        val entry = rowItems.getOrNull(col)
+                        if (entry != null) {
+                            val (item, shelfTitle) = entry
+                            val isCurrent = currentSong != null && item.videoId == currentSong.videoId
+                            YouTubeVideoFeedCard(
+                                item = item,
+                                onClick = { onItemClick(item, shelfTitle) },
+                                onLongPress = onItemLongPress?.let { { it(item) } },
+                                onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                horizontalMargin = 0.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     shelves.forEachIndexed { index, shelf ->
         // Regular YouTube video feeds render as responsive 16:9 vertical cards (1 col on phone, 2-3 cols on tablet).
         if (shelf.layout == ShelfLayout.VIDEO) {
@@ -247,63 +315,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                 !shelf.title.equals("YouTube Home", ignoreCase = true) &&
                 !shelf.title.equals("Subscriptions", ignoreCase = true)
             if (showHeader) {
+                flushPendingVideos()
                 item(key = "yt-header:${shelf.title}:$index") {
                     SectionHeader(title = shelf.title, subtitle = shelf.subtitle)
                 }
             }
-            if (videoColumns <= 1) {
-                items(
-                    items = shelf.items,
-                    key = { item -> "yt-video:$index:${item.videoId ?: item.title}" },
-                ) { item ->
-                    val isCurrent = currentSong != null && item.videoId == currentSong.videoId
-                    YouTubeVideoFeedCard(
-                        item = item,
-                        onClick = { onItemClick(item, shelf.title) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
-                        isCurrent = isCurrent,
-                        isPlaying = isCurrent && isPlaying,
-                        modifier = Modifier.padding(bottom = 18.dp),
-                    )
-                }
-            } else {
-                val rows = shelf.items.chunked(videoColumns)
-                items(
-                    count = rows.size,
-                    key = { rowIdx -> "yt-grid:$index:$rowIdx:${rows[rowIdx].firstOrNull()?.videoId.orEmpty()}" },
-                ) { rowIdx ->
-                    val rowItems = rows[rowIdx]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PAGE_GUTTER)
-                            .padding(bottom = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        for (col in 0 until videoColumns) {
-                            val item = rowItems.getOrNull(col)
-                            if (item != null) {
-                                val isCurrent = currentSong != null && item.videoId == currentSong.videoId
-                                YouTubeVideoFeedCard(
-                                    item = item,
-                                    onClick = { onItemClick(item, shelf.title) },
-                                    onLongPress = onItemLongPress?.let { { it(item) } },
-                                    onChannelClick = onChannelClick?.takeIf { !item.channelId.isNullOrBlank() }?.let { { it(item) } },
-                                    isCurrent = isCurrent,
-                                    isPlaying = isCurrent && isPlaying,
-                                    horizontalMargin = 0.dp,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
+            shelf.items.forEach { pendingVideos += it to shelf.title }
+            if (showHeader) {
+                flushPendingVideos()
             }
             return@forEachIndexed
         }
+        flushPendingVideos()
         item(key = shelf.title + index) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
             // Listen again and Quick picks are lists on the web player, as
@@ -329,6 +352,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             }
         }
     }
+    flushPendingVideos()
 }
 
 /** The same four-rows-per-page treatment used by an artist's Top songs. */
