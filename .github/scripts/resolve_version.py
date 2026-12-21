@@ -83,7 +83,7 @@ def resolve_release(
         hotfix_label = ""
         version_name = ".".join(str(p) for p in parts)
     elif is_hotfix:
-        hotfix_num, hotfix_label = normalize_hotfix(raw_hotfix) if raw_hotfix.strip() else (1, "hotfix1")
+        hotfix_num, hotfix_label = normalize_hotfix(raw_hotfix) if raw_hotfix.strip() else (0, "")
         version_name = f"{major}.{minor}.{patch}" if len(raw_version.strip().lstrip("vV").split(".")) >= 3 else ver
     else:
         hotfix_num, hotfix_label = 0, ""

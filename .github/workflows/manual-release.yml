@@ -14,7 +14,7 @@ on:
         default: false
         type: boolean
       hotfix_version:
-        description: 'Hotfix suffix/number when hotfix is checked (e.g. 1 or hotfix1; defaults to hotfix1)'
+        description: 'Optional suffix if you want one appended (leave blank for plain version like v4.0.1)'
         required: false
         default: ''
         type: string
