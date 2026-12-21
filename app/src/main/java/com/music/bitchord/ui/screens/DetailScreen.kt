@@ -10,9 +10,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
@@ -1361,20 +1363,29 @@ private fun ActionPill(
     filled: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
+    palette: ArtworkPalette? = null,
 ) {
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
     val haptics = rememberHaptics()
-    val content = if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
+    val content = when {
+        palette != null && filled -> if (palette.accent.luminance() > 0.45f) Color(0xFF141414) else Color.White
+        palette != null -> palette.onBackground
+        filled -> Color.Black
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     Row(
         modifier = modifier
             .height(size)
             .clip(CircleShape)
             .then(
-                if (filled) {
-                    Modifier.background(Color.White)
-                } else {
-                    Modifier
+                when {
+                    palette != null && filled -> Modifier.background(palette.accent)
+                    palette != null -> Modifier
+                        .background(palette.elevated, CircleShape)
+                        .border(0.75.dp, palette.divider, CircleShape)
+                    filled -> Modifier.background(Color.White)
+                    else -> Modifier
                         .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
                         .liquidGlassRim(CircleShape)
                         .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
@@ -2215,7 +2226,7 @@ private fun YouTubeChannelContent(
                         .padding(horizontal = PAGE_GUTTER)
                         .height(if (maxWidth >= 600.dp) 180.dp else 110.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(palette.elevated),
                 )
                 Spacer(Modifier.height(14.dp))
             }
@@ -2236,20 +2247,20 @@ private fun YouTubeChannelContent(
                         modifier = Modifier
                             .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                            .background(palette.elevated),
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            .background(palette.accent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = page.title.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = palette.accent,
                         )
                     }
                 }
@@ -2281,6 +2292,7 @@ private fun YouTubeChannelContent(
         }
 
         item(key = "ch-actions") {
+            val onAccent = if (palette.accent.luminance() > 0.45f) Color(0xFF141414) else Color.White
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2291,11 +2303,8 @@ private fun YouTubeChannelContent(
                 page.subscription?.let { sub ->
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (sub.subscribed) {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-                        } else {
-                            MaterialTheme.colorScheme.onBackground
-                        },
+                        color = if (sub.subscribed) palette.elevated else palette.accent,
+                        border = if (sub.subscribed) BorderStroke(0.75.dp, palette.divider) else null,
                         modifier = Modifier
                             .height(40.dp)
                             .clip(RoundedCornerShape(50))
@@ -2310,11 +2319,7 @@ private fun YouTubeChannelContent(
                             Text(
                                 text = if (sub.subscribed) "Subscribed" else stringResource(R.string.subscribe),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (sub.subscribed) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.background
-                                },
+                                color = if (sub.subscribed) palette.onBackground else onAccent,
                             )
                         }
                     }
@@ -2326,6 +2331,7 @@ private fun YouTubeChannelContent(
                         onClick = { onPlay(songs) },
                         filled = page.subscription == null,
                         size = 40.dp,
+                        palette = palette,
                     )
                     ActionPill(
                         icon = BitChordIcons.Shuffle,
@@ -2333,12 +2339,14 @@ private fun YouTubeChannelContent(
                         onClick = { onShuffle(songs) },
                         filled = false,
                         size = 40.dp,
+                        palette = palette,
                     )
                 }
             }
         }
 
         item(key = "ch-tabs") {
+            val onAccent = if (palette.accent.luminance() > 0.45f) Color(0xFF141414) else Color.White
             LazyRow(
                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2350,11 +2358,8 @@ private fun YouTubeChannelContent(
                     val selected = tab == activeTab
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onBackground
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                        },
+                        color = if (selected) palette.accent else palette.elevated.copy(alpha = 0.85f),
+                        border = if (selected) null else BorderStroke(0.75.dp, palette.divider),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable { selectedTab = index },
@@ -2362,11 +2367,7 @@ private fun YouTubeChannelContent(
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.background
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
+                            color = if (selected) onAccent else palette.onBackground,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
@@ -2404,6 +2405,7 @@ private fun YouTubeChannelContent(
                                     onLongPress = { onSongLongPress(song) },
                                     isCurrent = isCurrent,
                                     isPlaying = isCurrent && isPlaying,
+                                    palette = palette,
                                     modifier = Modifier.padding(bottom = 18.dp),
                                 )
                             }
@@ -2442,6 +2444,7 @@ private fun YouTubeChannelContent(
                                                 isCurrent = isCurrent,
                                                 isPlaying = isCurrent && isPlaying,
                                                 horizontalMargin = 0.dp,
+                                                palette = palette,
                                                 modifier = Modifier.weight(1f),
                                             )
                                         } else {

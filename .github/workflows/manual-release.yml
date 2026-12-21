@@ -144,46 +144,63 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CUSTOM_NOTES: ${{ inputs.release_notes }}
           CHANGELOG_GENERATED: ${{ steps.changelog.outputs.generated }}
+          IS_HOTFIX: ${{ steps.meta.outputs.is_hotfix }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          TARGET: ${{ steps.meta.outputs.target_sha }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
-          TARGET="${{ steps.meta.outputs.target_sha }}"
           FLAGS=""
-          if [ "${{ steps.meta.outputs.is_prerelease }}" = "true" ]; then
+          if [ "$IS_PRERELEASE" = "true" ]; then
             FLAGS="$FLAGS --prerelease"
+          fi
+          if [ "$IS_HOTFIX" = "true" ]; then
+            RELEASE_TITLE="PrismTube $TAG (Hotfix)"
+            HOTFIX_BANNER="> **Hotfix Release** — Targeted fix release for PrismTube \`$TAG\`."
+          else
+            RELEASE_TITLE="PrismTube $TAG"
+            HOTFIX_BANNER=""
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/*.apk --clobber
           elif [ "$CHANGELOG_GENERATED" = "true" ] && [ -s release-changelog.md ]; then
             {
+              if [ -n "$HOTFIX_BANNER" ]; then
+                printf '%s\n\n' "$HOTFIX_BANNER"
+              fi
               if [ -n "$CUSTOM_NOTES" ]; then
                 printf '%s\n\n' "$CUSTOM_NOTES"
               fi
               cat release-changelog.md
             } > release-notes.md
             gh release create "$TAG" release-assets/*.apk \
-              --title "PrismTube $TAG" \
+              --title "$RELEASE_TITLE" \
               --target "$TARGET" \
               --notes-file release-notes.md \
               $FLAGS
-          elif [ -n "$CUSTOM_NOTES" ]; then
+          elif [ -n "$CUSTOM_NOTES" ] || [ -n "$HOTFIX_BANNER" ]; then
             AUTO_NOTES=$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
               -f tag_name="$TAG" \
               -f target_commitish="$TARGET" \
               -q .body 2>/dev/null || true)
             {
-              printf '%s\n' "$CUSTOM_NOTES"
+              if [ -n "$HOTFIX_BANNER" ]; then
+                printf '%s\n\n' "$HOTFIX_BANNER"
+              fi
+              if [ -n "$CUSTOM_NOTES" ]; then
+                printf '%s\n\n' "$CUSTOM_NOTES"
+              fi
               if [ -n "$AUTO_NOTES" ]; then
-                printf '\n%s\n' "$AUTO_NOTES"
+                printf '%s\n' "$AUTO_NOTES"
               fi
             } > release-notes.md
             gh release create "$TAG" release-assets/*.apk \
-              --title "PrismTube $TAG" \
+              --title "$RELEASE_TITLE" \
               --target "$TARGET" \
               --notes-file release-notes.md \
               $FLAGS
           else
             gh release create "$TAG" release-assets/*.apk \
-              --title "PrismTube $TAG" \
+              --title "$RELEASE_TITLE" \
               --target "$TARGET" \
               --generate-notes \
               $FLAGS

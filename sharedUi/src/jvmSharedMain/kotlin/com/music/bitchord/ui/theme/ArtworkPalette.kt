@@ -323,69 +323,92 @@ internal fun topBandScrimAlpha(artworkLuminance: Float?): Float {
 private const val PLAYER_STATUS_SCRIM_MIN_ALPHA = 0.16f
 private const val PLAYER_STATUS_SCRIM_MAX_ALPHA = 0.65f
 
-private fun Seed.toPalette(dark: Boolean): ArtworkPalette = if (dark) {
-    ArtworkPalette(
-        // Deep enough that white body text clears contrast on any sleeve, but
-        // not so deep the hue is gone — the whole point is that the page is
-        // recognisably *this* record's colour.
-        background = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
-            lightness = { 0.13f },
-        ),
-        // Follows the edge's own brightness within a band that stays clear of
-        // white body text at the top and of [background] at the bottom: a
-        // sleeve that ends dark hands over almost invisibly, one that ends
-        // bright leaves a page that is visibly lit from under the artwork.
-        wash = edge.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.18f, maximum = 0.58f) },
-            lightness = { it.coerceIn(0.14f, 0.24f) },
-        ),
-        elevated = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
-            lightness = { 0.22f },
-        ),
-        accent = vibrant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
-            lightness = { it.coerceIn(0.62f, 0.78f) },
-        ),
-        onBackground = Color.White,
-        // A pale tint of the page's own hue rather than a translucent white —
-        // Apple Music's secondary lines are the sleeve's colour, lifted, so a
-        // blue record's credits read light blue on its blue page. Bright
-        // enough that it still clears contrast on [background].
-        onBackgroundVariant = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.50f) },
-            lightness = { 0.80f },
-        ),
-        divider = Color.White.copy(alpha = 0.12f),
-    )
-} else {
-    ArtworkPalette(
-        background = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
-            lightness = { 0.91f },
-        ),
-        wash = edge.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.12f, maximum = 0.46f) },
-            lightness = { it.coerceIn(0.78f, 0.90f) },
-        ),
-        elevated = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
-            lightness = { 0.83f },
-        ),
-        accent = vibrant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
-            lightness = { it.coerceIn(0.30f, 0.44f) },
-        ),
-        onBackground = Color.Black,
-        // The same hue taken down rather than up, for the pale page.
-        onBackgroundVariant = dominant.withHsl(
-            saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.55f) },
-            lightness = { 0.34f },
-        ),
-        divider = Color.Black.copy(alpha = 0.10f),
-    )
+private fun Seed.toPalette(dark: Boolean): ArtworkPalette {
+    val surface = resolveSurfaceSeed(dominant, vibrant)
+    return if (dark) {
+        ArtworkPalette(
+            // Deep enough that white body text clears contrast on any sleeve, but
+            // not so deep the hue is gone — the whole point is that the page is
+            // recognisably *this* record's colour.
+            background = surface.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
+                lightness = { 0.13f },
+            ),
+            // Follows the edge's own brightness within a band that stays clear of
+            // white body text at the top and of [background] at the bottom: a
+            // sleeve that ends dark hands over almost invisibly, one that ends
+            // bright leaves a page that is visibly lit from under the artwork.
+            wash = edge.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.18f, maximum = 0.58f) },
+                lightness = { it.coerceIn(0.14f, 0.24f) },
+            ),
+            elevated = surface.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.20f, maximum = 0.62f) },
+                lightness = { 0.22f },
+            ),
+            accent = vibrant.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
+                lightness = { it.coerceIn(0.62f, 0.78f) },
+            ),
+            onBackground = Color.White,
+            // A pale tint of the page's own hue rather than a translucent white —
+            // Apple Music's secondary lines are the sleeve's colour, lifted, so a
+            // blue record's credits read light blue on its blue page. Bright
+            // enough that it still clears contrast on [background].
+            onBackgroundVariant = surface.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.50f) },
+                lightness = { 0.80f },
+            ),
+            divider = Color.White.copy(alpha = 0.12f),
+        )
+    } else {
+        ArtworkPalette(
+            background = surface.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
+                lightness = { 0.91f },
+            ),
+            wash = edge.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.12f, maximum = 0.46f) },
+                lightness = { it.coerceIn(0.78f, 0.90f) },
+            ),
+            elevated = surface.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.14f, maximum = 0.50f) },
+                lightness = { 0.83f },
+            ),
+            accent = vibrant.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.55f, maximum = 1f) },
+                lightness = { it.coerceIn(0.30f, 0.44f) },
+            ),
+            onBackground = Color.Black,
+            // The same hue taken down rather than up, for the pale page.
+            onBackgroundVariant = surface.withHsl(
+                saturation = { adaptedArtworkSaturation(it, minimum = 0.22f, maximum = 0.55f) },
+                lightness = { 0.34f },
+            ),
+            divider = Color.Black.copy(alpha = 0.10f),
+        )
+    }
 }
+
+/**
+ * Picks [vibrant] to tint page surfaces when [dominant] is neutral (e.g. a
+ * black-background logo with a strongly colored mark like Netflix) so the
+ * page background matches its accent rather than collapsing to flat grey.
+ * Truly monochrome artwork stays neutral because [vibrant] also falls below
+ * [SURFACE_FALLBACK_VIBRANT_SAT].
+ */
+internal fun resolveSurfaceSeed(dominant: Color, vibrant: Color): Color {
+    val dominantHsl = FloatArray(3).also { ColorUtils.colorToHSL(dominant.toArgb(), it) }
+    val vibrantHsl = FloatArray(3).also { ColorUtils.colorToHSL(vibrant.toArgb(), it) }
+    return if (dominantHsl[1] < CHROMATIC_SATURATION_THRESHOLD && vibrantHsl[1] >= SURFACE_FALLBACK_VIBRANT_SAT) {
+        vibrant
+    } else {
+        dominant
+    }
+}
+
+/** Minimum saturation required for [vibrant] to stand in for a neutral [dominant] surface seed. */
+private const val SURFACE_FALLBACK_VIBRANT_SAT = 0.35f
 
 /**
  * Keeps neutral artwork neutral instead of inventing a hue for it.

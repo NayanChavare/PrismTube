@@ -3,6 +3,7 @@ package com.music.bitchord.ui.screens
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.AppUi
+import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.DrawableResource
@@ -549,6 +550,7 @@ fun YouTubeVideoFeedCard(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     horizontalMargin: androidx.compose.ui.unit.Dp = PAGE_GUTTER,
+    palette: ArtworkPalette? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -564,7 +566,7 @@ fun YouTubeVideoFeedCard(
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(14.dp))
                 .thumbnailBorder(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(palette?.elevated ?: MaterialTheme.colorScheme.surfaceVariant),
         ) {
             AsyncImage(
                 model = item.thumbnailUrl,
@@ -609,18 +611,18 @@ fun YouTubeVideoFeedCard(
                     model = resolvedAvatar,
                     contentDescription = channelLabel,
                     contentScale = ContentScale.Crop,
-                    modifier = avatarMod.background(MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = avatarMod.background(palette?.elevated ?: MaterialTheme.colorScheme.surfaceVariant),
                 )
                 Spacer(Modifier.width(12.dp))
             } else if (channelLabel.isNotBlank()) {
                 Box(
-                    modifier = avatarMod.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    modifier = avatarMod.background((palette?.accent ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = channelLabel.first().uppercaseChar().toString(),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = palette?.accent ?: MaterialTheme.colorScheme.primary,
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -629,7 +631,7 @@ fun YouTubeVideoFeedCard(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = palette?.onBackground ?: MaterialTheme.colorScheme.onBackground,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -638,7 +640,7 @@ fun YouTubeVideoFeedCard(
                     Text(
                         text = localizeCardSubtitle(item.subtitle),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = palette?.onBackgroundVariant ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )

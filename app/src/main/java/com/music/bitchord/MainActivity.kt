@@ -3157,6 +3157,7 @@ private fun BitChordApp(
                                     }
                                 }
                             }
+                            val detailIconTint = chromeGlassTint.onTint ?: MaterialTheme.colorScheme.onSurface
                             if (isReleaseDetail && detail != null) {
                                 val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
                                 if (releaseSongs.isNotEmpty()) {
@@ -3166,7 +3167,7 @@ private fun BitChordApp(
                                             contentDescription = stringResource(
                                                 if (detailSearching) R.string.close_search else R.string.search_this_list,
                                             ),
-                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            tint = detailIconTint,
                                         )
                                     }
                                 }
@@ -3176,7 +3177,7 @@ private fun BitChordApp(
                                     Icon(
                                         Icons.Rounded.Sort,
                                         contentDescription = stringResource(R.string.sort_songs),
-                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        tint = detailIconTint,
                                     )
                                 }
                                 if (releaseSongs.isNotEmpty()) {
@@ -3204,7 +3205,7 @@ private fun BitChordApp(
                                         Icon(
                                             Icons.Rounded.MoreHoriz,
                                             contentDescription = stringResource(R.string.more),
-                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            tint = detailIconTint,
                                         )
                                     }
                                 }
@@ -3227,7 +3228,7 @@ private fun BitChordApp(
                                     Icon(
                                         Icons.Rounded.IosShare,
                                         contentDescription = stringResource(R.string.share),
-                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        tint = detailIconTint,
                                     )
                                 }
                             }
