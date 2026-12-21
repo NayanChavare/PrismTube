@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.model.AudioTrackOption
@@ -683,6 +686,7 @@ internal fun VideoQualitySheet(
                     name = "Playback speed",
                     detail = formatPlaybackSpeed(playbackSpeed),
                     active = false,
+                    isAction = true,
                 ) {
                     onDismiss()
                     onOpenSpeed()
@@ -693,6 +697,7 @@ internal fun VideoQualitySheet(
                     name = "Audio track",
                     detail = currentAudioLabel ?: "Original",
                     active = false,
+                    isAction = true,
                 ) {
                     onDismiss()
                     onOpenAudioTrack()
@@ -769,7 +774,7 @@ fun VideoAudioTracksSheet(
                 Text(
                     text = "Only original audio is available for this video",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                 )
             } else {
@@ -860,7 +865,7 @@ fun VideoCaptionsSheet(
                 Text(
                     text = "No captions available for this video",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                 )
             } else {
@@ -879,15 +884,39 @@ fun VideoCaptionsSheet(
     }
 }
 
-/** One row of [VideoQualitySheet], drawn as the audio output drawer draws an output. */
+/** One row of [VideoQualitySheet] and sibling player sheets, styled with Material 3 Expressive frosted glass. */
 @Composable
-private fun QualityRow(name: String, detail: String?, active: Boolean, onSelect: () -> Unit) {
+private fun QualityRow(
+    name: String,
+    detail: String?,
+    active: Boolean,
+    isAction: Boolean = false,
+    onSelect: () -> Unit,
+) {
     val haptics = rememberHaptics()
+    val scheme = MaterialTheme.colorScheme
+    val rowBg = if (active) {
+        lerp(scheme.primaryContainer, scheme.primary, 0.14f).copy(alpha = 0.80f)
+    } else {
+        scheme.surfaceContainerHighest.copy(alpha = 0.38f)
+    }
+    val rowBorder = if (active) {
+        scheme.primary.copy(alpha = 0.34f)
+    } else {
+        scheme.outlineVariant.copy(alpha = 0.24f)
+    }
+    val labelColor = if (active) scheme.onPrimaryContainer else scheme.onSurface
+    val detailColor = if (active) {
+        scheme.onPrimaryContainer.copy(alpha = 0.78f)
+    } else {
+        scheme.onSurfaceVariant
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ROW_SHAPE)
-            .background(Color.White.copy(alpha = if (active) 0.12f else 0.06f))
+            .background(rowBg)
+            .border(if (active) 1.dp else 0.5.dp, rowBorder, ROW_SHAPE)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -903,7 +932,7 @@ private fun QualityRow(name: String, detail: String?, active: Boolean, onSelect:
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = Color.White.copy(alpha = if (active) 1f else 0.85f),
+            color = labelColor,
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
@@ -911,16 +940,22 @@ private fun QualityRow(name: String, detail: String?, active: Boolean, onSelect:
             Text(
                 text = detail,
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.55f),
+                color = detailColor,
                 modifier = Modifier.padding(horizontal = 10.dp),
             )
         }
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            if (active) {
-                Icon(
+            when {
+                active -> Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = scheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+                isAction -> Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
             }

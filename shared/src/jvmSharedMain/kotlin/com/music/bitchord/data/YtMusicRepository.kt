@@ -1102,15 +1102,15 @@ object YtMusicRepository {
      * first response. The rest arrives behind a page that is by then already
      * being read — see [moreSongs].
      */
-    suspend fun browseSongs(browseId: String): Result<SongPage> = call("browse:$browseId") {
+    suspend fun browseSongs(browseId: String, seedVideoId: String? = null): Result<SongPage> = call("browse:$browseId") {
         if (com.music.bitchord.data.model.isMixPlaylistId(browseId)) {
             val mixId = browseId.removePrefix("VL")
             val webMix = runCatching {
-                InnertubeParser.parseWebPlaylistSongs(Innertube.webNextPlaylist(mixId))
+                InnertubeParser.parseWebPlaylistSongs(Innertube.webNextPlaylist(mixId, videoId = seedVideoId))
             }.getOrDefault(emptyList())
             val mixSongs = webMix.ifEmpty {
                 runCatching {
-                    InnertubeParser.parseWatchQueue(Innertube.nextPlaylist(mixId), preferVideo = true)
+                    InnertubeParser.parseWatchQueue(Innertube.nextPlaylist(mixId, videoId = seedVideoId), preferVideo = true)
                 }.getOrDefault(emptyList())
             }.map { song ->
                 song.copy(
@@ -1547,13 +1547,17 @@ object YtMusicRepository {
      * Fetches a regular YouTube channel (`UC...`) via `WEB` Videos tab
      * (`EgZ2aWRlb3PyBgQKAjoA`), falling back to channel landing + YT Music if needed.
      */
+    private const val ARTIST_PAGE_CACHE_TTL_MS = 300_000L
+    private const val ARTIST_PAGE_CACHE_MAX = 16
+
     suspend fun artistPage(
         browseId: String,
         onInitial: ((ArtistPage) -> Unit)? = null,
+        onVideosReady: ((ArtistPage) -> Unit)? = null,
     ): Result<ArtistPage> = call("artist:$browseId") {
         val now = MonotonicClock.nowMs()
         artistPageCache[browseId]?.let { (cached, at) ->
-            if (now - at <= 60_000L) {
+            if (now - at <= ARTIST_PAGE_CACHE_TTL_MS) {
                 cached.moreSongsContinuation?.let { webContinuationTokens += it }
                 return@call cached
             }
@@ -1565,7 +1569,11 @@ object YtMusicRepository {
                     InnertubeParser.parseWebChannelPage(
                         Innertube.webBrowse(browseId, params = "EgZ2aWRlb3PyBgQKAjoA"),
                         browseId,
-                    )
+                    ).also { parsed ->
+                        if (onVideosReady != null && parsed.songs.isNotEmpty()) {
+                            onVideosReady(parsed)
+                        }
+                    }
                 }.getOrNull()
             }
             val landingDeferred = async {
@@ -1573,6 +1581,14 @@ object YtMusicRepository {
                     val landingJson = Innertube.webBrowse(browseId)
                     InnertubeParser.parseWebChannelPage(landingJson, browseId)
                         .copy(sections = InnertubeParser.parseWebHome(landingJson, "Home"))
+                        .also { parsed ->
+                            if (onInitial != null &&
+                                (parsed.name != null || parsed.bannerUrl != null ||
+                                    parsed.sections.isNotEmpty() || parsed.songs.isNotEmpty())
+                            ) {
+                                onInitial(parsed)
+                            }
+                        }
                 }.getOrNull()
             }
             val playlistsDeferred = async {
@@ -1590,15 +1606,7 @@ object YtMusicRepository {
                     )
                 }.getOrDefault(emptyList())
             }
-            // Emit the landing header + Home shelves immediately instead of blocking
-            // the channel screen behind Playlists/Shorts/Videos tabs.
             val landingPage = landingDeferred.await()
-            if (onInitial != null && landingPage != null &&
-                (landingPage.name != null || landingPage.bannerUrl != null ||
-                    landingPage.sections.isNotEmpty() || landingPage.songs.isNotEmpty())
-            ) {
-                onInitial(landingPage)
-            }
             val videosPage = videosDeferred.await()
             val playlists = playlistsDeferred.await()
             val rawShorts = shortsDeferred.await()
@@ -1642,7 +1650,9 @@ object YtMusicRepository {
                 InnertubeParser.parseArtistPage(Innertube.browse(browseId))
             }
             merged.moreSongsContinuation?.let { webContinuationTokens += it }
-            if (artistPageCache.size >= 8) artistPageCache.clear()
+            if (artistPageCache.size >= ARTIST_PAGE_CACHE_MAX) {
+                artistPageCache.entries.minByOrNull { it.value.second }?.key?.let { artistPageCache.remove(it) }
+            }
             artistPageCache[browseId] = merged to MonotonicClock.nowMs()
             merged
         }

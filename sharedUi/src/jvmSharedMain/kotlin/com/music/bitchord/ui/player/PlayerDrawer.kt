@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -58,7 +59,7 @@ import com.music.bitchord.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.roundToInt
 
-internal val DRAWER_SHAPE = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+internal val DRAWER_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 /**
  * The widest the drawer itself gets, however wide the window behind it is.
@@ -197,8 +198,12 @@ fun PlayerDrawer(
             enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it },
             exit = slideOutVertically(tween(180)) { it },
         ) {
-        val effectiveShape = if (bottomPadding > 0.dp) RoundedCornerShape(26.dp) else DRAWER_SHAPE
-        val effectiveMaxHeight = if (bottomPadding > 0.dp) minOf(maxHeight, 440.dp) else maxHeight
+        val colorScheme = MaterialTheme.colorScheme
+        val isLight = colorScheme.surface.luminance() >= 0.5f
+        val frostFill = expressivePlayerFrostFill(colorScheme)
+        val frostRim = expressivePlayerFrostRim(colorScheme)
+        val effectiveShape = if (bottomPadding > 0.dp) RoundedCornerShape(28.dp) else DRAWER_SHAPE
+        val effectiveMaxHeight = if (bottomPadding > 0.dp) minOf(maxHeight, 520.dp) else maxHeight
         Column(
             modifier = Modifier
                 .padding(bottom = bottomPadding)
@@ -214,9 +219,14 @@ fun PlayerDrawer(
                 .onSizeChanged { height = it.height }
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .clip(effectiveShape)
-                // The ⋯ menu's frost, so the drawers and the menu read as one
-                // material over the player — see [playerMenuSurface].
-                .playerMenuSurface(effectiveShape, hazeState)
+                // Material 3 Expressive frosted blur matching Android 17 QPR2 glass surfaces.
+                .playerMenuSurface(
+                    shape = effectiveShape,
+                    hazeState = hazeState,
+                    slabAlpha = if (isLight) 0.74f else 0.66f,
+                    fillColor = frostFill,
+                    rimColor = frostRim,
+                )
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
@@ -247,7 +257,7 @@ fun PlayerDrawer(
                     .padding(bottom = 12.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.25f)),
+                    .background(colorScheme.onSurfaceVariant.copy(alpha = 0.42f)),
             )
             Text(
                 text = title,
@@ -255,7 +265,7 @@ fun PlayerDrawer(
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                 ),
-                color = Color.White,
+                color = colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 4.dp, bottom = titleGap),

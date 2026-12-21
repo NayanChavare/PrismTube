@@ -2581,7 +2581,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 partial.subscription
                             }
                             _detailStack.value = _detailStack.value.map {
-                                if (it.browseId == browseId && it.songs is UiState.Loading) {
+                                if (it.browseId == browseId) {
                                     it.copy(
                                         sections = partial.sections.ifEmpty { it.sections },
                                         thumbnailUrl = partial.thumbnailUrl ?: it.thumbnailUrl,
@@ -2592,6 +2592,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                         bannerUrl = partial.bannerUrl ?: it.bannerUrl,
                                         channelHandle = partial.channelHandle ?: it.channelHandle,
                                         videoCountText = partial.videoCountText ?: it.videoCountText,
+                                        subscription = sub ?: it.subscription,
+                                    )
+                                } else {
+                                    it
+                                }
+                            }
+                        },
+                        onVideosReady = { videosPartial ->
+                            val inLocalSubs = _subscribedChannels.value.any { it.channelId == browseId }
+                            val sub = if (inLocalSubs) {
+                                (videosPartial.subscription ?: SubscriptionState(browseId, true)).copy(subscribed = true)
+                            } else {
+                                videosPartial.subscription
+                            }
+                            _detailStack.value = _detailStack.value.map {
+                                if (it.browseId == browseId && it.songs is UiState.Loading) {
+                                    it.copy(
+                                        songs = UiState.Success(videosPartial.songs.withArtwork(thumbnailUrl ?: videosPartial.thumbnailUrl ?: it.thumbnailUrl)),
+                                        thumbnailUrl = videosPartial.thumbnailUrl ?: it.thumbnailUrl,
+                                        title = videosPartial.name ?: it.title,
+                                        description = videosPartial.description ?: it.description,
+                                        subscriberCountText = videosPartial.subscriberCountText ?: it.subscriberCountText,
+                                        bannerUrl = videosPartial.bannerUrl ?: it.bannerUrl,
+                                        channelHandle = videosPartial.channelHandle ?: it.channelHandle,
+                                        videoCountText = videosPartial.videoCountText ?: it.videoCountText,
                                         subscription = sub ?: it.subscription,
                                     )
                                 } else {
@@ -2673,7 +2698,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // failed or empty fetch leaves the downloaded tracks up.
             _detailStack.value = _detailStack.value.map {
                 if (it.browseId == browseId &&
-                    (it.songs is UiState.Loading || (onDevice.isNotEmpty() && state is UiState.Success))
+                    (it.songs is UiState.Loading ||
+                        (onDevice.isNotEmpty() && state is UiState.Success) ||
+                        (resolved == BrowseType.ARTIST && state is UiState.Success))
                 ) {
                     it.copy(
                         songs = state,

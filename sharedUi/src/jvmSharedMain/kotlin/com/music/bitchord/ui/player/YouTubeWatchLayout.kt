@@ -1619,7 +1619,7 @@ fun LinkedDescriptionText(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val linkColor = Color(0xFF6BB5FF)
+    val linkColor = MaterialTheme.colorScheme.primary
     val annotated: AnnotatedString = remember(text, links, linkColor) {
         buildAnnotatedString {
             append(text)

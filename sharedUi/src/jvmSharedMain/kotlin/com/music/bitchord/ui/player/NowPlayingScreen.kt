@@ -23,10 +23,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -374,7 +377,14 @@ fun NowPlayingScreen(
     }
 
     val playerOverlays: @Composable () -> Unit = {
-        val drawerBottomPadding = if (videoFullscreen) 0.dp else bottomInset + 10.dp
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // Keep floating player sheets clear of the bottom nav bar pill even when
+        // bottomInset is halved while the Watch surface is open.
+        val drawerBottomPadding = if (videoFullscreen) {
+            0.dp
+        } else {
+            maxOf(bottomInset + 10.dp, navBarBottom.coerceAtLeast(15.dp) + 74.dp)
+        }
         val currentAudioLabel = selectedAudioTrackId?.let { chosenId ->
             audioTracks.firstOrNull { it.trackId == chosenId }?.displayName
         } ?: audioTracks.firstOrNull { it.isOriginal }?.displayName ?: "Original"

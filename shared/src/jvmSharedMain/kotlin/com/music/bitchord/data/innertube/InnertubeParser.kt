@@ -431,10 +431,12 @@ object InnertubeParser {
 
     /** Parses a regular YouTube `WEB` channel response (Videos tab or landing) into [ArtistPage]. */
     fun parseWebChannelPage(response: JsonObject, requestedId: String): ArtistPage {
-        val pageHeader = collectRenderers(response, "pageHeaderViewModel").firstOrNull()
-        val legacy = collectRenderers(response, "c4TabbedHeaderRenderer").firstOrNull()
-        val metadata = response.o("metadata").o("channelMetadataRenderer")
-            ?: collectRenderers(response, "channelMetadataRenderer").firstOrNull()
+        val directMetadata = response.o("metadata").o("channelMetadataRenderer")
+        val wantedKeys = if (directMetadata == null) CHANNEL_RENDERER_KEYS_WITH_METADATA else CHANNEL_RENDERER_KEYS
+        val buckets = collectRenderersMulti(response, wantedKeys)
+        val pageHeader = buckets["pageHeaderViewModel"]?.firstOrNull()
+        val legacy = buckets["c4TabbedHeaderRenderer"]?.firstOrNull()
+        val metadata = directMetadata ?: buckets["channelMetadataRenderer"]?.firstOrNull()
 
         val channelId = metadata.s("externalId")
             ?: legacy.s("channelId")
@@ -465,8 +467,8 @@ object InnertubeParser {
         val description = metadata.s("description")?.takeIf { it.isNotBlank() }
             ?: pageHeader.o("description").o("descriptionPreviewViewModel").o("description").s("content")
 
-        val subscribeRenderer = collectRenderers(response, "subscribeButtonRenderer").firstOrNull()
-        val subscribeViewModel = collectRenderers(response, "subscribeButtonViewModel").firstOrNull()
+        val subscribeRenderer = buckets["subscribeButtonRenderer"]?.firstOrNull()
+        val subscribeViewModel = buckets["subscribeButtonViewModel"]?.firstOrNull()
         val stateEntityKey = subscribeViewModel?.s("subscribeStateEntityKey")
         val mutations = response.o("frameworkUpdates").o("entityBatchUpdate").a("mutations").orEmpty()
         val entitySubscribed = mutations.firstNotNullOfOrNull { entry ->
@@ -492,7 +494,7 @@ object InnertubeParser {
 
         val seen = HashSet<String>()
         val videos = buildList {
-            for (r in collectRenderers(response, "richItemRenderer")) {
+            for (r in buckets["richItemRenderer"].orEmpty()) {
                 val content = r.o("content")
                 val video = parseWebVideoItem(content.o("videoRenderer"))
                     ?: parseLockupVideoItem(content.o("lockupViewModel"))
@@ -514,8 +516,8 @@ object InnertubeParser {
                     ),
                 )
             }
-            for (rendererName in listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")) {
-                for (r in collectRenderers(response, rendererName)) {
+            for (rendererName in CHANNEL_VIDEO_RENDERER_KEYS) {
+                for (r in buckets[rendererName].orEmpty()) {
                     val v = parseWebVideoItem(r) ?: continue
                     val id = v.videoId ?: continue
                     if (!seen.add(id)) continue
@@ -532,7 +534,7 @@ object InnertubeParser {
                     )
                 }
             }
-            for (r in collectRenderers(response, "lockupViewModel")) {
+            for (r in buckets["lockupViewModel"].orEmpty()) {
                 val v = parseLockupVideoItem(r) ?: continue
                 val id = v.videoId ?: continue
                 if (!seen.add(id)) continue
@@ -682,7 +684,7 @@ object InnertubeParser {
     /** Parses videos from a regular YouTube `WEB` playlist (`playlistVideoRenderer` / `lockupViewModel`). */
     fun parseWebPlaylistSongs(response: JsonObject): List<Song> {
         val seen = HashSet<String>()
-        return buildList {
+        val playlistRows = buildList {
             for (r in collectRenderers(response, "playlistVideoRenderer")) {
                 val videoId = r.s("videoId") ?: continue
                 if (!seen.add(videoId)) continue
@@ -700,23 +702,6 @@ object InnertubeParser {
                         durationText = duration,
                         isVideo = true,
                         setVideoId = r.s("setVideoId"),
-                    ),
-                )
-            }
-            for (r in collectRenderers(response, "lockupViewModel")) {
-                val item = parseLockupVideoItem(r) ?: continue
-                val id = item.videoId ?: continue
-                if (!seen.add(id)) continue
-                add(
-                    Song(
-                        videoId = id,
-                        title = item.title,
-                        artist = item.subtitle,
-                        thumbnailUrl = item.thumbnailUrl,
-                        durationText = item.durationText,
-                        artistId = item.channelId,
-                        channelAvatarUrl = item.channelAvatarUrl,
-                        isVideo = true,
                     ),
                 )
             }
@@ -741,6 +726,30 @@ object InnertubeParser {
                         artistId = channelId,
                         isVideo = true,
                         setVideoId = r.s("setVideoId"),
+                    ),
+                )
+            }
+        }
+        // Only fall back to lockupViewModel when the response has no dedicated
+        // playlist rows: YouTube's `next` response for a Mix puts unrelated
+        // Watch-sidebar recommendations in lockupViewModel alongside the actual
+        // Mix items in playlistPanelVideoRenderer.
+        if (playlistRows.isNotEmpty()) return playlistRows
+        return buildList {
+            for (r in collectRenderers(response, "lockupViewModel")) {
+                val item = parseLockupVideoItem(r) ?: continue
+                val id = item.videoId ?: continue
+                if (!seen.add(id)) continue
+                add(
+                    Song(
+                        videoId = id,
+                        title = item.title,
+                        artist = item.subtitle,
+                        thumbnailUrl = item.thumbnailUrl,
+                        durationText = item.durationText,
+                        artistId = item.channelId,
+                        channelAvatarUrl = item.channelAvatarUrl,
+                        isVideo = true,
                     ),
                 )
             }
@@ -1690,6 +1699,46 @@ object InnertubeParser {
      * Depth-first collection of a named renderer, preserving document order while
      * stripping all YouTube ad, Premium promo, and shopping/merchandise containers.
      */
+    private val CHANNEL_VIDEO_RENDERER_KEYS = listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")
+    private val CHANNEL_RENDERER_KEYS = setOf(
+        "pageHeaderViewModel",
+        "c4TabbedHeaderRenderer",
+        "subscribeButtonRenderer",
+        "subscribeButtonViewModel",
+        "richItemRenderer",
+        "videoRenderer",
+        "gridVideoRenderer",
+        "compactVideoRenderer",
+        "lockupViewModel",
+    )
+    private val CHANNEL_RENDERER_KEYS_WITH_METADATA = CHANNEL_RENDERER_KEYS + "channelMetadataRenderer"
+
+    private fun collectRenderersMulti(root: JsonElement, names: Set<String>): Map<String, MutableList<JsonObject>> {
+        val buckets = HashMap<String, MutableList<JsonObject>>(names.size)
+        fun walk(node: JsonElement) {
+            when (node) {
+                is JsonObject -> {
+                    for (k in node.keys) {
+                        if (k in AD_CONTAINER_KEYS) return
+                    }
+                    val navBrowse = node.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                        ?: node.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
+                    if (navBrowse in BLOCKED_BROWSE_IDS) return
+                    for ((k, v) in node) {
+                        if (k in names && v is JsonObject) {
+                            buckets.getOrPut(k) { mutableListOf() }.add(v)
+                        }
+                        walk(v)
+                    }
+                }
+                is JsonArray -> node.forEach(::walk)
+                else -> Unit
+            }
+        }
+        walk(root)
+        return buckets
+    }
+
     private fun collectRenderers(root: JsonElement, name: String): List<JsonObject> {
         val out = mutableListOf<JsonObject>()
         fun walk(node: JsonElement) {

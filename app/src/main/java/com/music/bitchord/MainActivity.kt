@@ -1061,6 +1061,10 @@ private fun BitChordApp(
         if (songs.isEmpty()) return
         playRequestGeneration++
         activeRadioSeed = null
+        val firstSelected = songs.getOrNull(index)
+        if (firstSelected?.isVideo == true) {
+            MusicVideoEngine.prewarmForVideo(context, firstSelected.videoId)
+        }
         scope.launch {
             val c = controller ?: return@launch
             val currentTimeline = player.queue.takeIf { it.size == c.mediaItemCount }
@@ -1070,7 +1074,6 @@ private fun BitChordApp(
             val boundedSong = songs.getOrNull(index)
             optimisticWatchSong = if (boundedSong?.isVideo == true) boundedSong else null
             if (boundedSong?.isVideo == true) {
-                MusicVideoEngine.prewarmForVideo(context, boundedSong.videoId)
                 com.music.bitchord.data.LocalWatchHistory.record(boundedSong)
                 YtMusicRepository.invalidateHistoryCache()
             }
@@ -1123,6 +1126,9 @@ private fun BitChordApp(
     val playRadio: (Song, QueueSource) -> Unit = { song, source ->
         playRequestGeneration++
         activeRadioSeed = null
+        if (song.isVideo) {
+            MusicVideoEngine.prewarmForVideo(context, song.videoId)
+        }
         scope.launch {
             val c = controller ?: return@launch
             val currentTimeline = player.queue.takeIf { it.size == c.mediaItemCount }
@@ -1136,7 +1142,6 @@ private fun BitChordApp(
             )
             optimisticWatchSong = if (song.isVideo) song else null
             if (song.isVideo) {
-                MusicVideoEngine.prewarmForVideo(context, song.videoId)
                 com.music.bitchord.data.LocalWatchHistory.record(song)
                 YtMusicRepository.invalidateHistoryCache()
             }
@@ -1565,14 +1570,27 @@ private fun BitChordApp(
                 }
             }
             scope.launch {
-                val mixSongs = YtMusicRepository.browseSongs(browseId).getOrNull()?.songs.orEmpty()
+                val mixSongs = YtMusicRepository.browseSongs(browseId, seedVideoId = tappedSong?.videoId)
+                    .getOrNull()?.songs.orEmpty()
                 if (playRequestGeneration != request) return@launch
                 if (mixSongs.isNotEmpty()) {
-                    val startIndex = tappedSong?.videoId?.let { id ->
+                    val foundIndex = tappedSong?.videoId?.let { id ->
                         mixSongs.indexOfFirst { it.videoId == id }
-                    }?.takeIf { it >= 0 } ?: 0
+                    }?.takeIf { it >= 0 }
+                    val orderedSongs = if (foundIndex == null && tappedSong != null) {
+                        listOf(
+                            tappedSong.copy(
+                                playbackSource = item.title,
+                                playbackSourceType = PlaybackSourceType.BROWSE,
+                                playbackSourceId = browseId,
+                            ),
+                        ) + mixSongs
+                    } else {
+                        mixSongs
+                    }
+                    val startIndex = foundIndex ?: 0
                     playFrom(
-                        mixSongs,
+                        orderedSongs,
                         startIndex,
                         QueueSource(item.title.ifBlank { shelfTitle }, PlaybackSourceType.BROWSE, browseId),
                         boundedContext = true,
@@ -2291,13 +2309,14 @@ private fun BitChordApp(
         val isMusicArtistDetail = isDetailVisible &&
             detail.type == BrowseType.ARTIST &&
             !detail.browseId.startsWith("UC")
+        val playerRaisedOverPage = showNowPlaying && !playerSheetMotion.closing
         val chromePageColor = when {
-            !isDetailVisible -> MaterialTheme.colorScheme.background
+            !isDetailVisible || playerRaisedOverPage -> MaterialTheme.colorScheme.background
             isMusicArtistDetail -> detailPalette.wash
             else -> detailPalette.background
         }
         val chromeGlassTint = rememberSeamlessGlassTint(
-            palette = if (isDetailVisible) detailPalette else null,
+            palette = if (isDetailVisible && !playerRaisedOverPage) detailPalette else null,
             reduceMotion = reducePlayerMotion,
         )
 

@@ -233,6 +233,64 @@ class HomeMixAndSearchAvatarParserTest {
     }
 
     @Test
+    fun parseWebPlaylistSongsIgnoresSidebarLockupsWhenPlaylistPanelExists() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "twoColumnWatchNextResults": {
+                  "secondaryResults": {
+                    "secondaryResults": {
+                      "results": [
+                        {
+                          "lockupViewModel": {
+                            "contentId": "sidebarWrong1",
+                            "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                            "metadata": {
+                              "lockupMetadataViewModel": {
+                                "title": { "content": "Unrelated Sidebar Video" }
+                              }
+                            },
+                            "rendererContext": {
+                              "commandContext": {
+                                "onTap": {
+                                  "innertubeCommand": {
+                                    "watchEndpoint": { "videoId": "sidebarWrong1" }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "playlist": {
+                    "playlist": {
+                      "contents": [
+                        {
+                          "playlistPanelVideoRenderer": {
+                            "videoId": "mixSeed1",
+                            "title": { "simpleText": "Sabrina Carpenter - Taste" },
+                            "shortBylineText": { "runs": [{ "text": "Sabrina Carpenter" }] },
+                            "lengthText": { "simpleText": "3:19" },
+                            "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/vi/mixSeed1/hqdefault.jpg" }] }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+
+        val songs = InnertubeParser.parseWebPlaylistSongs(payload)
+        assertEquals(listOf("mixSeed1"), songs.map { it.videoId })
+    }
+
+    @Test
     fun searchOfficialArtistCardAndLockupCommandRunsPropagateAvatar() {
         val payload = Json.parseToJsonElement(
             """

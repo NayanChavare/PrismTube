@@ -1249,17 +1249,24 @@ object MorpheStreamResolver {
 
         for (attempt in 0 until maxAttempts) {
             if (attempt > 0) refreshVisitor = true
-            val visitorId = getVisitorId(
-                clientType = clientType,
-                signedIn = signedIn,
-                cookie = cookie,
-                authHeader = authHeader,
-                authUser = authUser,
-                pageId = pageId,
-                sessionTag = sessionTag,
-                forceRefresh = refreshVisitor,
-            )
-            val sts = if (clientType.requireJS) MorpheJavaScript.getSignatureTimestamp() else null
+            val (visitorId, sts) = coroutineScope {
+                val visitorJob = async {
+                    getVisitorId(
+                        clientType = clientType,
+                        signedIn = signedIn,
+                        cookie = cookie,
+                        authHeader = authHeader,
+                        authUser = authUser,
+                        pageId = pageId,
+                        sessionTag = sessionTag,
+                        forceRefresh = refreshVisitor,
+                    )
+                }
+                val stsJob = async {
+                    if (clientType.requireJS) MorpheJavaScript.getSignatureTimestamp() else null
+                }
+                visitorJob.await() to stsJob.await()
+            }
             val poTokenResult = if (clientType.requirePoToken && !visitorId.isNullOrBlank()) {
                 runCatching { poTokenGenerator?.getWebClientPoToken(videoId, visitorId) }.getOrNull()
             } else {

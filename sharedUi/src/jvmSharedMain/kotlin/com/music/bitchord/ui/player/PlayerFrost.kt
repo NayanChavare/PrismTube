@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.components.MENU_FROST_ALPHA
@@ -121,6 +124,23 @@ internal fun FrostedPlayerFrame(
 /** Longer than any panel's exit, so none loses its frost on the way out. */
 private const val FROST_RELEASE_DELAY_MS = 400L
 
+/** Material 3 Expressive frosted panel base tint matching Android 17 QPR2 glass surfaces. */
+internal fun expressivePlayerFrostFill(scheme: ColorScheme): Color {
+    val isLight = scheme.surface.luminance() >= 0.5f
+    return if (isLight) {
+        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.50f)
+    } else {
+        lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.38f)
+    }
+}
+
+/** Material 3 Expressive hairline rim for frosted player drawers and sheets. */
+internal fun expressivePlayerFrostRim(scheme: ColorScheme): Color = lerp(
+    scheme.onPrimaryContainer.copy(alpha = 0.16f),
+    scheme.primary.copy(alpha = 0.30f),
+    0.5f,
+)
+
 /**
  * The ⋯ menu's and the drawers' panel, in [shape], for anything that should read
  * as the same material: flat with reduced blur on; over [LocalPlayerFrost]'s
@@ -132,18 +152,26 @@ private const val FROST_RELEASE_DELAY_MS = 400L
 fun Modifier.playerMenuSurface(
     shape: Shape,
     hazeState: HazeState?,
-    /** How much of the charcoal slab covers the frost. */
+    /** How much of the tinted slab covers the frost. */
     slabAlpha: Float = MENU_FROST_ALPHA,
+    /** Base panel color before [slabAlpha] is applied. */
+    fillColor: Color = MenuFrostDark,
+    /** Optional hairline rim drawn along [shape]. */
+    rimColor: Color? = null,
 ): Modifier {
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = LocalPlayerFrost.current
-    return clip(shape).then(
-        when {
-            reduceDynamicBlur || (frost == null && hazeState == null) -> Modifier.background(MenuFrostDark)
-            frost != null -> with(frost) { Modifier.frostPanel(shape, MenuFrostDark.copy(alpha = slabAlpha)) }
-            else -> Modifier.liveMenuFrost(hazeState!!, MenuFrostDark, slabAlpha)
-        },
-    )
+    return clip(shape)
+        .then(
+            when {
+                reduceDynamicBlur || (frost == null && hazeState == null) -> Modifier.background(fillColor)
+                frost != null -> with(frost) { Modifier.frostPanel(shape, fillColor.copy(alpha = slabAlpha)) }
+                else -> Modifier.liveMenuFrost(hazeState!!, fillColor, slabAlpha)
+            },
+        )
+        .then(
+            if (rimColor != null) Modifier.border(0.75.dp, rimColor, shape) else Modifier,
+        )
 }
 
 /**
