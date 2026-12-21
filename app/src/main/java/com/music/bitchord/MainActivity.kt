@@ -377,7 +377,7 @@ class MainActivity : AppCompatActivity() {
         MusicLink.consume(intent)
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-            val materialExpressive by AppSettings.materialExpressive.collectAsStateWithLifecycle()
+            val amoledTheme by AppSettings.amoledTheme.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
@@ -392,7 +392,7 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            BitChordTheme(darkTheme = darkTheme, font = appFont, expressive = materialExpressive) {
+            BitChordTheme(darkTheme = darkTheme, font = appFont, amoled = amoledTheme) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for BitChord, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -2416,7 +2416,7 @@ private fun BitChordApp(
                                     // whole page into one for no reader is the
                                     // cost that setting exists to remove.
                                     .then(
-                                        if (glassSamplesBackdrop && captureFeedLayers) {
+                                        if (glassSamplesBackdrop && !watchOpaqueCover) {
                                             Modifier.layerBackdrop(feedBackdrop)
                                         } else {
                                             Modifier
@@ -5321,11 +5321,12 @@ private fun SaveVideoSheet(
     onDownload: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val colorScheme = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF141418),
-        contentColor = Color.White,
+        containerColor = colorScheme.surfaceContainerLow,
+        contentColor = colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -5342,31 +5343,35 @@ private fun SaveVideoSheet(
                 Text(
                     text = stringResource(R.string.save),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
+                    color = colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = Color.White)
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = colorScheme.onSurfaceVariant)
                 }
             }
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.72f),
+                color = colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (inWatchLater) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest)
                     .clickable(onClick = onToggleWatchLater)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = Color.White)
+                Icon(
+                    Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = if (inWatchLater) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = when {
@@ -5375,7 +5380,7 @@ private fun SaveVideoSheet(
                             else -> "Save to Watch later"
                         },
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White,
+                        color = if (inWatchLater) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                     )
                     Text(
                         text = when {
@@ -5384,55 +5389,59 @@ private fun SaveVideoSheet(
                             else -> "Add to your YouTube Watch later list"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = if (inWatchLater) {
+                            colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colorScheme.surfaceContainerHighest)
                     .clickable(onClick = onSaveToPlaylist)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = Color.White)
+                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = colorScheme.onSurface)
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = if (signedIn) stringResource(R.string.add_to_playlist) else "Sign in to save to playlist",
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                     )
                     Text(
                         text = if (signedIn) "Add to your YouTube playlists" else "Sign in with Google to access YouTube playlists",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colorScheme.surfaceContainerHighest)
                     .clickable(onClick = onDownload)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.White)
+                Icon(Icons.Rounded.Download, contentDescription = null, tint = colorScheme.onSurface)
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "Save offline (Download)",
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                     )
                     Text(
                         text = "Store on this device for offline playback",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -5468,12 +5477,13 @@ private fun ShortDescriptionSheet(
         loadingDetails = false
     }
 
+    val colorScheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF141418),
-        contentColor = Color.White,
+        containerColor = colorScheme.surfaceContainerLow,
+        contentColor = colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -5490,11 +5500,11 @@ private fun ShortDescriptionSheet(
                 Text(
                     text = "Description",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
+                    color = colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = Color.White)
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -5504,8 +5514,8 @@ private fun ShortDescriptionSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colorScheme.surfaceContainerHighest)
                     .then(
                         if (channelId != null) {
                             Modifier.clickable { onOpenChannel(channelId, displayChannel, avatarUrl) }
@@ -5531,13 +5541,13 @@ private fun ShortDescriptionSheet(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f)),
+                            .background(colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = displayChannel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
                             style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
+                            color = colorScheme.onPrimaryContainer,
                         )
                     }
                 }
@@ -5545,7 +5555,7 @@ private fun ShortDescriptionSheet(
                     Text(
                         text = displayChannel,
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -5553,7 +5563,7 @@ private fun ShortDescriptionSheet(
                         Text(
                             text = "View channel",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -5562,15 +5572,15 @@ private fun ShortDescriptionSheet(
             Text(
                 text = resolvedShort.title.ifBlank { short.title.ifBlank { "YouTube Short" } },
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
+                color = colorScheme.onSurface,
             )
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colorScheme.surfaceContainer)
                     .padding(14.dp),
             ) {
                 val desc = resolvedShort.description?.trim().orEmpty()
@@ -5584,7 +5594,7 @@ private fun ShortDescriptionSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             androidx.compose.material3.CircularProgressIndicator(
-                                color = Color.White,
+                                color = colorScheme.primary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -5592,7 +5602,7 @@ private fun ShortDescriptionSheet(
                             Text(
                                 text = "Loading description...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -5600,7 +5610,7 @@ private fun ShortDescriptionSheet(
                         Text(
                             text = "No description available for this Short",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = colorScheme.onSurfaceVariant,
                         )
                     }
                     else -> {
@@ -5608,7 +5618,7 @@ private fun ShortDescriptionSheet(
                             text = desc,
                             links = resolvedShort.descriptionLinks,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = colorScheme.onSurface.copy(alpha = 0.92f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),

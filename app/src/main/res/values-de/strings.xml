@@ -214,8 +214,6 @@
     <string name="show_nerd_stats">Technische Details anzeigen</string>
     <string name="show_nerd_stats_subtitle">Codec, Bitrate und Abtastrate im Player</string>
     <string name="theme">Design</string>
-    <string name="material_expressive">Material 3 Expressive</string>
-    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
     <string name="reduce_animation">Animationen reduzieren</string>
     <string name="reduce_animation_subtitle">Friert den Farbverlauf des Hauptplayers ein, statt ihn treiben zu lassen</string>
     <string name="reduce_dynamic_blur">Dynamische Unschärfe reduzieren</string>
@@ -1631,4 +1629,6 @@
     <string name="morphe_spoof_streams_subtitle">Morphe-Client-Spoofing verwenden, um Streamsperren zu vermeiden</string>
     <string name="morphe_spoof_client_title">Standard-Spoofing-Client</string>
     <string name="morphe_spoof_client_footer">TV (SABR) wird empfohlen und fällt automatisch zurück, wenn ein Video den primären Client ablehnt.</string>
+    <string name="amoled_theme">AMOLED</string>
+    <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
 </resources>

@@ -64,8 +64,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -80,8 +82,15 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
+import androidx.compose.runtime.CompositionLocalProvider
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.MessageState
+import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.lightweightLiquidGlass
+import com.music.bitchord.ui.components.liquidGlass
 import com.music.bitchord.ui.player.ShortsPlayerEngine
 import com.music.bitchord.ui.player.ShortsVideoSurface
 import com.music.bitchord.ui.player.VideoCommentsContent
@@ -263,12 +272,13 @@ fun ShortsScreen(
     }
 
     commentsShort?.let { target ->
+        val colorScheme = MaterialTheme.colorScheme
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { commentsShort = null },
             sheetState = sheetState,
-            containerColor = Color(0xFF141418),
-            contentColor = Color.White,
+            containerColor = colorScheme.surfaceContainerLow,
+            contentColor = colorScheme.onSurface,
         ) {
             Column(
                 modifier = Modifier
@@ -285,11 +295,11 @@ fun ShortsScreen(
                     Text(
                         text = "Comments",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { commentsShort = null }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = colorScheme.onSurfaceVariant)
                     }
                 }
                 VideoCommentsContent(
@@ -304,6 +314,7 @@ fun ShortsScreen(
     }
 
     captionsShort?.let { target ->
+        val colorScheme = MaterialTheme.colorScheme
         var sheetTracks by remember(target.videoId) { mutableStateOf<List<VideoCaptionTrack>>(emptyList()) }
         var loadingTracks by remember(target.videoId) { mutableStateOf(true) }
         LaunchedEffect(target.videoId) {
@@ -320,8 +331,8 @@ fun ShortsScreen(
         ModalBottomSheet(
             onDismissRequest = { captionsShort = null },
             sheetState = captionSheetState,
-            containerColor = Color(0xFF141418),
-            contentColor = Color.White,
+            containerColor = colorScheme.surfaceContainerLow,
+            contentColor = colorScheme.onSurface,
         ) {
             Column(
                 modifier = Modifier
@@ -339,11 +350,11 @@ fun ShortsScreen(
                     Text(
                         text = "Captions",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { captionsShort = null }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = colorScheme.onSurfaceVariant)
                     }
                 }
                 Column(
@@ -370,7 +381,7 @@ fun ShortsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = colorScheme.primary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -378,21 +389,21 @@ fun ShortsScreen(
                             Text(
                                 text = "Checking captions...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = colorScheme.onSurfaceVariant,
                             )
                         }
                     } else if (sheetTracks.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.04f))
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(colorScheme.surfaceContainerHighest)
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                         ) {
                             Text(
                                 text = "No captions available for this Short",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.65f),
+                                color = colorScheme.onSurfaceVariant,
                             )
                         }
                     } else {
@@ -421,11 +432,12 @@ private fun ShortCaptionOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = if (selected) 0.14f else 0.06f))
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -435,7 +447,7 @@ private fun ShortCaptionOptionRow(
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = Color.White,
+            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -444,7 +456,7 @@ private fun ShortCaptionOptionRow(
             Text(
                 text = badge,
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.65f),
+                color = if (selected) colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 10.dp),
             )
         }
@@ -452,7 +464,7 @@ private fun ShortCaptionOptionRow(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -508,6 +520,10 @@ private fun ShortVideoPage(
             Modifier.fillMaxSize()
         }
 
+        val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+        val useLiveBlur = isActive && !reduceDynamicBlur && isGlassSupported()
+        val shortsBackdrop = rememberLayerBackdrop()
+
         Box(
             modifier = stageModifier
                 .background(Color.Black)
@@ -517,6 +533,11 @@ private fun ShortVideoPage(
                     onClick = onTogglePlayPause,
                 ),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (useLiveBlur) Modifier.layerBackdrop(shortsBackdrop) else Modifier),
+            ) {
             if (isActive) {
                 ShortsVideoSurface(
                     videoId = short.videoId,
@@ -598,6 +619,7 @@ private fun ShortVideoPage(
                     ),
                 ),
         )
+        }
 
         AnimatedVisibility(
             visible = isActive && userPaused && !isPlaying,
@@ -635,45 +657,54 @@ private fun ShortVideoPage(
             )
         }
 
-        // Right-hand Liquid Glass action stack (Like, Comments, Captions, Share, Save — no Remix).
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 12.dp, bottom = bottomInset + 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            ShortGlassAction(
-                icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
-                label = likeLabel,
-                highlighted = isLiked,
-                accentColor = Color(0xFFFF3B5C),
-                onClick = onToggleLike,
-            )
-            ShortGlassAction(
-                icon = Icons.AutoMirrored.Rounded.Comment,
-                label = "Comments",
-                highlighted = false,
-                onClick = onOpenComments,
-            )
-            ShortGlassAction(
-                icon = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
-                label = "Captions",
-                highlighted = captionsActive,
-                onClick = onOpenCaptions,
-            )
-            ShortGlassAction(
-                icon = Icons.Rounded.Share,
-                label = "Share",
-                highlighted = false,
-                onClick = onShare,
-            )
-            ShortGlassAction(
-                icon = Icons.Rounded.BookmarkAdd,
-                label = "Save",
-                highlighted = false,
-                onClick = onSave,
-            )
+        // Right-hand frosted glass action stack (Like, Comments, Captions, Share, Save — no Remix).
+        // Samples the sibling video/scrim `shortsBackdrop` directly so it never triggers a
+        // recursive LayerBackdrop loop against MainActivity's outer `appBackdrop`.
+        CompositionLocalProvider(LocalAppBackdrop provides shortsBackdrop) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = bottomInset + 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                ShortGlassAction(
+                    icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                    label = likeLabel,
+                    highlighted = isLiked,
+                    useLiveBlur = useLiveBlur,
+                    accentColor = Color(0xFFFF3B5C),
+                    onClick = onToggleLike,
+                )
+                ShortGlassAction(
+                    icon = Icons.AutoMirrored.Rounded.Comment,
+                    label = "Comments",
+                    highlighted = false,
+                    useLiveBlur = useLiveBlur,
+                    onClick = onOpenComments,
+                )
+                ShortGlassAction(
+                    icon = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
+                    label = "Captions",
+                    highlighted = captionsActive,
+                    useLiveBlur = useLiveBlur,
+                    onClick = onOpenCaptions,
+                )
+                ShortGlassAction(
+                    icon = Icons.Rounded.Share,
+                    label = "Share",
+                    highlighted = false,
+                    useLiveBlur = useLiveBlur,
+                    onClick = onShare,
+                )
+                ShortGlassAction(
+                    icon = Icons.Rounded.BookmarkAdd,
+                    label = "Save",
+                    highlighted = false,
+                    useLiveBlur = useLiveBlur,
+                    onClick = onSave,
+                )
+            }
         }
         }
     }
@@ -684,31 +715,44 @@ private fun ShortGlassAction(
     icon: ImageVector,
     label: String,
     highlighted: Boolean,
+    useLiveBlur: Boolean,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit,
 ) {
+    // Leave surfaceTint null when unhighlighted so liquidGlass applies the active
+    // Material 3 Expressive wallpaper tint (or neutral glass in AMOLED).
+    val surfaceTint = if (highlighted) accentColor.copy(alpha = 0.36f) else null
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            // Do not clip the outer Column: DefaultGlassShadow extends 24dp beyond the
+            // circular button, and clipping the Column turns that soft shadow into a square box.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(46.dp)
-                // Lightweight Liquid Glass rim + translucent fill: ShortsScreen sits inside
-                // MainActivity's appBackdrop LayerBackdrop, so calling drawBackdrop/liquidGlass
-                // recursively inside ShortsScreen triggers an HWUI RenderNode infinite loop.
-                .lightweightLiquidGlass(
-                    shape = CircleShape,
-                    fallbackColor = if (highlighted) accentColor.copy(alpha = 0.24f) else Color(0x88141418),
+                .then(
+                    if (useLiveBlur) {
+                        Modifier.liquidGlass(
+                            shape = CircleShape,
+                            surfaceTint = surfaceTint,
+                        )
+                    } else {
+                        Modifier.lightweightLiquidGlass(
+                            shape = CircleShape,
+                            fallbackColor = if (highlighted) accentColor.copy(alpha = 0.24f) else Color(0x88141418),
+                        )
+                    },
                 )
                 .then(
                     if (highlighted) {
-                        Modifier
-                            .background(accentColor.copy(alpha = 0.22f), CircleShape)
-                            .border(BorderStroke(1.2.dp, accentColor.copy(alpha = 0.72f)), CircleShape)
+                        Modifier.border(BorderStroke(1.2.dp, accentColor.copy(alpha = 0.72f)), CircleShape)
                     } else {
                         Modifier
                     },
@@ -727,6 +771,11 @@ private fun ShortGlassAction(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    offset = Offset(0f, 1.5f),
+                    blurRadius = 4f,
+                ),
             ),
             color = if (highlighted) accentColor else Color.White,
             maxLines = 1,

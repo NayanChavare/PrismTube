@@ -35,27 +35,59 @@ import com.music.bitchord.data.settings.AppFont
 val AccentRed = Color(0xFFFA2D48)
 
 private val DarkColors = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
+    primary = Color(0xFFE2E2E2),
+    onPrimary = Color(0xFF1B1B1B),
+    primaryContainer = Color(0xFF3A3A3A),
+    onPrimaryContainer = Color(0xFFE2E2E2),
+    secondary = Color(0xFFC8C8C8),
+    onSecondary = Color(0xFF262626),
+    secondaryContainer = Color(0xFF333333),
+    onSecondaryContainer = Color(0xFFE2E2E2),
+    tertiary = Color(0xFFB5B5B5),
+    onTertiary = Color(0xFF1F1F1F),
+    tertiaryContainer = Color(0xFF2E2E2E),
+    onTertiaryContainer = Color(0xFFE2E2E2),
     background = Color.Black,
-    onBackground = Color.White,
-    surface = Color(0xFF0D0D0F),
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF1C1C1E),
-    onSurfaceVariant = Color(0xFF8E8E93),
-    outline = Color(0xFF2C2C2E),
+    onBackground = Color(0xFFF2F2F2),
+    surface = Color(0xFF0A0A0A),
+    onSurface = Color(0xFFF2F2F2),
+    surfaceVariant = Color(0xFF1A1A1A),
+    onSurfaceVariant = Color(0xFFA8A8A8),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0D0D0D),
+    surfaceContainer = Color(0xFF141414),
+    surfaceContainerHigh = Color(0xFF1D1D1D),
+    surfaceContainerHighest = Color(0xFF272727),
+    outline = Color(0xFF6B6B6B),
+    outlineVariant = Color(0xFF2F2F2F),
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color.Black,
+    primary = Color(0xFF1F1F1F),
     onPrimary = Color.White,
+    primaryContainer = Color(0xFFE2E2E2),
+    onPrimaryContainer = Color(0xFF1A1A1A),
+    secondary = Color(0xFF474747),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8E8E8),
+    onSecondaryContainer = Color(0xFF1F1F1F),
+    tertiary = Color(0xFF5E5E5E),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFECECEC),
+    onTertiaryContainer = Color(0xFF1F1F1F),
     background = Color.White,
-    onBackground = Color.Black,
-    surface = Color(0xFFF7F7F9),
-    onSurface = Color.Black,
-    surfaceVariant = Color(0xFFF2F2F7),
-    onSurfaceVariant = Color(0xFF6E6E73),
-    outline = Color(0xFFE5E5EA),
+    onBackground = Color(0xFF1A1A1A),
+    surface = Color(0xFFF7F7F7),
+    onSurface = Color(0xFF1A1A1A),
+    surfaceVariant = Color(0xFFEEEEEE),
+    onSurfaceVariant = Color(0xFF5E5E5E),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF6F6F6),
+    surfaceContainer = Color(0xFFF0F0F0),
+    surfaceContainerHigh = Color(0xFFE8E8E8),
+    surfaceContainerHighest = Color(0xFFE0E0E0),
+    outline = Color(0xFF757575),
+    outlineVariant = Color(0xFFD6D6D6),
 )
 
 /**
@@ -160,6 +192,9 @@ fun isMaterialExpressiveSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean 
 /** True when Material You / Material 3 Expressive (Android 12+ dynamic color + tinted blur) is active. */
 val LocalMaterialExpressive = staticCompositionLocalOf { false }
 
+/** True when the pure-black AMOLED monochrome theme is active. */
+val LocalAmoledTheme = staticCompositionLocalOf { false }
+
 private val ExpressiveFallbackDarkColors = darkColorScheme(
     primary = Color(0xFFCFBCFF),
     onPrimary = Color(0xFF381E72),
@@ -256,11 +291,11 @@ private fun materialExpressiveColorScheme(context: Context, darkTheme: Boolean):
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
-    expressive: Boolean = false,
+    amoled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val useExpressive = expressive && isMaterialExpressiveSupported()
+    val useExpressive = !amoled && isMaterialExpressiveSupported()
     val colorScheme = if (useExpressive) {
         materialExpressiveColorScheme(context, darkTheme)
     } else if (darkTheme) {
@@ -268,7 +303,10 @@ fun BitChordTheme(
     } else {
         LightColors
     }
-    CompositionLocalProvider(LocalMaterialExpressive provides useExpressive) {
+    CompositionLocalProvider(
+        LocalMaterialExpressive provides useExpressive,
+        LocalAmoledTheme provides amoled,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             shapes = if (useExpressive) ExpressiveShapes else MaterialTheme.shapes,

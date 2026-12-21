@@ -236,8 +236,6 @@
     <string name="show_nerd_stats">Meraklılar için istatistikleri göster</string>
     <string name="show_nerd_stats_subtitle">Oynatıcıda codec, bit hızı ve örnekleme oranı</string>
     <string name="theme">Tema</string>
-    <string name="material_expressive">Material 3 Expressive</string>
-    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
     <string name="reduce_animation">Animasyonu azalt</string>
     <string name="reduce_animation_subtitle">Ana oynatıcının gradyanını kaymak yerine dondurur</string>
     <string name="reduce_dynamic_blur">Dinamik bulanıklığı azalt</string>
@@ -1588,4 +1586,6 @@
     <string name="morphe_spoof_streams_subtitle">Akış engellerini önlemek için Morphe istemci taklidi kullan</string>
     <string name="morphe_spoof_client_title">Varsayılan taklit istemcisi</string>
     <string name="morphe_spoof_client_footer">TV (SABR) önerilir ve bir video birincil istemciyi reddederse otomatik olarak yedeğe geçer.</string>
+    <string name="amoled_theme">AMOLED</string>
+    <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
 </resources>

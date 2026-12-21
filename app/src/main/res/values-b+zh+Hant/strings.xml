@@ -208,8 +208,6 @@
     <string name="show_nerd_stats">顯示技術統計資訊</string>
     <string name="show_nerd_stats_subtitle">在播放器上顯示編解碼器、位元率和取樣率</string>
     <string name="theme">主題</string>
-    <string name="material_expressive">Material 3 Expressive</string>
-    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
     <string name="reduce_animation">減少動畫</string>
     <string name="reduce_animation_subtitle">讓主播放器的漸變保持靜止，而不是流動</string>
     <string name="reduce_dynamic_blur">減少動態模糊</string>
@@ -1602,4 +1600,6 @@
     <string name="morphe_spoof_streams_subtitle">使用 Morphe 用戶端偽裝以避免串流遭到封鎖</string>
     <string name="morphe_spoof_client_title">預設偽裝用戶端</string>
     <string name="morphe_spoof_client_footer">建議使用 TV (SABR)，若影片拒絕主用戶端將自動切換至備援用戶端。</string>
+    <string name="amoled_theme">AMOLED</string>
+    <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
 </resources>

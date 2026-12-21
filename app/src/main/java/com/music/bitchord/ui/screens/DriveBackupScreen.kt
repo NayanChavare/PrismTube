@@ -42,7 +42,7 @@ import com.music.bitchord.data.backup.DriveAuth
 import com.music.bitchord.data.backup.DriveBackup
 import com.music.bitchord.data.backup.RemoteDevice
 import com.music.bitchord.data.backup.ReplaySync
-import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.components.AndroidSwitch
 import com.music.bitchord.ui.icons.SfIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -309,7 +309,7 @@ fun DriveBackupScreen(
                 subtitle = stringResource(R.string.drive_over_cellular_subtitle),
                 enabled = ready,
                 trailing = {
-                    IosSwitch(
+                    AndroidSwitch(
                         checked = settings.overCellular,
                         onCheckedChange = DriveBackup::setOverCellular,
                         enabled = ready,

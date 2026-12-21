@@ -224,8 +224,6 @@
     <string name="show_nerd_stats">Mostrar datos técnicos</string>
     <string name="show_nerd_stats_subtitle">Códec, tasa de bits y frecuencia de muestreo en el reproductor</string>
     <string name="theme">Tema</string>
-    <string name="material_expressive">Material 3 Expressive</string>
-    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
     <string name="reduce_animation">Reducir animaciones</string>
     <string name="reduce_animation_subtitle">Detiene el degradado del reproductor principal</string>
     <string name="reduce_dynamic_blur">Reducir desenfoque dinámico</string>
@@ -1608,4 +1606,6 @@
     <string name="morphe_spoof_streams_subtitle">Usar suplantación de cliente de Morphe para evitar bloqueos de transmisión</string>
     <string name="morphe_spoof_client_title">Cliente de suplantación predeterminado</string>
     <string name="morphe_spoof_client_footer">Se recomienda TV (SABR) y cambia automáticamente de respaldo si un video rechaza el cliente principal.</string>
+    <string name="amoled_theme">AMOLED</string>
+    <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
 </resources>

@@ -75,7 +75,7 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
-    val materialExpressive = MutableStateFlow(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    val amoledTheme = MutableStateFlow(false)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
     val autoplay = MutableStateFlow(true)
@@ -161,10 +161,13 @@ object AppSettings {
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
-        materialExpressive.value = prefs.getBoolean(
-            KEY_MATERIAL_EXPRESSIVE,
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-        )
+        amoledTheme.value = if (prefs.contains(KEY_AMOLED_THEME)) {
+            prefs.getBoolean(KEY_AMOLED_THEME, false)
+        } else if (prefs.contains(KEY_MATERIAL_EXPRESSIVE_LEGACY)) {
+            !prefs.getBoolean(KEY_MATERIAL_EXPRESSIVE_LEGACY, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        } else {
+            false
+        }
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
@@ -364,9 +367,9 @@ object AppSettings {
         prefs.edit().putString(KEY_THEME, value.name).apply()
     }
 
-    fun setMaterialExpressive(value: Boolean) {
-        materialExpressive.value = value
-        prefs.edit().putBoolean(KEY_MATERIAL_EXPRESSIVE, value).apply()
+    fun setAmoledTheme(value: Boolean) {
+        amoledTheme.value = value
+        prefs.edit().putBoolean(KEY_AMOLED_THEME, value).apply()
     }
 
     fun setAppFont(value: AppFont) {
@@ -582,7 +585,8 @@ object AppSettings {
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
-    private const val KEY_MATERIAL_EXPRESSIVE = "material_expressive"
+    private const val KEY_AMOLED_THEME = "amoled_theme"
+    private const val KEY_MATERIAL_EXPRESSIVE_LEGACY = "material_expressive"
     private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"

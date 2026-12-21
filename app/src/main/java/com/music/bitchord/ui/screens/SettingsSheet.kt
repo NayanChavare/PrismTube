@@ -3,7 +3,6 @@ package com.music.bitchord.ui.screens
 import com.music.bitchord.data.innertube.MorpheClientType
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.theme.LocalMaterialExpressive
-import com.music.bitchord.ui.theme.isMaterialExpressiveSupported
 import android.content.Context
 import androidx.annotation.StringRes
 import android.content.Intent
@@ -88,7 +87,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.components.AndroidSwitch
 import com.music.bitchord.ui.components.PillSegmentedControl
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.SearchField
@@ -149,7 +148,7 @@ fun SettingsScreen(
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-    val materialExpressive by AppSettings.materialExpressive.collectAsStateWithLifecycle()
+    val amoledTheme by AppSettings.amoledTheme.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
@@ -373,7 +372,7 @@ fun SettingsScreen(
                     title = autoplayTitle,
                     subtitle = stringResource(R.string.autoplay_up_next_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = autoplay,
                             onCheckedChange = AppSettings::setAutoplay,
                         )
@@ -388,7 +387,7 @@ fun SettingsScreen(
                     title = skipSilenceTitle,
                     subtitle = stringResource(R.string.skip_silence_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = skipSilence,
                             onCheckedChange = AppSettings::setSkipSilence,
                         )
@@ -403,7 +402,7 @@ fun SettingsScreen(
                     title = sleepTimerFadeOutTitle,
                     subtitle = stringResource(R.string.sleep_timer_fade_out_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = sleepTimerFadeOut,
                             onCheckedChange = AppSettings::setSleepTimerFadeOut,
                         )
@@ -424,6 +423,21 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
+            val amoledTitle = stringResource(R.string.amoled_theme)
+            row(amoledTitle, "amoled", "oled", "black", "pure black", "monochrome", "material", "expressive", "theme") {
+                SettingsRow(
+                    icon = SfIcons.Gradient,
+                    title = amoledTitle,
+                    subtitle = stringResource(R.string.amoled_theme_subtitle),
+                    trailing = {
+                        AndroidSwitch(
+                            checked = amoledTheme,
+                            onCheckedChange = AppSettings::setAmoledTheme,
+                        )
+                    },
+                    onClick = { AppSettings.setAmoledTheme(!amoledTheme) },
+                )
+            }
             val fontTitle = stringResource(R.string.font)
             row(fontTitle, "typeface", "sf pro", "legacy") {
                 SettingsRow(
@@ -441,7 +455,7 @@ fun SettingsScreen(
                     title = reduceAnimationTitle,
                     subtitle = stringResource(R.string.reduce_animation_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = reduceAnimation,
                             onCheckedChange = AppSettings::setReduceAnimation,
                         )
@@ -456,7 +470,7 @@ fun SettingsScreen(
                     title = reduceDynamicBlurTitle,
                     subtitle = stringResource(R.string.reduce_dynamic_blur_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = reduceDynamicBlur,
                             onCheckedChange = AppSettings::setReduceDynamicBlur,
                         )
@@ -471,7 +485,7 @@ fun SettingsScreen(
                     title = disableBlendEffectsTitle,
                     subtitle = stringResource(R.string.disable_blend_effects_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = disableBlendEffects,
                             onCheckedChange = AppSettings::setDisableBlendEffects,
                         )
@@ -486,7 +500,7 @@ fun SettingsScreen(
                     title = showTotalDurationTitle,
                     subtitle = stringResource(R.string.show_total_duration_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = showTotalDuration,
                             onCheckedChange = AppSettings::setShowTotalDuration,
                         )
@@ -538,23 +552,6 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
-            if (isMaterialExpressiveSupported()) {
-                val expressiveTitle = stringResource(R.string.material_expressive)
-                row(expressiveTitle, "material", "you", "expressive", "android 17", "dynamic", "color", "theme", "blur") {
-                    SettingsRow(
-                        icon = SfIcons.Gradient,
-                        title = expressiveTitle,
-                        subtitle = stringResource(R.string.material_expressive_subtitle),
-                        trailing = {
-                            IosSwitch(
-                                checked = materialExpressive,
-                                onCheckedChange = AppSettings::setMaterialExpressive,
-                            )
-                        },
-                        onClick = { AppSettings.setMaterialExpressive(!materialExpressive) },
-                    )
-                }
-            }
             val spoofTitle = stringResource(R.string.morphe_spoof_streams_title)
             row(spoofTitle, "spoof", "morphe", "client", "sabr", "stream") {
                 SettingsRow(
@@ -562,7 +559,7 @@ fun SettingsScreen(
                     title = spoofTitle,
                     subtitle = stringResource(R.string.morphe_spoof_streams_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = morpheSpoofEnabled,
                             onCheckedChange = AppSettings::setMorpheSpoofEnabled,
                         )
@@ -587,7 +584,7 @@ fun SettingsScreen(
                     title = stopPlaybackOnCloseTitle,
                     subtitle = stringResource(R.string.stop_music_on_close_subtitle),
                     trailing = {
-                        IosSwitch(
+                        AndroidSwitch(
                             checked = stopOnTaskRemoved,
                             onCheckedChange = AppSettings::setStopOnTaskRemoved,
                         )
@@ -1269,7 +1266,7 @@ internal fun SettingsSubRow(
                 )
             }
         }
-        IosSwitch(
+        AndroidSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,

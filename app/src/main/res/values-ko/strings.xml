@@ -343,8 +343,6 @@
     <string name="app_icon_pixel_glass_clear" translatable="false">Pixel Glass Clear</string>
     <string name="app_icon_pixel_glass_clear_dark" translatable="false">Pixel Glass Clear Dark</string>
     <string name="theme">테마</string>
-    <string name="material_expressive">Material 3 Expressive</string>
-    <string name="material_expressive_subtitle">Use Android\'s dynamic colors and tinted blur instead of the original theme</string>
     <string name="reduce_animation">애니메이션 줄이기</string>
     <string name="reduce_animation_subtitle">메인 플레이어의 그라데이션 움직임을 멈춥니다</string>
     <string name="reduce_dynamic_blur">동적 흐림 줄이기</string>
@@ -1478,4 +1476,6 @@
     <string name="morphe_spoof_streams_subtitle">스트림 차단을 피하기 위해 Morphe 클라이언트 스푸핑을 사용합니다</string>
     <string name="morphe_spoof_client_title">기본 스푸핑 클라이언트</string>
     <string name="morphe_spoof_client_footer">TV (SABR)를 권장하며 동영상이 기본 클라이언트를 거부하면 자동으로 대체 클라이언트로 전환됩니다.</string>
+    <string name="amoled_theme">AMOLED</string>
+    <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
 </resources>
