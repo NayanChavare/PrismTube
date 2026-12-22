@@ -550,7 +550,6 @@ fun NowPlayingScreen(
             LaunchedEffect(sideways, fullscreenInPlace) {
                 if (!fullscreenInPlace) {
                     watchVideoRectInRoot = Rect.Zero
-                    containerOriginInRoot = Offset.Zero
                 }
             }
             val density = LocalDensity.current
@@ -596,9 +595,10 @@ fun NowPlayingScreen(
                 // (scaleX/scaleY/translationX/translationY) so entering/exiting fullscreen never
                 // re-measures or resizes the live TextureView per frame.
                 val fullRect = Rect(0f, 0f, containerW, containerH)
-                val hasWatchRect = fullscreenInPlace &&
-                    watchVideoRectInRoot.width > 1f &&
-                    watchVideoRectInRoot.height > 1f
+                val hasWatchRect = watchVideoRectInRoot.width > 1f &&
+                    watchVideoRectInRoot.height > 1f &&
+                    watchVideoRectInRoot.width <= containerW * 1.1f &&
+                    watchVideoRectInRoot.height <= containerH * 1.1f
                 val startRect = if (hasWatchRect) {
                     watchVideoRectInRoot.translate(-containerOriginInRoot.x, -containerOriginInRoot.y)
                 } else {
@@ -641,6 +641,7 @@ fun NowPlayingScreen(
                                 scaleY = scale
                                 translationX = restTx * (1f - raw)
                                 translationY = restTy * (1f - raw)
+                                alpha = if (!videoFullscreen && !hasWatchRect) 0f else 1f
                                 val corner = (watchCornerPx * (1f - raw)) / scale.coerceAtLeast(0.05f)
                                 if (corner > 0.5f) {
                                     clip = true
