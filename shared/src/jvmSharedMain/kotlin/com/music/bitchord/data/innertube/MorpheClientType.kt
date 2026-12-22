@@ -297,7 +297,8 @@ enum class MorpheClientType(
          * Always tries [preferred] first (paired with [TV_SABR_WII_U] when [preferred] is
          * [TV_SABR]). When signed in, prioritizes signed-in clients ([TV_SABR], [TV_SABR_WII_U],
          * [TV_DASH], [MWEB], [WEB], [ANDROID_CREATOR]) before falling back to anonymous clients
-         * ([VISIONOS_1_02], [VISIONOS_1_06], [ANDROID_VR_DASH], ...).
+         * ([VISIONOS_1_02], [ANDROID_VR_DASH], ...). Experimental visionOS variants removed per
+         * Morphe v2.7.0 (653aa6af).
          */
         fun fallbackOrder(
             preferred: MorpheClientType,
@@ -316,7 +317,6 @@ enum class MorpheClientType(
                     ordered += TV_DASH
                 }
                 ordered += VISIONOS_1_02
-                ordered += VISIONOS_1_06
                 ordered += ANDROID_VR_DASH
                 ordered += MWEB
                 ordered += WEB
@@ -325,14 +325,11 @@ enum class MorpheClientType(
                 ordered += TV_SABR
                 ordered += TV_SABR_WII_U
                 ordered += VISIONOS_1_02
-                ordered += VISIONOS_1_06
                 ordered += ANDROID_VR_DASH
                 ordered += TV_DASH
             }
             ordered += ANDROID_VR_SABR
             ordered += ANDROID_XR_DASH
-            ordered += VISIONOS_1_03
-            ordered += VISIONOS_1_06_AV1
             ordered += ANDROID_VR_EXPERIMENTAL
             ordered += TV_SIMPLY
             ordered += MWEB

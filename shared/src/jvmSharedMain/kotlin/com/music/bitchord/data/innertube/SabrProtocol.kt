@@ -496,6 +496,8 @@ object SabrProtocol {
 
                     backoffMs = 0L
                     try {
+                        activeStream?.closeQuietly()
+                        activeStream = null
                         val response = Http.client.newCall(req).execute()
                         if (!response.isSuccessful) {
                             val code = response.code

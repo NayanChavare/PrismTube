@@ -89,6 +89,7 @@ object MusicVideoEngine {
     private var servicePlayer: ExoPlayer? = null
     private var reloadCurrentVideoCallback: ((String) -> Unit)? = null
     private var boundView: TextureView? = null
+    private var currentMediaId: String? = null
     private var prewarmedVideoId: String? = null
     private var lastTransitionId: String? = null
 
@@ -159,6 +160,7 @@ object MusicVideoEngine {
             val newId = mediaItem?.mediaId
             val sameId = newId != null && newId == lastTransitionId
             lastTransitionId = newId
+            currentMediaId = newId
             if (!sameId) {
                 prewarmedVideoId = prewarmedVideoId?.takeIf { it == newId }
                 _shownVideoId.value = null
@@ -201,6 +203,7 @@ object MusicVideoEngine {
         servicePlayer = player
         reloadCurrentVideoCallback = onReloadVideo
         lastTransitionId = player.currentMediaItem?.mediaId
+        currentMediaId = lastTransitionId
         _playing.value = player.isPlaying
         player.addListener(serviceListener)
         if (surfaces.isNotEmpty() || prewarmedVideoId != null) {
@@ -217,6 +220,7 @@ object MusicVideoEngine {
         player.removeListener(serviceListener)
         boundView?.let { old -> player.clearVideoTextureView(old) }
         boundView = null
+        currentMediaId = null
         servicePlayer = null
         reloadCurrentVideoCallback = null
         _playing.value = false
@@ -339,7 +343,8 @@ object MusicVideoEngine {
     }
 
     internal fun notifySurfaceFrame(view: TextureView, videoId: String) {
-        val currentId = servicePlayer?.currentMediaItem?.mediaId ?: return
+        if (_shownVideoId.value == videoId && _frameOn.value === view) return
+        val currentId = currentMediaId ?: servicePlayer?.currentMediaItem?.mediaId ?: return
         if (currentId != videoId) return
         if (boundView !== view && top() !== view) return
         if (_shownVideoId.value != videoId) _shownVideoId.value = videoId
@@ -416,8 +421,8 @@ object MusicVideoEngine {
             return null
         }
         while (streams.size >= 8) {
-            val first = streams.keys.firstOrNull() ?: break
-            streams.remove(first)
+            val oldestKey = streams.entries.minByOrNull { it.value.cachedAtMs }?.key ?: break
+            streams.remove(oldestKey)
         }
         streams[videoId] = CachedStream(resolved, cap, System.currentTimeMillis())
         resolved.profileId?.let { loadedProfiles[videoId] = it } ?: loadedProfiles.remove(videoId)
@@ -641,8 +646,18 @@ internal fun AndroidMusicVideo(
                     this.alpha = 0f
                     tag = videoId
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = Unit
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                            setTransform(null)
+                        }
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                            // Clear any stale SurfaceTexture crop matrix left over after rotation
+                            // (e.g. exiting landscape fullscreen back to portrait on phones).
+                            setTransform(null)
+                            post {
+                                requestLayout()
+                                invalidate()
+                            }
+                        }
                         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
                         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                             (tag as? String)?.let { id ->
@@ -654,10 +669,15 @@ internal fun AndroidMusicVideo(
                 }
             },
             update = {
+                val idChanged = it.tag != videoId
                 it.tag = videoId
                 it.alpha = alpha
                 val opaque = alpha >= 0.999f
                 if (it.isOpaque != opaque) it.isOpaque = opaque
+                if (idChanged) {
+                    it.setTransform(null)
+                    it.invalidate()
+                }
             },
             onRelease = {
                 it.surfaceTextureListener = null

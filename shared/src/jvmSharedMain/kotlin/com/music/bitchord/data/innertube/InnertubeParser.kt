@@ -914,7 +914,7 @@ object InnertubeParser {
         )
     }
 
-    /** Parses a page of comments from `next` continuation (`commentEntityPayload` or `commentRenderer`). */
+    /** Parses a page of comments (or replies) from `next` continuation (`commentEntityPayload` or `commentRenderer`). */
     fun parseWebComments(response: JsonObject): VideoCommentsResult {
         val mutations = response.o("frameworkUpdates").o("entityBatchUpdate")
             .a("mutations").orEmpty()
@@ -924,8 +924,69 @@ object InnertubeParser {
                 key to obj["payload"]
             }.toMap()
 
+        // Map commentKey -> (repliesContinuation, pinned) from enclosing commentThreadRenderer nodes.
+        val repliesByCommentKey = HashMap<String, String>()
+        val repliesByCommentId = HashMap<String, String>()
+        val pinnedCommentKeys = HashSet<String>()
+        for (thread in collectRenderers(response, "commentThreadRenderer")) {
+            val t = thread.o("commentThreadRenderer") ?: thread
+            val vm = t.o("commentViewModel")?.o("commentViewModel") ?: t.o("commentViewModel")
+            val cKey = vm?.s("commentKey")
+            val cId = t.o("comment").o("commentRenderer").s("commentId")
+                ?: vm?.s("commentId")
+            if (vm?.s("pinnedText")?.isNotBlank() == true && cKey != null) {
+                pinnedCommentKeys += cKey
+            }
+            val replyCont = t.o("replies").o("commentRepliesRenderer").a("contents").orEmpty()
+                .firstNotNullOfOrNull { item ->
+                    val cont = item.o("continuationItemRenderer") ?: return@firstNotNullOfOrNull null
+                    cont.o("continuationEndpoint").o("continuationCommand").s("token")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: cont.o("button").o("buttonRenderer").o("command").o("continuationCommand").s("token")
+                            ?.takeIf { it.isNotBlank() }
+                }
+            if (replyCont != null) {
+                if (cKey != null) repliesByCommentKey[cKey] = replyCont
+                if (cId != null) repliesByCommentId[cId] = replyCont
+            }
+        }
+
+        // Top-level createCommentParams + sort options (Top / Newest) from commentsHeaderRenderer.
+        var createCommentParams: String? = null
+        val sortTokens = mutableListOf<Pair<String, String>>()
+        for (header in collectRenderers(response, "commentsHeaderRenderer")) {
+            val h = header.o("commentsHeaderRenderer") ?: header
+            if (createCommentParams == null) {
+                createCommentParams = h.findString("createCommentParams")?.takeIf { it.isNotBlank() }
+            }
+            if (sortTokens.isEmpty()) {
+                h.o("sortMenu").o("sortFilterSubMenuRenderer").a("subMenuItems").orEmpty()
+                    .forEach { item ->
+                        val label = item.s("title")?.trim().orEmpty()
+                        val token = item.o("serviceEndpoint").o("continuationCommand").s("token")
+                            ?.takeIf { it.isNotBlank() }
+                        if (label.isNotEmpty() && token != null) {
+                            sortTokens += label to token
+                        }
+                    }
+            }
+        }
+        if (createCommentParams == null) {
+            createCommentParams = response.findString("createCommentParams")?.takeIf { it.isNotBlank() }
+        }
+
+        fun extractActionToken(obj: JsonObject?, commandName: String): String? =
+            obj?.o(commandName)?.o("innertubeCommand")?.o("performCommentActionEndpoint")?.s("action")
+                ?.takeIf { it.isNotBlank() }
+                ?: obj?.o(commandName)?.findString("action")?.takeIf { it.isNotBlank() }
+
+        fun extractReplyParams(surface: JsonObject?): String? =
+            surface?.o("replyCommand")?.findString("createReplyParams")?.takeIf { it.isNotBlank() }
+                ?: surface?.findString("createReplyParams")?.takeIf { it.isNotBlank() }
+
         val comments = mutableListOf<VideoComment>()
         val seen = HashSet<String>()
+        var needsChannelCreation = false
 
         for (vm in collectRenderers(response, "commentViewModel")) {
             val model = vm.o("commentViewModel") ?: vm
@@ -934,6 +995,12 @@ object InnertubeParser {
             val props = entity.o("properties") ?: continue
             val author = entity.o("author")
             val toolbar = entity.o("toolbar")
+            val toolbarState = model.s("toolbarStateKey")
+                ?.let { mutations[it].o("engagementToolbarStateEntityPayload") }
+            val toolbarSurface = model.s("toolbarSurfaceKey")
+                ?.let { mutations[it].o("engagementToolbarSurfaceEntityPayload") }
+            val commentSurface = model.s("commentSurfaceKey")
+                ?.let { mutations[it].o("commentSurfaceEntityPayload") }
             val id = props.s("commentId") ?: continue
             if (!seen.add(id)) continue
             val text = props.o("content").s("content")
@@ -943,13 +1010,43 @@ object InnertubeParser {
             var avatar = author.s("avatarThumbnailUrl")?.takeIf { it.isNotBlank() }
                 ?: entity.o("avatar").o("image").a("sources")?.lastOrNull().s("url")
             if (avatar != null && avatar.startsWith("//")) avatar = "https:$avatar"
+            val likeState = toolbarState?.s("likeState")
+            val heartState = toolbarState?.s("heartState")
+            val replyCount = toolbar?.s("replyCount")?.trim()?.takeIf { it.isNotBlank() && it != "0" }
+            val isPinned = key in pinnedCommentKeys ||
+                model.s("pinnedText")?.isNotBlank() == true
+            val likeAct = extractActionToken(toolbarSurface, "likeCommand")
+            val unlikeAct = extractActionToken(toolbarSurface, "unlikeCommand")
+            val dislikeAct = extractActionToken(toolbarSurface, "dislikeCommand")
+            val undislikeAct = extractActionToken(toolbarSurface, "undislikeCommand")
+            val replyAct = extractReplyParams(toolbarSurface)
+                ?: commentSurface?.findString("createReplyParams")?.takeIf { it.isNotBlank() }
+                ?: model.findString("createReplyParams")?.takeIf { it.isNotBlank() }
+            if (likeAct == null && replyAct == null &&
+                toolbarSurface?.get("replyCommand")?.toString()?.contains("/create_channel") == true
+            ) {
+                needsChannelCreation = true
+            }
             comments += VideoComment(
                 id = id,
                 author = author.s("displayName").orEmpty(),
                 authorAvatarUrl = avatar,
                 publishedText = props.s("publishedTime").orEmpty(),
                 text = text,
-                likeCountText = toolbar.s("likeCountNotliked")?.takeIf { it.isNotBlank() },
+                likeCountText = toolbar?.s("likeCountNotliked")?.trim()?.takeIf { it.isNotBlank() && it != "0" },
+                likedCountText = toolbar?.s("likeCountLiked")?.trim()?.takeIf { it.isNotBlank() && it != "0" },
+                isLiked = likeState == "TOOLBAR_LIKE_STATE_LIKED",
+                isDisliked = likeState == "TOOLBAR_LIKE_STATE_DISLIKED",
+                likeActionToken = likeAct,
+                unlikeActionToken = unlikeAct,
+                dislikeActionToken = dislikeAct,
+                undislikeActionToken = undislikeAct,
+                replyCountText = replyCount,
+                repliesContinuation = repliesByCommentKey[key] ?: repliesByCommentId[id],
+                replyParams = replyAct,
+                isPinned = isPinned,
+                isHearted = heartState == "TOOLBAR_HEART_STATE_HEARTED",
+                isCreator = author?.b("isCreator") == true,
             )
         }
 
@@ -958,22 +1055,74 @@ object InnertubeParser {
                 val id = r.s("commentId") ?: continue
                 if (!seen.add(id)) continue
                 val text = r.o("contentText").webText().takeIf { it.isNotBlank() } ?: continue
+                val buttons = r.o("actionButtons").o("commentActionButtonsRenderer")
+                val likeBtn = buttons?.o("likeButton")?.o("toggleButtonRenderer")
+                val dislikeBtn = buttons?.o("dislikeButton")?.o("toggleButtonRenderer")
+                val replyBtn = buttons?.o("replyButton")?.o("buttonRenderer")
+                val legacyLikeAction = likeBtn?.o("defaultServiceEndpoint")
+                    ?.o("performCommentActionEndpoint")?.s("action")?.takeIf { it.isNotBlank() }
+                val legacyUnlikeAction = likeBtn?.o("toggledServiceEndpoint")
+                    ?.o("performCommentActionEndpoint")?.s("action")?.takeIf { it.isNotBlank() }
+                val legacyDislikeAction = dislikeBtn?.o("defaultServiceEndpoint")
+                    ?.o("performCommentActionEndpoint")?.s("action")?.takeIf { it.isNotBlank() }
+                val legacyUndislikeAction = dislikeBtn?.o("toggledServiceEndpoint")
+                    ?.o("performCommentActionEndpoint")?.s("action")?.takeIf { it.isNotBlank() }
+                val legacyReplyParams = replyBtn?.findString("createReplyParams")?.takeIf { it.isNotBlank() }
+                val replyCountInt = r.s("replyCount")?.toIntOrNull()
                 comments += VideoComment(
                     id = id,
                     author = r.o("authorText").webText(),
                     authorAvatarUrl = r.o("authorThumbnail").a("thumbnails").best(),
                     publishedText = r.o("publishedTimeText").webText(),
                     text = text,
-                    likeCountText = r.o("voteCount").webText().takeIf { it.isNotBlank() },
+                    likeCountText = r.o("voteCount").webText().takeIf { it.isNotBlank() && it != "0" },
+                    isLiked = likeBtn?.b("isToggled") == true,
+                    isDisliked = dislikeBtn?.b("isToggled") == true,
+                    likeActionToken = legacyLikeAction,
+                    unlikeActionToken = legacyUnlikeAction,
+                    dislikeActionToken = legacyDislikeAction,
+                    undislikeActionToken = legacyUndislikeAction,
+                    replyCountText = replyCountInt?.takeIf { it > 0 }?.toString(),
+                    repliesContinuation = repliesByCommentId[id],
+                    replyParams = legacyReplyParams,
+                    isPinned = r.o("pinnedCommentBadge") != null,
+                    isHearted = buttons?.o("creatorHeart")?.o("creatorHeartRenderer")?.b("isHearted") == true,
+                    isCreator = r.b("authorIsChannelOwner") == true,
                 )
             }
         }
 
+        // Only return list-level continuation (never accidentally return a thread's reply token).
+        val topContinuation = response.a("onResponseReceivedEndpoints").orEmpty()
+            .asSequence()
+            .flatMap { ep ->
+                val obj = ep as? JsonObject ?: return@flatMap emptySequence()
+                val items = obj.o("reloadContinuationItemsCommand")?.a("continuationItems")
+                    ?: obj.o("appendContinuationItemsAction")?.a("continuationItems")
+                    ?: return@flatMap emptySequence()
+                items.asSequence()
+            }
+            .firstNotNullOfOrNull { item ->
+                val cont = item.o("continuationItemRenderer") ?: return@firstNotNullOfOrNull null
+                cont.o("continuationEndpoint").o("continuationCommand").s("token")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: cont.o("button").o("buttonRenderer").o("command").o("continuationCommand").s("token")
+                        ?.takeIf { it.isNotBlank() }
+            }
+            ?: continuationToken(response)
+
         return VideoCommentsResult(
             comments = comments,
-            continuation = continuationToken(response),
+            continuation = topContinuation,
+            createCommentParams = if (needsChannelCreation) null else createCommentParams,
+            sortTokens = sortTokens,
+            needsChannelCreation = needsChannelCreation,
         )
     }
+
+    /** Parses the newly created comment/reply returned by `create_comment` or `create_comment_reply`, if present. */
+    fun parseCreatedComment(response: JsonObject): VideoComment? =
+        parseWebComments(response).comments.firstOrNull()
 
     /** Parses YouTube Watch History (`FEhistory` via `WEB`) into playable [Song] entries (newest first). */
     fun parseWebHistory(response: JsonObject): List<Song> {
@@ -3323,6 +3472,9 @@ private fun JsonElement?.a(key: String): JsonArray? =
 
 private fun JsonElement?.s(key: String): String? =
     ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.contentOrNull
+
+private fun JsonElement?.b(key: String): Boolean =
+    s(key)?.equals("true", ignoreCase = true) == true
 
 /**
  * The first string under [key] anywhere in the subtree, by name rather than by

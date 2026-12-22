@@ -30,6 +30,7 @@ import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.VideoCaptionCue
 import com.music.bitchord.data.model.VideoCaptionTrack
+import com.music.bitchord.data.model.VideoComment
 import com.music.bitchord.data.model.VideoCommentsResult
 import com.music.bitchord.data.model.VideoWatchInfo
 import com.music.bitchord.data.model.WatchTarget
@@ -51,7 +52,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -67,6 +71,7 @@ object YtMusicRepository {
     private val videoAvatarCache = ConcurrentHashMap<String, String>()
     private val attemptedAvatarLookups = ConcurrentHashMap.newKeySet<String>()
     private val inFlightWatchInfo = ConcurrentHashMap<String, Deferred<VideoWatchInfo>>()
+    private val inFlightArtistPage = ConcurrentHashMap<String, Deferred<ArtistPage>>()
     private val avatarWarmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val avatarWarmSemaphore = Semaphore(4)
     private val _channelAvatarVersion = MutableStateFlow(0)
@@ -75,17 +80,24 @@ object YtMusicRepository {
     private const val MAX_WATCH_INFO_CACHE = 32
     private const val MAX_CHANNEL_AVATAR_CACHE = 128
 
+    private fun <K, V> trimMapFraction(map: ConcurrentHashMap<K, V>, maxEntries: Int) {
+        if (map.size < maxEntries) return
+        val toDrop = (maxEntries / 4).coerceAtLeast(1)
+        val keys = map.keys.take(toDrop)
+        keys.forEach { map.remove(it) }
+    }
+
     fun rememberChannelAvatar(channelId: String?, avatarUrl: String?) {
         val cid = channelId?.takeIf { it.isNotBlank() } ?: return
         val url = avatarUrl?.takeIf { it.isNotBlank() } ?: return
-        if (channelAvatarCache.size >= MAX_CHANNEL_AVATAR_CACHE) channelAvatarCache.clear()
+        trimMapFraction(channelAvatarCache, MAX_CHANNEL_AVATAR_CACHE)
         channelAvatarCache[cid] = url
     }
 
     fun rememberVideoAvatar(videoId: String?, avatarUrl: String?) {
         val vid = videoId?.takeIf { it.isNotBlank() } ?: return
         val url = avatarUrl?.takeIf { it.isNotBlank() } ?: return
-        if (videoAvatarCache.size >= MAX_CHANNEL_AVATAR_CACHE) videoAvatarCache.clear()
+        trimMapFraction(videoAvatarCache, MAX_CHANNEL_AVATAR_CACHE)
         videoAvatarCache[vid] = url
     }
 
@@ -109,9 +121,22 @@ object YtMusicRepository {
 
     private fun warmWatchAvatars(info: VideoWatchInfo) {
         rememberChannelAvatar(info.channelId, info.channelAvatarUrl)
+        val missingChannels = LinkedHashSet<String>()
+        val missingVideos = LinkedHashSet<String>()
         info.relatedVideos.forEach { video ->
             rememberChannelAvatar(video.artistId, video.channelAvatarUrl)
+            rememberVideoAvatar(video.videoId, video.channelAvatarUrl)
+            val vid = video.videoId.takeIf { it.isNotBlank() }
+            val cid = video.artistId?.takeIf { it.startsWith("UC") }
+            if (video.channelAvatarUrl.isNullOrBlank() && cachedChannelAvatar(cid, vid) == null) {
+                if (cid != null) {
+                    missingChannels += cid
+                } else if (vid != null) {
+                    missingVideos += vid
+                }
+            }
         }
+        warmMissingAvatars(missingChannels, missingVideos)
     }
 
     private fun warmShelfAvatars(shelves: List<HomeShelf>) {
@@ -264,7 +289,9 @@ object YtMusicRepository {
                     InnertubeParser.parseWebWatchInfo(Innertube.webNext(videoId, anonymous = false)).also { info ->
                         info.likeStatus?.let { LikeState.rememberStated(videoId, it) }
                         warmWatchAvatars(info)
-                        if (watchInfoCache.size >= MAX_WATCH_INFO_CACHE) watchInfoCache.clear()
+                        if (watchInfoCache.size >= MAX_WATCH_INFO_CACHE) {
+                            watchInfoCache.entries.minByOrNull { it.value.second }?.key?.let { watchInfoCache.remove(it) }
+                        }
                         watchInfoCache[videoId] = info to com.music.bitchord.data.MonotonicClock.nowMs()
                     }
                 }
@@ -298,6 +325,43 @@ object YtMusicRepository {
             ?: return@call VideoCommentsResult(emptyList(), null)
         InnertubeParser.parseWebComments(Innertube.webNextContinuation(watchToken))
     }
+
+    /** True when a signed-in YouTube session is available for liking, posting, and replying to comments. */
+    val isSignedIn: Boolean get() = Innertube.cookie != null
+
+    /** Likes, unlikes, dislikes, or undislikes a YouTube comment using its server-issued action token. */
+    suspend fun youtubeCommentAction(actionToken: String): Result<Unit> =
+        call("youtube:comment:action") {
+            val resp = Innertube.webCommentAction(actionToken)
+            val failedStatus = (resp["actionResults"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.get("status") as? JsonPrimitive }
+                ?.mapNotNull { it.contentOrNull }
+                ?.firstOrNull { it.startsWith("STATUS_FAIL") || it == "STATUS_ERROR" }
+            if (failedStatus != null) {
+                error("YouTube rejected the action ($failedStatus)")
+            }
+            Unit
+        }.onFailure { err ->
+            TrackLog.w(TAG, "comment action failed: ${err.message}")
+        }
+
+    /** Posts a new top-level comment on a YouTube video or Short. */
+    suspend fun youtubeCreateComment(createCommentParams: String, text: String): Result<VideoComment?> =
+        call("youtube:comment:create") {
+            val resp = Innertube.webCreateComment(createCommentParams, text)
+            InnertubeParser.parseCreatedComment(resp)
+        }.onFailure { err ->
+            TrackLog.w(TAG, "create comment failed: ${err.message}")
+        }
+
+    /** Posts a reply to an existing YouTube comment. */
+    suspend fun youtubeCreateCommentReply(createReplyParams: String, text: String): Result<VideoComment?> =
+        call("youtube:comment:reply") {
+            val resp = Innertube.webCreateCommentReply(createReplyParams, text)
+            InnertubeParser.parseCreatedComment(resp)
+        }.onFailure { err ->
+            TrackLog.w(TAG, "create reply failed: ${err.message}")
+        }
 
     suspend fun youtubeHome(): Result<List<HomeShelf>> =
         youtubeVideoHomeFeed().map { it.shelves }
@@ -428,7 +492,7 @@ object YtMusicRepository {
         captionsCache[videoId]?.let { return Result.success(it) }
         return call("youtube:captions:$videoId") {
             Innertube.youtubeCaptionTracks(videoId).also { tracks ->
-                if (captionsCache.size >= MAX_WATCH_INFO_CACHE) captionsCache.clear()
+                trimMapFraction(captionsCache, MAX_WATCH_INFO_CACHE)
                 captionsCache[videoId] = tracks
             }
         }
@@ -1563,8 +1627,12 @@ object YtMusicRepository {
             }
             artistPageCache.remove(browseId)
         }
+        inFlightArtistPage[browseId]?.let { existing ->
+            return@call existing.await()
+        }
         coroutineScope {
-            val videosDeferred = async {
+            val deferred = async {
+                val videosDeferred = async {
                 runCatching {
                     InnertubeParser.parseWebChannelPage(
                         Innertube.webBrowse(browseId, params = "EgZ2aWRlb3PyBgQKAjoA"),
@@ -1655,6 +1723,14 @@ object YtMusicRepository {
             }
             artistPageCache[browseId] = merged to MonotonicClock.nowMs()
             merged
+            }
+            val active = inFlightArtistPage.putIfAbsent(browseId, deferred) ?: deferred
+            if (active !== deferred) deferred.cancel()
+            try {
+                active.await()
+            } finally {
+                inFlightArtistPage.remove(browseId, active)
+            }
         }
     }
 

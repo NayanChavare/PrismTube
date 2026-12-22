@@ -105,7 +105,7 @@ object Innertube {
      * The plain youtube.com client, for [webNext] only. Kept in step with the
      * WEB entry in [PlayerClient]; `next` is lenient about an old version.
      */
-    private const val WEB_CLIENT_VERSION = "2.20260708.00.00"
+    private const val WEB_CLIENT_VERSION = "2.20261215.01.00"
     private const val WEB_CLIENT_ID = "1"
 
     /**
@@ -955,6 +955,7 @@ object Innertube {
                 activeCookie?.let { c ->
                     header("Cookie", c)
                     header("X-Goog-AuthUser", authUserFor(session))
+                    header("X-Youtube-Bootstrap-Logged-In", "true")
                     pageIdFor(session)?.let { header("X-Goog-PageId", it) }
                     sapisidFrom(c)?.let { header("Authorization", sapisidHash(it, YOUTUBE_ORIGIN)) }
                 }
@@ -1378,6 +1379,32 @@ object Innertube {
         requireSession()
         postWeb("feedback") {
             putJsonArray("feedbackTokens") { add(token) }
+        }
+    }
+
+    /** Performs a YouTube `WEB` comment action (like, unlike, dislike, undislike). */
+    suspend fun webCommentAction(actionToken: String): JsonObject {
+        requireSession()
+        return postWeb("comment/perform_comment_action", anonymous = false) {
+            putJsonArray("actions") { add(actionToken) }
+        }
+    }
+
+    /** Posts a new top-level YouTube comment using [createCommentParams]. */
+    suspend fun webCreateComment(createCommentParams: String, text: String): JsonObject {
+        requireSession()
+        return postWeb("comment/create_comment", anonymous = false) {
+            put("createCommentParams", createCommentParams)
+            put("commentText", text)
+        }
+    }
+
+    /** Posts a reply to an existing YouTube comment using [createReplyParams]. */
+    suspend fun webCreateCommentReply(createReplyParams: String, text: String): JsonObject {
+        requireSession()
+        return postWeb("comment/create_comment_reply", anonymous = false) {
+            put("createReplyParams", createReplyParams)
+            put("commentText", text)
         }
     }
 

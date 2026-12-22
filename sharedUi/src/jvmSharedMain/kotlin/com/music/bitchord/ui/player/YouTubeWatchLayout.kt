@@ -21,12 +21,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,18 +66,21 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -75,6 +88,9 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.ThumbUpOffAlt
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -355,8 +371,11 @@ internal fun YouTubeWatchLayout(
                     val upFullscreenThresholdPx = 48.dp.toPx()
                     val upFlickDistancePx = 12.dp.toPx()
                     val upFlickVelocityPx = -750f
+                    val topEdgeGuardPx = 48.dp.toPx()
+                    val bottomEdgeGuardPx = 40.dp.toPx()
                     var dragStartRootY = 0f
                     var totalDeltaY = 0f
+                    var ignoreEdgeGesture = false
                     // 0 = undecided, 1 = collapse drag, 2 = swipe-up fullscreen consumed
                     var gestureMode = 0
                     detectVerticalDragGestures(
@@ -365,9 +384,12 @@ internal fun YouTubeWatchLayout(
                             dragStartRootY = videoRootOrigin.y + startOffset.y
                             lastRootY = dragStartRootY
                             totalDeltaY = 0f
+                            ignoreEdgeGesture = startOffset.y <= topEdgeGuardPx ||
+                                startOffset.y >= size.height - bottomEdgeGuardPx
                             gestureMode = 0
                         },
                         onVerticalDrag = { change, _ ->
+                            if (ignoreEdgeGesture) return@detectVerticalDragGestures
                             val rootPos = videoRootOrigin + change.position
                             val deltaY = rootPos.y - lastRootY
                             lastRootY = rootPos.y
@@ -401,6 +423,11 @@ internal fun YouTubeWatchLayout(
                             }
                         },
                         onDragEnd = {
+                            if (ignoreEdgeGesture) {
+                                ignoreEdgeGesture = false
+                                gestureMode = 0
+                                return@detectVerticalDragGestures
+                            }
                             val vy = runCatching { velocityTracker.calculateVelocity().y }.getOrDefault(0f)
                             when (gestureMode) {
                                 2 -> Unit
@@ -417,6 +444,11 @@ internal fun YouTubeWatchLayout(
                             gestureMode = 0
                         },
                         onDragCancel = {
+                            if (ignoreEdgeGesture) {
+                                ignoreEdgeGesture = false
+                                gestureMode = 0
+                                return@detectVerticalDragGestures
+                            }
                             if (gestureMode == 1) latestOnDragEnd(0f)
                             gestureMode = 0
                         },
@@ -777,7 +809,7 @@ internal fun YouTubeWatchLayout(
                     val avatar = remember(song.videoId, song.channelAvatarUrl, channelId, watchInfo?.channelAvatarUrl, avatarVersion) {
                         watchInfo?.channelAvatarUrl?.takeIf { it.isNotBlank() }
                             ?: song.channelAvatarUrl?.takeIf { it.isNotBlank() }
-                            ?: YtMusicRepository.cachedChannelAvatar(channelId)
+                            ?: YtMusicRepository.cachedChannelAvatar(channelId, song.videoId)
                     }
                     WatchChannelAvatar(
                         avatarUrl = avatar,
@@ -843,14 +875,6 @@ internal fun YouTubeWatchLayout(
                         label = watchLikeLabel,
                         highlighted = likeStatus == LikeStatus.LIKE,
                         onClick = onToggleLike,
-                    )
-                }
-                item {
-                    WatchActionChip(
-                        icon = Icons.AutoMirrored.Rounded.Comment,
-                        label = watchInfo?.commentCountText?.let { "Comments ($it)" } ?: "Comments",
-                        highlighted = commentsOpen,
-                        onClick = { commentsOpen = !commentsOpen },
                     )
                 }
                 item {
@@ -982,7 +1006,16 @@ internal fun YouTubeWatchLayout(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(bottom = bottomInset),
+                            .padding(
+                                bottom = if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+                                    0.dp
+                                } else {
+                                    maxOf(
+                                        bottomInset,
+                                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(15.dp) + 74.dp,
+                                    )
+                                },
+                            ),
                     )
                 } else {
                     LazyColumn(
@@ -1028,10 +1061,11 @@ internal fun YouTubeWatchLayout(
             .nestedScroll(watchPullNestedScroll)
             .statusBarsPadding(),
     ) {
-        val portraitMaxVideoHeight = if (commentsOpen) {
-            (windowHeight * 0.36f).coerceAtLeast(180.dp)
-        } else {
-            (windowHeight * 0.56f).coerceAtLeast(220.dp)
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val portraitMaxVideoHeight = when {
+            commentsOpen && imeVisible -> (windowHeight * 0.22f).coerceAtLeast(120.dp)
+            commentsOpen -> (windowHeight * 0.36f).coerceAtLeast(180.dp)
+            else -> (windowHeight * 0.56f).coerceAtLeast(220.dp)
         }
         videoPlayerSurface(Modifier.fillMaxWidth(), portraitMaxVideoHeight)
 
@@ -1051,7 +1085,16 @@ internal fun YouTubeWatchLayout(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(bottom = bottomInset)
+                    .padding(
+                        bottom = if (imeVisible) {
+                            0.dp
+                        } else {
+                            maxOf(
+                                bottomInset,
+                                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(15.dp) + 74.dp,
+                            )
+                        },
+                    )
                     .graphicsLayer { alpha = detailsAlphaFn() },
             )
             return@Column
@@ -1310,7 +1353,12 @@ private fun UpNextVideoCard(
             val avatarVersion by YtMusicRepository.channelAvatarVersion.collectAsStateWithLifecycle()
             val cachedAvatar = remember(video.videoId, video.channelAvatarUrl, video.artistId, avatarVersion) {
                 video.channelAvatarUrl?.takeIf { it.isNotBlank() }
-                    ?: YtMusicRepository.cachedChannelAvatar(video.artistId)
+                    ?: YtMusicRepository.cachedChannelAvatar(video.artistId, video.videoId)
+            }
+            if (cachedAvatar.isNullOrBlank() && (!video.artistId.isNullOrBlank() || video.videoId.isNotBlank())) {
+                LaunchedEffect(video.artistId, video.videoId) {
+                    YtMusicRepository.ensureChannelAvatar(video.artistId, video.videoId)
+                }
             }
             if (!cachedAvatar.isNullOrBlank()) {
                 AsyncImage(
@@ -1357,8 +1405,9 @@ private fun UpNextVideoCard(
 }
 
 /**
- * Shared paginated YouTube comments list used by both [YouTubeWatchLayout] and
- * the vertical Shorts player comments sheet.
+ * Shared YouTube-style interactive comments view used by both [YouTubeWatchLayout] and
+ * the vertical Shorts player comments sheet (sort, like/dislike, creator badges,
+ * expandable reply threads, and authenticated comment/reply composer).
  */
 @Composable
 fun VideoCommentsContent(
@@ -1366,132 +1415,665 @@ fun VideoCommentsContent(
     modifier: Modifier = Modifier,
     videoId: String? = null,
 ) {
-    var comments by remember(continuation, videoId) { mutableStateOf<List<VideoComment>>(emptyList()) }
-    var nextToken by remember(continuation, videoId) { mutableStateOf<String?>(null) }
-    var loading by remember(continuation, videoId) { mutableStateOf(true) }
-    var loadingMore by remember(continuation, videoId) { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val composerFocus = remember { FocusRequester() }
+    val signedIn = remember { YtMusicRepository.isSignedIn }
 
-    LaunchedEffect(continuation, videoId) {
-        if (continuation.isNullOrBlank() && videoId.isNullOrBlank()) {
+    val contentKey = videoId?.takeIf { it.isNotBlank() } ?: continuation
+    var sortOverrideToken by remember(contentKey) { mutableStateOf<String?>(null) }
+    var comments by remember(contentKey) { mutableStateOf<List<VideoComment>>(emptyList()) }
+    var nextToken by remember(contentKey) { mutableStateOf<String?>(null) }
+    var createCommentParams by remember(contentKey) { mutableStateOf<String?>(null) }
+    var needsChannelCreation by remember(contentKey) { mutableStateOf(false) }
+    var sortTokens by remember(contentKey) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var selectedSortIndex by remember(contentKey) { mutableStateOf(0) }
+    var loading by remember(contentKey) { mutableStateOf(true) }
+    var loadingMore by remember(contentKey) { mutableStateOf(false) }
+
+    // Per-comment expandable reply thread state.
+    var expandedThreads by remember(contentKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var threadReplies by remember(contentKey) { mutableStateOf<Map<String, List<VideoComment>>>(emptyMap()) }
+    var threadNextToken by remember(contentKey) { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    var threadLoading by remember(contentKey) { mutableStateOf<Set<String>>(emptySet()) }
+
+    // Bottom composer state (new comment or reply to [replyTarget]).
+    var draftText by remember(contentKey) { mutableStateOf("") }
+    var replyTarget by remember(contentKey) { mutableStateOf<VideoComment?>(null) }
+    var posting by remember(contentKey) { mutableStateOf(false) }
+    var actionStatus by remember(contentKey) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(actionStatus) {
+        if (actionStatus != null) {
+            delay(3_000L)
+            actionStatus = null
+        }
+    }
+
+    LaunchedEffect(contentKey, sortOverrideToken) {
+        val initialToken = sortOverrideToken ?: continuation
+        if (initialToken.isNullOrBlank() && videoId.isNullOrBlank()) {
             loading = false
             return@LaunchedEffect
         }
         loading = true
-        YtMusicRepository.youtubeVideoComments(continuation, videoId = videoId).onSuccess { result ->
+        YtMusicRepository.youtubeVideoComments(initialToken, videoId = videoId).onSuccess { result ->
             comments = result.comments
             nextToken = result.continuation
+            needsChannelCreation = result.needsChannelCreation
+            if (result.createCommentParams != null) {
+                createCommentParams = result.createCommentParams
+            } else if (result.needsChannelCreation) {
+                createCommentParams = null
+            }
+            if (result.sortTokens.isNotEmpty() && sortTokens.isEmpty()) {
+                sortTokens = result.sortTokens
+            }
         }
         loading = false
     }
 
-    if (loading) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = Color.White)
+    fun updateCommentById(targetId: String, transform: (VideoComment) -> VideoComment) {
+        comments = comments.map { if (it.id == targetId) transform(it) else it }
+        threadReplies = threadReplies.mapValues { (_, list) ->
+            list.map { if (it.id == targetId) transform(it) else it }
         }
-        return
     }
 
-    if (comments.isEmpty()) {
-        Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = "No comments available",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.White.copy(alpha = 0.7f),
-            )
+    val createChannelMessage = "Create a YouTube channel using the YouTube website and continue here"
+
+    fun toggleLike(comment: VideoComment) {
+        if (!signedIn) {
+            actionStatus = "Sign in to like comments"
+            return
         }
-        return
+        val token = if (comment.isLiked) comment.unlikeActionToken else comment.likeActionToken
+        if (token.isNullOrBlank()) {
+            actionStatus = if (needsChannelCreation) createChannelMessage else "Like unavailable for this comment"
+            return
+        }
+        val prev = comment
+        updateCommentById(comment.id) {
+            it.copy(isLiked = !prev.isLiked, isDisliked = if (!prev.isLiked) false else prev.isDisliked)
+        }
+        scope.launch {
+            YtMusicRepository.youtubeCommentAction(token).onFailure { err ->
+                updateCommentById(comment.id) { prev }
+                actionStatus = "Couldn't update like${err.message?.take(60)?.let { ": $it" }.orEmpty()}"
+            }
+        }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        items(items = comments, key = { "comment:${it.id}" }) { comment ->
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                if (!comment.authorAvatarUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = comment.authorAvatarUrl,
-                        contentDescription = comment.author,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.1f)),
+    fun loadThreadReplies(parent: VideoComment, more: Boolean = false) {
+        val token = if (more) threadNextToken[parent.id] else parent.repliesContinuation
+        if (token.isNullOrBlank() || parent.id in threadLoading) return
+        threadLoading = threadLoading + parent.id
+        scope.launch {
+            YtMusicRepository.youtubeVideoComments(token).onSuccess { res ->
+                val existing = if (more) threadReplies[parent.id].orEmpty() else emptyList()
+                threadReplies = threadReplies + (parent.id to (existing + res.comments).distinctBy { it.id })
+                threadNextToken = threadNextToken + (parent.id to res.continuation)
+            }.onFailure {
+                actionStatus = "Couldn't load replies"
+            }
+            threadLoading = threadLoading - parent.id
+        }
+    }
+
+    fun toggleReplies(parent: VideoComment) {
+        if (parent.id in expandedThreads) {
+            expandedThreads = expandedThreads - parent.id
+        } else {
+            expandedThreads = expandedThreads + parent.id
+            if (threadReplies[parent.id].isNullOrEmpty() && parent.repliesContinuation != null) {
+                loadThreadReplies(parent, more = false)
+            }
+        }
+    }
+
+    fun startReply(target: VideoComment) {
+        if (!signedIn) {
+            actionStatus = "Sign in to reply to comments"
+            return
+        }
+        if (target.replyParams.isNullOrBlank()) {
+            actionStatus = if (needsChannelCreation) createChannelMessage else "Replies are unavailable for this comment"
+            return
+        }
+        replyTarget = target
+        runCatching { composerFocus.requestFocus() }
+    }
+
+    fun submitComposer() {
+        val body = draftText.trim()
+        if (body.isEmpty() || posting) return
+        val target = replyTarget
+        posting = true
+        scope.launch {
+            if (target != null) {
+                val params = target.replyParams
+                if (params.isNullOrBlank()) {
+                    actionStatus = "Replies are unavailable for this comment"
+                    posting = false
+                    return@launch
+                }
+                YtMusicRepository.youtubeCreateCommentReply(params, body).onSuccess { created ->
+                    val fallback = created ?: VideoComment(
+                        id = "local-reply-${System.currentTimeMillis()}",
+                        author = "You",
+                        publishedText = "Just now",
+                        text = body,
                     )
-                } else {
-                    Box(
+                    val existing = threadReplies[target.id].orEmpty()
+                    threadReplies = threadReplies + (target.id to (listOf(fallback) + existing).distinctBy { it.id })
+                    expandedThreads = expandedThreads + target.id
+                    draftText = ""
+                    replyTarget = null
+                    actionStatus = "Reply posted"
+                }.onFailure { err ->
+                    actionStatus = "Couldn't post reply${err.message?.take(60)?.let { ": $it" }.orEmpty()}"
+                }
+            } else {
+                val params = createCommentParams
+                if (params.isNullOrBlank()) {
+                    actionStatus = "Comments are unavailable on this video"
+                    posting = false
+                    return@launch
+                }
+                YtMusicRepository.youtubeCreateComment(params, body).onSuccess { created ->
+                    val fallback = created ?: VideoComment(
+                        id = "local-comment-${System.currentTimeMillis()}",
+                        author = "You",
+                        publishedText = "Just now",
+                        text = body,
+                    )
+                    comments = (listOf(fallback) + comments).distinctBy { it.id }
+                    draftText = ""
+                    actionStatus = "Comment posted"
+                }.onFailure { err ->
+                    actionStatus = "Couldn't post comment${err.message?.take(60)?.let { ": $it" }.orEmpty()}"
+                }
+            }
+            posting = false
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize().imePadding()) {
+        if (sortTokens.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(sortTokens.size) { index ->
+                    val (label, token) = sortTokens[index]
+                    val selected = index == selectedSortIndex
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        border = if (selected) null else BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center,
+                            .clip(RoundedCornerShape(50))
+                            .clickable(enabled = !loading) {
+                                if (index != selectedSortIndex) {
+                                    selectedSortIndex = index
+                                    expandedThreads = emptySet()
+                                    threadReplies = emptyMap()
+                                    threadNextToken = emptyMap()
+                                    sortOverrideToken = token
+                                }
+                            },
                     ) {
                         Text(
-                            text = comment.author.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                     }
                 }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    val headerLine = listOfNotNull(
-                        comment.author.takeIf { it.isNotBlank() },
-                        comment.publishedText.takeIf { it.isNotBlank() },
-                    ).joinToString(" • ")
-                    if (headerLine.isNotBlank()) {
-                        Text(
-                            text = headerLine,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.65f),
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
+            }
+        }
+
+        when {
+            loading -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = scheme.primary)
+                }
+            }
+            comments.isEmpty() -> {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = comment.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
+                        text = "No comments available",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = scheme.onSurfaceVariant,
                     )
-                    comment.likeCountText?.let { likes ->
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.ThumbUpOffAlt,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.6f),
-                                modifier = Modifier.size(14.dp),
+                }
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(items = comments, key = { "comment:${it.id}" }) { comment ->
+                        val isExpanded = comment.id in expandedThreads
+                        val replies = threadReplies[comment.id].orEmpty()
+                        val loadingReplies = comment.id in threadLoading
+                        val moreRepliesToken = threadNextToken[comment.id]
+
+                        Column(Modifier.fillMaxWidth()) {
+                            CommentItemRow(
+                                comment = comment,
+                                isReply = false,
+                                onToggleLike = { toggleLike(comment) },
+                                onReply = if (comment.replyParams != null) {
+                                    { startReply(comment) }
+                                } else {
+                                    null
+                                },
                             )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = likes,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.6f),
-                            )
+
+                            val hasReplies = comment.repliesContinuation != null || replies.isNotEmpty() || comment.replyCountText != null
+                            if (hasReplies) {
+                                val toggleLabel = when {
+                                    isExpanded -> "Hide replies"
+                                    comment.replyCountText == "1" -> "1 reply"
+                                    comment.replyCountText != null -> "${comment.replyCountText} replies"
+                                    else -> "View replies"
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .padding(start = 38.dp, top = 4.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(enabled = comment.repliesContinuation != null || replies.isNotEmpty()) {
+                                            toggleReplies(comment)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = toggleLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.primary,
+                                    )
+                                }
+                            }
+
+                            if (isExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 42.dp, top = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    replies.forEach { reply ->
+                                        CommentItemRow(
+                                            comment = reply,
+                                            isReply = true,
+                                            onToggleLike = { toggleLike(reply) },
+                                            onReply = if (comment.replyParams != null) {
+                                                { startReply(comment) }
+                                            } else {
+                                                null
+                                            },
+                                        )
+                                    }
+                                    if (loadingReplies) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = scheme.primary,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    } else if (moreRepliesToken != null) {
+                                        TextButton(
+                                            onClick = { loadThreadReplies(comment, more = true) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = "Show more replies",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = scheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    nextToken?.let { token ->
+                        item(key = "load-more-comments") {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TextButton(
+                                    enabled = !loadingMore,
+                                    onClick = {
+                                        scope.launch {
+                                            loadingMore = true
+                                            YtMusicRepository.youtubeVideoComments(token).onSuccess { next ->
+                                                comments = (comments + next.comments).distinctBy { it.id }
+                                                nextToken = next.continuation
+                                            }
+                                            loadingMore = false
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (loadingMore) "Loading..." else "Load more comments",
+                                        color = scheme.primary,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        nextToken?.let { token ->
-            item(key = "load-more-comments") {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        enabled = !loadingMore,
-                        onClick = {
-                            scope.launch {
-                                loadingMore = true
-                                YtMusicRepository.youtubeVideoComments(token).onSuccess { next ->
-                                    comments = (comments + next.comments).distinctBy { it.id }
-                                    nextToken = next.continuation
-                                }
-                                loadingMore = false
+        AnimatedVisibility(visible = actionStatus != null) {
+            actionStatus?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(scheme.primaryContainer.copy(alpha = 0.85f))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        // Sticky bottom composer (new comment or reply).
+        Surface(
+            color = scheme.surfaceContainerHigh,
+            tonalElevation = 2.dp,
+            border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (!signedIn) {
+                Text(
+                    text = "Sign in to add a comment or reply",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            } else if (needsChannelCreation) {
+                Text(
+                    text = createChannelMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            } else if (replyTarget == null && createCommentParams == null) {
+                Text(
+                    text = "Tap Reply on a comment to join the thread",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    replyTarget?.let { target ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(scheme.surfaceContainerHighest)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Replying to ${target.author.ifBlank { "comment" }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { replyTarget = null },
+                                modifier = Modifier.size(24.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cancel reply",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
-                        },
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(if (loadingMore) "Loading..." else "Load more comments", color = Color.White)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(scheme.surfaceContainerHighest)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            if (draftText.isEmpty()) {
+                                Text(
+                                    text = if (replyTarget != null) "Add a reply..." else "Add a comment...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            BasicTextField(
+                                value = draftText,
+                                onValueChange = { draftText = it },
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                                cursorBrush = SolidColor(scheme.primary),
+                                maxLines = 4,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(onSend = { submitComposer() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(composerFocus),
+                            )
+                        }
+                        IconButton(
+                            enabled = draftText.isNotBlank() && !posting,
+                            onClick = ::submitComposer,
+                        ) {
+                            if (posting) {
+                                CircularProgressIndicator(
+                                    color = scheme.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Post",
+                                    tint = if (draftText.isNotBlank()) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentItemRow(
+    comment: VideoComment,
+    isReply: Boolean,
+    onToggleLike: () -> Unit,
+    onReply: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val avatarSize = if (isReply) 26.dp else 34.dp
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        if (!comment.authorAvatarUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = comment.authorAvatarUrl,
+                contentDescription = comment.author,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(avatarSize)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHighest),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(avatarSize)
+                    .clip(CircleShape)
+                    .background(scheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = comment.author.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                    style = if (isReply) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                    color = scheme.onPrimaryContainer,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            if (comment.isPinned) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(bottom = 2.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = "Pinned",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (comment.author.isNotBlank()) {
+                    if (comment.isCreator) {
+                        Text(
+                            text = comment.author,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(scheme.primaryContainer)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    } else {
+                        Text(
+                            text = comment.author,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (comment.publishedText.isNotBlank()) {
+                    Text(
+                        text = comment.publishedText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = comment.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurface,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onToggleLike)
+                        .padding(vertical = 2.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                        contentDescription = "Like comment",
+                        tint = if (comment.isLiked) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    val shownLikes = if (comment.isLiked) {
+                        comment.likedCountText ?: comment.likeCountText
+                    } else {
+                        comment.likeCountText
+                    }
+                    if (!shownLikes.isNullOrBlank()) {
+                        Text(
+                            text = shownLikes,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (comment.isLiked) scheme.primary else scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (comment.isHearted) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = "Creator hearted",
+                        tint = Color(0xFFFF4057),
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                if (onReply != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onReply)
+                            .padding(vertical = 2.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Comment,
+                            contentDescription = "Reply",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "Reply",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = scheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

@@ -253,8 +253,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)
         com.music.bitchord.ui.player.ShortsPlayerEngine.trimMemory(aggressive = aggressive)
         com.music.bitchord.ui.player.MusicVideoEngine.trimMemory(aggressive = aggressive)
-        com.music.bitchord.data.YtMusicRepository.clearWatchInfoCache()
         if (aggressive) {
+            com.music.bitchord.data.YtMusicRepository.clearWatchInfoCache()
             SingletonImageLoader.get(this).memoryCache?.clear()
         }
     }

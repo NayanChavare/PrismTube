@@ -159,16 +159,26 @@ internal fun FullscreenVideoPlayer(
             .fillMaxSize()
             .then(if (renderVideoSurface) Modifier.background(Color.Black) else Modifier)
             .pointerInput(Unit) {
-                val exitDownThresholdPx = 56.dp.toPx()
+                val exitDownThresholdPx = 72.dp.toPx()
+                val topEdgeGuardPx = 72.dp.toPx()
+                val bottomEdgeGuardPx = 48.dp.toPx()
+                val sideEdgeGuardPx = 24.dp.toPx()
                 var totalDownY = 0f
                 var triggered = false
+                var ignoreGesture = false
                 detectVerticalDragGestures(
-                    onDragStart = {
+                    onDragStart = { startOffset ->
                         totalDownY = 0f
                         triggered = false
+                        // Never exit fullscreen when pulling down the status bar / notification shade
+                        // or using system back / home edge gestures.
+                        ignoreGesture = startOffset.y <= topEdgeGuardPx ||
+                            startOffset.y >= size.height - bottomEdgeGuardPx ||
+                            startOffset.x <= sideEdgeGuardPx ||
+                            startOffset.x >= size.width - sideEdgeGuardPx
                     },
                     onVerticalDrag = { change, dragAmount ->
-                        if (triggered) return@detectVerticalDragGestures
+                        if (ignoreGesture || triggered) return@detectVerticalDragGestures
                         totalDownY += dragAmount
                         if (totalDownY >= exitDownThresholdPx) {
                             triggered = true

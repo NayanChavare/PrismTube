@@ -9,10 +9,12 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -1004,7 +1006,9 @@ object MorpheStreamResolver {
     }
 
     private fun cacheLiveHlsMatch(videoId: String, match: LiveHlsMatch) {
-        if (liveHlsCache.size >= MAX_REMEMBERED) liveHlsCache.clear()
+        if (liveHlsCache.size >= MAX_REMEMBERED) {
+            liveHlsCache.entries.minByOrNull { it.value.second }?.key?.let { liveHlsCache.remove(it) }
+        }
         liveHlsCache[videoId] = match to MonotonicClock.nowMs()
         _liveVideoIds.update { it + videoId }
     }
@@ -1021,9 +1025,13 @@ object MorpheStreamResolver {
             profileId = match.clientType.name,
             headers = match.headers,
         )
-        if (minted.size >= MAX_REMEMBERED) minted.clear()
+        if (minted.size >= MAX_REMEMBERED) {
+            minted.keys.take((MAX_REMEMBERED / 4).coerceAtLeast(1)).forEach { minted.remove(it) }
+        }
         minted[match.url] = extracted
-        if (liveHeadersByVideoId.size >= MAX_REMEMBERED) liveHeadersByVideoId.clear()
+        if (liveHeadersByVideoId.size >= MAX_REMEMBERED) {
+            liveHeadersByVideoId.keys.take((MAX_REMEMBERED / 4).coerceAtLeast(1)).forEach { liveHeadersByVideoId.remove(it) }
+        }
         liveHeadersByVideoId[videoId] = match.clientType.name to match.headers
         return extracted
     }
@@ -1032,7 +1040,9 @@ object MorpheStreamResolver {
         val now = MonotonicClock.nowMs()
         if (pairedAudioCache.size >= MAX_REMEMBERED) {
             pairedAudioCache.entries.removeAll { now - it.value.second > 30_000L }
-            if (pairedAudioCache.size >= MAX_REMEMBERED) pairedAudioCache.clear()
+            if (pairedAudioCache.size >= MAX_REMEMBERED) {
+                pairedAudioCache.entries.minByOrNull { it.value.second }?.key?.let { pairedAudioCache.remove(it) }
+            }
         }
         pairedAudioCache[videoId] = extractedAudio to now
     }
@@ -1071,7 +1081,6 @@ object MorpheStreamResolver {
                     add(MorpheClientType.TV_DASH)
                 }
                 add(MorpheClientType.VISIONOS_1_02)
-                add(MorpheClientType.VISIONOS_1_06)
                 add(MorpheClientType.ANDROID_VR_DASH)
                 add(MorpheClientType.ANDROID_XR_DASH)
                 add(MorpheClientType.MWEB)
@@ -1085,7 +1094,6 @@ object MorpheStreamResolver {
                 MorpheClientType.VISIONOS_1_02,
                 MorpheClientType.ANDROID_VR_DASH,
                 MorpheClientType.TV_DASH,
-                MorpheClientType.VISIONOS_1_06,
                 MorpheClientType.ANDROID_XR_DASH,
                 MorpheClientType.TV_SIMPLY,
                 MorpheClientType.MWEB,
@@ -1100,6 +1108,38 @@ object MorpheStreamResolver {
             verifiedLiveMatch(videoId, clientType, fetched)?.let { return it }
         }
         return null
+    }
+
+    @Volatile
+    private var cachedWebsiteVersion: String? = null
+
+    @Volatile
+    private var cachedWebsiteVersionAtMs: Long = 0L
+
+    private val WEBSITE_VERSION_REGEX = Regex("""(?<=")2\.\d{8}\.\d{2}\.\d{2}(?=")""")
+    private const val WEBSITE_VERSION_TTL_MS = 24L * 60 * 60 * 1000L
+
+    /** Fetches YouTube's current web client version from `sw.js_data` (Morphe v2.7.0 0b41c384). */
+    private suspend fun effectiveClientVersion(clientType: MorpheClientType): String {
+        if (!clientType.isWebClient) return clientType.clientVersion
+        val now = MonotonicClock.nowMs()
+        val cached = cachedWebsiteVersion
+        if (cached != null && now - cachedWebsiteVersionAtMs < WEBSITE_VERSION_TTL_MS) {
+            return cached
+        }
+        val fetched = runCatching {
+            withTimeoutOrNull(4_000L) {
+                http.get("$YOUTUBE_ORIGIN/sw.js_data") {
+                    header("User-Agent", clientType.userAgent)
+                }.bodyAsText()
+            }
+        }.getOrNull()?.let { body -> WEBSITE_VERSION_REGEX.find(body)?.value }
+        if (fetched != null) {
+            cachedWebsiteVersion = fetched
+            cachedWebsiteVersionAtMs = now
+            return fetched
+        }
+        return cached ?: clientType.clientVersion
     }
 
     /** Resolves HLS manifest URL for live broadcasts directly through Morphe player requests. */
@@ -1140,14 +1180,18 @@ object MorpheStreamResolver {
                 .toList()
                 .sortedWith(compareByDescending<AudioTrackOption> { it.isOriginal }.thenBy { it.displayName })
             if (tracks.isNotEmpty()) {
-                if (audioTracksCache.size >= MAX_REMEMBERED) audioTracksCache.clear()
+                if (audioTracksCache.size >= MAX_REMEMBERED) {
+                    audioTracksCache.keys.take((MAX_REMEMBERED / 4).coerceAtLeast(1)).forEach { audioTracksCache.remove(it) }
+                }
                 audioTracksCache[videoId] = tracks
                 return tracks
             }
             // Full formats returned with no multi-audio tracks; cache empty to avoid probing
             // additional/anonymous clients on every single video.
             if (fetched.formats.isNotEmpty()) {
-                if (audioTracksCache.size >= MAX_REMEMBERED) audioTracksCache.clear()
+                if (audioTracksCache.size >= MAX_REMEMBERED) {
+                    audioTracksCache.keys.take((MAX_REMEMBERED / 4).coerceAtLeast(1)).forEach { audioTracksCache.remove(it) }
+                }
                 audioTracksCache[videoId] = emptyList()
                 return emptyList()
             }
@@ -1280,6 +1324,7 @@ object MorpheStreamResolver {
             val hl = hlOverride ?: Innertube.currentLanguage
             val gl = Innertube.currentRegion
 
+            val clientVersion = effectiveClientVersion(clientType)
             val response = runCatching {
                 withTimeoutOrNull(7_000L) {
                     http.post("$apiBase/$endpoint") {
@@ -1287,7 +1332,7 @@ object MorpheStreamResolver {
                         contentType(ContentType.Application.Json)
                         header("User-Agent", clientType.userAgent)
                         header("X-YouTube-Client-Name", clientType.id.toString())
-                        header("X-YouTube-Client-Version", clientType.clientVersion)
+                        header("X-YouTube-Client-Version", clientVersion)
                         if (signedIn || clientType.isWebClient) {
                             header("Origin", origin)
                             header("Referer", "$origin/")
@@ -1308,7 +1353,7 @@ object MorpheStreamResolver {
                                 putJsonObject("context") {
                                     putJsonObject("client") {
                                         put("clientName", clientType.clientName)
-                                        put("clientVersion", clientType.clientVersion)
+                                        put("clientVersion", clientVersion)
                                         if (!clientType.isWebClient) {
                                             if (clientType.deviceMake.isNotBlank()) put("deviceMake", clientType.deviceMake)
                                             if (clientType.deviceModel.isNotBlank()) put("deviceModel", clientType.deviceModel)

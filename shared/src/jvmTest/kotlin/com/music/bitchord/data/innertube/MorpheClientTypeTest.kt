@@ -47,8 +47,11 @@ class MorpheClientTypeTest {
         )
         assertTrue(
             visionSignedIn.indexOf(MorpheClientType.TV_SABR) <
-                visionSignedIn.indexOf(MorpheClientType.VISIONOS_1_06),
+                visionSignedIn.indexOf(MorpheClientType.ANDROID_CREATOR),
         )
+        assertFalse(MorpheClientType.VISIONOS_1_06 in visionSignedIn)
+        assertFalse(MorpheClientType.VISIONOS_1_03 in visionSignedIn)
+        assertFalse(MorpheClientType.VISIONOS_1_06_AV1 in visionSignedIn)
 
         val tvSabrSignedIn = MorpheClientType.fallbackOrder(
             preferred = MorpheClientType.TV_SABR,

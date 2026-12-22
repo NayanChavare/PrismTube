@@ -519,34 +519,49 @@ fun NowPlayingScreen(
         if (videoMode) {
             PlayerBackHandler(enabled = videoFullscreen) { exitFullscreen() }
             HideSystemBars(videoFullscreen)
-            val fsProgress by animateFloatAsState(
+            // Use a pure GPU spring morph for in-place (tablet/foldable) fullscreen transitions.
+            // On phones that rotate portrait <-> landscape, snap immediately so Android's window
+            // rotation owns the transition instead of fighting a stale portrait/landscape rect.
+            val fsProgressState = animateFloatAsState(
                 targetValue = if (videoFullscreen) 1f else 0f,
-                animationSpec = if (reduceAnimation) {
+                animationSpec = if (reduceAnimation || !fullscreenInPlace) {
                     snap()
                 } else {
                     spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = 185f,
+                        stiffness = 320f,
                         visibilityThreshold = 0.001f,
                     )
                 },
                 label = "videoFullscreenMorph",
             )
+            val watchLayerVisible by remember { derivedStateOf { fsProgressState.value < 0.99f } }
+            val fullscreenLayerVisible by remember { derivedStateOf { fsProgressState.value > 0.25f } }
+            val videoLayerElevated by remember { derivedStateOf { fsProgressState.value > 0.001f } }
             LaunchedEffect(Unit) {
-                snapshotFlow { fsProgress }
+                snapshotFlow { fsProgressState.value }
                     .collect { latestFullscreenProgressCb(it.coerceIn(0f, 1f)) }
             }
             var containerOriginInRoot by remember { mutableStateOf(Offset.Zero) }
             var watchVideoRectInRoot by remember { mutableStateOf(Rect.Zero) }
             var watchVideoCorner by remember { mutableStateOf(0.dp) }
+            // Reset cached Watch geometry on orientation flips so returning to portrait never
+            // reuses stale landscape coordinates.
+            LaunchedEffect(sideways, fullscreenInPlace) {
+                if (!fullscreenInPlace) {
+                    watchVideoRectInRoot = Rect.Zero
+                    containerOriginInRoot = Offset.Zero
+                }
+            }
             val density = LocalDensity.current
+            val videoAspect = videoAspectState.value.coerceAtLeast(0.25f)
 
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(videoDockHost)
                     .onGloballyPositioned { coords ->
-                        if (coords.isAttached && fsProgress <= 0.001f) {
+                        if (coords.isAttached && fsProgressState.value <= 0.001f) {
                             containerOriginInRoot = coords.positionInRoot()
                         }
                     },
@@ -570,62 +585,92 @@ fun NowPlayingScreen(
                         .fillMaxSize()
                         .zIndex(2.5f)
                         .graphicsLayer {
-                            val t = fsProgress.coerceIn(0f, 1f)
+                            val t = fsProgressState.value.coerceIn(0f, 1f)
                             alpha = t * t * (3f - 2f * t)
                         }
                         .background(Color.Black),
                 )
 
                 // Layer 3: THE ONE SINGLE MusicVideoSurface (TextureView).
-                // Sits below Watch UI (zIndex = 1f) at rest so Watch controls draw on top,
-                // then rises cleanly above Watch UI + black backdrop (zIndex = 3f) while
-                // morphing so Up Next / title never bleed through as a white ghost flash.
+                // Laid out ONCE at full container size and transformed purely via graphicsLayer
+                // (scaleX/scaleY/translationX/translationY) so entering/exiting fullscreen never
+                // re-measures or resizes the live TextureView per frame.
                 val fullRect = Rect(0f, 0f, containerW, containerH)
-                val hasWatchRect = watchVideoRectInRoot.width > 1f && watchVideoRectInRoot.height > 1f
+                val hasWatchRect = fullscreenInPlace &&
+                    watchVideoRectInRoot.width > 1f &&
+                    watchVideoRectInRoot.height > 1f
                 val startRect = if (hasWatchRect) {
                     watchVideoRectInRoot.translate(-containerOriginInRoot.x, -containerOriginInRoot.y)
                 } else {
                     fullRect
                 }
-                val activeRect = if (hasWatchRect) lerpRect(startRect, fullRect, fsProgress) else fullRect
-                val activeCorner = lerpDp(watchVideoCorner, 0.dp, fsProgress)
+                val fullWider = (containerW / containerH) > videoAspect
+                val fitFullW = if (fullWider) containerH * videoAspect else containerW
+                val fitFullH = if (fullWider) containerH else containerW / videoAspect
+                val startW = startRect.width.coerceAtLeast(1f)
+                val startH = startRect.height.coerceAtLeast(1f)
+                val startWider = (startW / startH) > videoAspect
+                val fitStartW = if (startWider) startH * videoAspect else startW
+                val restScale = if (hasWatchRect && fitFullW > 1f) {
+                    (fitStartW / fitFullW).coerceIn(0.05f, 1f)
+                } else {
+                    1f
+                }
+                val restTx = if (hasWatchRect) startRect.center.x - fullRect.center.x else 0f
+                val restTy = if (hasWatchRect) startRect.center.y - fullRect.center.y else 0f
+                val watchCornerPx = with(density) { watchVideoCorner.toPx() }
+                val videoW = fitFullW.roundToInt().coerceAtLeast(1)
+                val videoH = fitFullH.roundToInt().coerceAtLeast(1)
 
                 Box(
                     modifier = Modifier
-                        .zIndex(if (fsProgress > 0.001f) 3f else 1f)
-                        .layout { measurable, _ ->
-                            val w = activeRect.width.roundToInt().coerceAtLeast(1)
-                            val h = activeRect.height.roundToInt().coerceAtLeast(1)
-                            val placeable = measurable.measure(Constraints.fixed(w, h))
-                            layout(containerW.roundToInt(), containerH.roundToInt()) {
-                                placeable.place(
-                                    activeRect.left.roundToInt(),
-                                    activeRect.top.roundToInt(),
-                                )
-                            }
-                        }
-                        .clip(RoundedCornerShape(activeCorner))
-                        .background(Color.Black),
+                        .fillMaxSize()
+                        .zIndex(if (videoLayerElevated) 3f else 1f),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (!videoRendered) {
-                        val thumbModel = song.thumbnailUrl?.takeIf { it.isNotBlank() } ?: art.request
-                        AsyncImage(
-                            model = thumbModel,
-                            contentDescription = song.title,
-                            contentScale = ContentScale.Fit,
+                    Box(
+                        modifier = Modifier
+                            .layout { measurable, _ ->
+                                val placeable = measurable.measure(Constraints.fixed(videoW, videoH))
+                                layout(videoW, videoH) { placeable.place(0, 0) }
+                            }
+                            .graphicsLayer {
+                                val raw = fsProgressState.value.coerceIn(0f, 1f)
+                                val scale = restScale + (1f - restScale) * raw
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = restTx * (1f - raw)
+                                translationY = restTy * (1f - raw)
+                                val corner = (watchCornerPx * (1f - raw)) / scale.coerceAtLeast(0.05f)
+                                if (corner > 0.5f) {
+                                    clip = true
+                                    shape = RoundedCornerShape(corner)
+                                } else {
+                                    clip = false
+                                }
+                            }
+                            .background(Color.Black),
+                    ) {
+                        if (!videoRendered) {
+                            val thumbModel = song.thumbnailUrl?.takeIf { it.isNotBlank() } ?: art.request
+                            AsyncImage(
+                                model = thumbModel,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        MusicVideoSurface(
+                            videoId = song.videoId,
+                            fit = true,
+                            onRenderedChanged = { videoRendered = it },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    MusicVideoSurface(
-                        videoId = song.videoId,
-                        fit = true,
-                        onRenderedChanged = { videoRendered = it },
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 }
 
                 // Layer 4: Watch layout & controls (transparent video slot over Layer 3).
-                if (fsProgress < 0.99f) {
+                if (watchLayerVisible) {
                     YouTubeWatchLayout(
                         song = song,
                         isPlaying = isPlaying,
@@ -695,7 +740,7 @@ fun NowPlayingScreen(
                         onVideoBoundsInRoot = { bounds, corner ->
                             // Freeze bounds while morphing so hiding/showing system bars never
                             // makes the expanding or shrinking video frame jump mid-transition.
-                            if (fsProgress <= 0.001f || watchVideoRectInRoot == Rect.Zero) {
+                            if (fsProgressState.value <= 0.001f || watchVideoRectInRoot == Rect.Zero) {
                                 watchVideoRectInRoot = bounds
                                 watchVideoCorner = corner
                             }
@@ -704,20 +749,20 @@ fun NowPlayingScreen(
                             .fillMaxSize()
                             .zIndex(2f)
                             .graphicsLayer {
-                                val t = (fsProgress / 0.60f).coerceIn(0f, 1f)
+                                val t = (fsProgressState.value / 0.45f).coerceIn(0f, 1f)
                                 alpha = 1f - t * t * (3f - 2f * t)
                             },
                     )
                 }
 
                 // Layer 5: Fullscreen controls overlay (transparent over Layer 3's single TextureView).
-                if (fsProgress > 0.25f) {
+                if (fullscreenLayerVisible) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(4f)
                             .graphicsLayer {
-                                val t = ((fsProgress - 0.25f) / 0.60f).coerceIn(0f, 1f)
+                                val t = ((fsProgressState.value - 0.35f) / 0.55f).coerceIn(0f, 1f)
                                 alpha = t * t * (3f - 2f * t)
                             },
                     ) {

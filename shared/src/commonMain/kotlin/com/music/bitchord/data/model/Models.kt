@@ -587,12 +587,29 @@ data class VideoComment(
     val publishedText: String = "",
     val text: String,
     val likeCountText: String? = null,
+    val likedCountText: String? = null,
+    val isLiked: Boolean = false,
+    val isDisliked: Boolean = false,
+    val likeActionToken: String? = null,
+    val unlikeActionToken: String? = null,
+    val dislikeActionToken: String? = null,
+    val undislikeActionToken: String? = null,
+    val replyCountText: String? = null,
+    val repliesContinuation: String? = null,
+    val replyParams: String? = null,
+    val isPinned: Boolean = false,
+    val isHearted: Boolean = false,
+    val isCreator: Boolean = false,
 )
 
-/** One page of YouTube comments plus continuation token. */
+/** One page of YouTube comments plus continuation token, compose token, and sort options. */
 data class VideoCommentsResult(
     val comments: List<VideoComment>,
     val continuation: String? = null,
+    val createCommentParams: String? = null,
+    val sortTokens: List<Pair<String, String>> = emptyList(),
+    /** True when YouTube requires creating/selecting a YouTube channel before commenting or liking. */
+    val needsChannelCreation: Boolean = false,
 )
 
 /** Watch-page metadata, channel info, comments token, and Up Next videos for a video. */
