@@ -160,6 +160,9 @@ private fun String.startsWithIgnoringCase(prefix: String, at: Int): Boolean =
  * decides instead, which can ask them.
  */
 object ArtistNameIndex {
+    private const val MAX_CHANNELS = 512
+    private const val MAX_JOINERS = 128
+
     private val channels = ConcurrentHashMap<String, MutableSet<String>>()
     private val joiners = ConcurrentHashMap.newKeySet<String>()
     private val joinerTexts = ConcurrentHashMap.newKeySet<String>()
@@ -171,6 +174,9 @@ object ArtistNameIndex {
             val name = normalizedArtistName(ref.name)
             val id = ref.browseId
             if (name.isEmpty() || id.isNullOrBlank()) return@forEach
+            if (channels.size >= MAX_CHANNELS && !channels.containsKey(name)) {
+                channels.keys.take(MAX_CHANNELS / 4).forEach { channels.remove(it) }
+            }
             channels.computeIfAbsent(name) { ConcurrentHashMap.newKeySet() }.add(id)
         }
     }
@@ -208,8 +214,20 @@ object ArtistNameIndex {
                 // More than one word is a phrase, not a joiner: `and Mata`
                 // has a name in it and must never be learned as punctuation.
                 if (key.any { it.isWhitespace() } || key.any { it.isDigit() }) continue
+                if (joinerSightings.size >= MAX_JOINERS && !joinerSightings.containsKey(key)) {
+                    joinerSightings.keys.take(MAX_JOINERS / 4).forEach { joinerSightings.remove(it) }
+                }
                 val seen = joinerSightings.merge(key, 1, Int::plus) ?: 1
                 if (seen < JOINER_WORD_SIGHTINGS) continue
+            }
+            if (joiners.size >= MAX_JOINERS && !joiners.contains(key)) {
+                joiners.take(MAX_JOINERS / 4).forEach { joiners.remove(it) }
+            }
+            if (joinerTexts.size >= MAX_JOINERS) {
+                val trimmed = segment.text.trim()
+                if (!joinerTexts.contains(trimmed)) {
+                    joinerTexts.take(MAX_JOINERS / 4).forEach { joinerTexts.remove(it) }
+                }
             }
             joiners.add(key)
             joinerTexts.add(segment.text.trim())

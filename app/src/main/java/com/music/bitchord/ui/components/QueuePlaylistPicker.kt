@@ -2,7 +2,7 @@ package com.music.bitchord.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +53,8 @@ fun QueuePlaylistPicker(
     }
     if (submitted || finished || selected.isEmpty()) return
 
-    val choices by viewModel.playlists.collectAsState()
-    val loading by viewModel.playlistsLoading.collectAsState()
+    val choices by viewModel.playlists.collectAsStateWithLifecycle()
+    val loading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
 
     PlaylistPickerSheet(
         playlists = choices,

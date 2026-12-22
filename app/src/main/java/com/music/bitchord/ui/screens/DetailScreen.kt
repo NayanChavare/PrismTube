@@ -588,7 +588,10 @@ fun DetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
                             ) {
-                                items(top.chunked(SONGS_PER_COLUMN)) { column ->
+                                itemsIndexed(
+                                    items = top.chunked(SONGS_PER_COLUMN),
+                                    key = { idx, col -> "top-col:$idx:${col.firstOrNull()?.videoId.orEmpty()}" },
+                                ) { _, column ->
                                     Column(Modifier.width(columnWidth)) {
                                         column.forEach { song ->
                                             CompactSongRow(
@@ -690,7 +693,10 @@ fun DetailScreen(
             }
 
             // Albums / Singles & EPs carousels (artist pages).
-            items(page.sections) { shelf ->
+            itemsIndexed(
+                items = page.sections,
+                key = { idx, shelf -> "artist-sec:$idx:${shelf.title}" },
+            ) { _, shelf ->
                 val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
                 val displayItems = remember(shelf.items) {
                     if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
@@ -709,7 +715,10 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         flingBehavior = rememberSnapFlingBehavior(lazyListState = carouselState),
                     ) {
-                        items(displayItems) { item ->
+                        itemsIndexed(
+                            items = displayItems,
+                            key = { idx, item -> "artist-item:${item.videoId ?: item.browseId ?: item.title}:$idx" },
+                        ) { _, item ->
                             SectionCard(
                                 item = item,
                                 palette = palette,
@@ -2462,7 +2471,10 @@ private fun YouTubeChannelContent(
                 if (page.sections.isEmpty() && page.songs is UiState.Loading) {
                     detailSkeleton(true)
                 } else {
-                    items(page.sections) { shelf ->
+                    itemsIndexed(
+                        items = page.sections,
+                        key = { idx, shelf -> "ch-sec:$idx:${shelf.title}" },
+                    ) { _, shelf ->
                         Column(Modifier.padding(bottom = 18.dp)) {
                             if (shelf.title.isNotBlank() && !shelf.title.equals("Home", ignoreCase = true)) {
                                 SectionHeading(
@@ -2475,7 +2487,10 @@ private fun YouTubeChannelContent(
                                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                items(shelf.items) { item ->
+                                itemsIndexed(
+                                    items = shelf.items,
+                                    key = { idx, item -> "ch-item:${item.videoId ?: item.browseId ?: item.title}:$idx" },
+                                ) { _, item ->
                                     SectionCard(
                                         item = if (item.isVideo && item.channelAvatarUrl.isNullOrBlank()) {
                                             item.copy(channelAvatarUrl = page.thumbnailUrl)
@@ -2541,7 +2556,10 @@ private fun YouTubeChannelContent(
                                     contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    items(page.channelPlaylists) { pl ->
+                                    itemsIndexed(
+                                        items = page.channelPlaylists,
+                                        key = { idx, pl -> "ch-pl:${pl.browseId ?: pl.title}:$idx" },
+                                    ) { _, pl ->
                                         SectionCard(
                                             item = pl,
                                             palette = palette,

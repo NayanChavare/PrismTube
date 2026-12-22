@@ -1,6 +1,5 @@
 package com.music.bitchord.ui.player
 
-import android.graphics.SurfaceTexture
 import android.content.Context
 import android.net.Uri
 import android.view.TextureView
@@ -87,6 +86,7 @@ object ShortsPlayerEngine {
 
     private var player: ExoPlayer? = null
     private var activeSurface: TextureView? = null
+    private var boundSurface: TextureView? = null
     private var loadedId: String? = null
     private var loadJob: Job? = null
     private val preloadJobs = ConcurrentHashMap<String, Deferred<CachedShortStream?>>()
@@ -164,7 +164,7 @@ object ShortsPlayerEngine {
             while (isActive && captionsTickerActive) {
                 val exo = player ?: break
                 _positionMs.value = exo.currentPosition.coerceAtLeast(0L)
-                delay(180L)
+                delay(250L)
             }
         }
     }
@@ -378,6 +378,7 @@ object ShortsPlayerEngine {
         _errorVideoId.value = null
         _errorMessage.value = null
         _renderedVideoId.value = null
+        boundSurface = null
         _isPlaying.value = true
         _videoAspect.value = cachedFor(videoId)?.video?.aspect?.takeIf { it > 0f } ?: DEFAULT_SHORTS_ASPECT
         val exo = ensurePlayer(context)
@@ -426,36 +427,30 @@ object ShortsPlayerEngine {
             currentExo.setMediaSource(finalSource)
             currentExo.playWhenReady = true
             currentExo.prepare()
-            activeSurface?.let { currentExo.setVideoTextureView(it) }
+            activeSurface?.let { view ->
+                if (boundSurface !== view) {
+                    boundSurface = view
+                    currentExo.setVideoTextureView(view)
+                }
+            }
         }
     }
 
     fun attachSurface(view: TextureView, videoId: String): () -> Unit {
         val exo = ensurePlayer(view.context)
-        if (activeSurface !== view) {
-            activeSurface = view
-            if (loadedId == videoId) {
-                exo.setVideoTextureView(view)
-            }
-        } else if (loadedId == videoId) {
+        activeSurface = view
+        if (loadedId == videoId && boundSurface !== view) {
+            boundSurface = view
             exo.setVideoTextureView(view)
         }
         return {
             if (activeSurface === view) {
                 activeSurface = null
-                player?.clearVideoTextureView(view)
+                if (boundSurface === view) {
+                    boundSurface = null
+                    player?.clearVideoTextureView(view)
+                }
             }
-        }
-    }
-
-    internal fun markFrameDrawn(videoId: String) {
-        val exo = player ?: return
-        if (loadedId == videoId &&
-            exo.playbackState == Player.STATE_READY &&
-            exo.playWhenReady &&
-            _renderedVideoId.value != videoId
-        ) {
-            _renderedVideoId.value = videoId
         }
     }
 
@@ -494,6 +489,7 @@ object ShortsPlayerEngine {
         _errorVideoId.value = null
         _errorMessage.value = null
         _renderedVideoId.value = null
+        boundSurface = null
         _isPlaying.value = false
         _videoAspect.value = DEFAULT_SHORTS_ASPECT
         activeSurface = null
@@ -648,14 +644,6 @@ fun ShortsVideoSurface(
                     )
                     isOpaque = false
                     this.alpha = 0f
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = Unit
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                            ShortsPlayerEngine.markFrameDrawn(videoId)
-                        }
-                    }
                     textureView = this
                 }
             },
@@ -666,7 +654,6 @@ fun ShortsVideoSurface(
                 if (view.isOpaque != opaque) view.isOpaque = opaque
             },
             onRelease = { view ->
-                view.surfaceTextureListener = null
                 view.keepScreenOn = false
                 if (textureView === view) textureView = null
             },

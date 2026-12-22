@@ -457,7 +457,7 @@ object YtMusicRepository {
         if (seedLikes && songs.isNotEmpty()) {
             LikeState.seedLiked(songs.mapTo(HashSet()) { it.videoId })
         }
-        val token = InnertubeParser.continuationToken(response)?.also { webContinuationTokens += it }
+        val token = InnertubeParser.continuationToken(response)?.also { rememberWebContinuation(it) }
         val totalCount = if (continuation.isNullOrBlank()) {
             InnertubeParser.parseWebPlaylistTotalCount(response)
         } else {
@@ -1275,16 +1275,29 @@ object YtMusicRepository {
 
     /** Web continuation tokens belonging to regular YouTube `WEB` channel Videos feeds. */
     private val webContinuationTokens = ConcurrentHashMap.newKeySet<String>()
+    private const val MAX_CONTINUATION_TOKENS = 128
+
+    private fun rememberWebContinuation(token: String) {
+        if (webContinuationTokens.size >= MAX_CONTINUATION_TOKENS) {
+            webContinuationTokens.take(MAX_CONTINUATION_TOKENS / 4).forEach { webContinuationTokens.remove(it) }
+        }
+        webContinuationTokens += token
+    }
+
+    private fun rememberShowForToken(token: String, podcast: String) {
+        trimMapFraction(showByToken, MAX_CONTINUATION_TOKENS)
+        showByToken[token] = podcast
+    }
 
     /** The page [SongPage.continuation] points at. */
     suspend fun moreSongs(token: String): Result<SongPage> = call("browse:more") {
         if (webContinuationTokens.remove(token)) {
             val response = Innertube.webBrowseContinuation(token)
             val parsed = InnertubeParser.parseWebChannelPage(response, "")
-            parsed.moreSongsContinuation?.let { webContinuationTokens += it }
+            parsed.moreSongsContinuation?.let { rememberWebContinuation(it) }
             SongPage(songs = parsed.songs, continuation = parsed.moreSongsContinuation)
         } else {
-            pageOf(Innertube.browseContinuation(token), showByToken[token])
+            pageOf(Innertube.browseContinuation(token), showByToken.remove(token))
         }
     }
 
@@ -1326,7 +1339,7 @@ object YtMusicRepository {
         }
         val podcast = InnertubeParser.podcastShow(response) ?: show
         val continuation = InnertubeParser.continuationToken(response)
-        if (podcast != null && continuation != null) showByToken[continuation] = podcast
+        if (podcast != null && continuation != null) rememberShowForToken(continuation, podcast)
         return SongPage(
             // One response can name the same track twice — an album page that
             // also carries a "you might also like" shelf, say. Collecting into a
@@ -1622,7 +1635,7 @@ object YtMusicRepository {
         val now = MonotonicClock.nowMs()
         artistPageCache[browseId]?.let { (cached, at) ->
             if (now - at <= ARTIST_PAGE_CACHE_TTL_MS) {
-                cached.moreSongsContinuation?.let { webContinuationTokens += it }
+                cached.moreSongsContinuation?.let { rememberWebContinuation(it) }
                 return@call cached
             }
             artistPageCache.remove(browseId)
@@ -1717,7 +1730,7 @@ object YtMusicRepository {
             } else {
                 InnertubeParser.parseArtistPage(Innertube.browse(browseId))
             }
-            merged.moreSongsContinuation?.let { webContinuationTokens += it }
+            merged.moreSongsContinuation?.let { rememberWebContinuation(it) }
             if (artistPageCache.size >= ARTIST_PAGE_CACHE_MAX) {
                 artistPageCache.entries.minByOrNull { it.value.second }?.key?.let { artistPageCache.remove(it) }
             }

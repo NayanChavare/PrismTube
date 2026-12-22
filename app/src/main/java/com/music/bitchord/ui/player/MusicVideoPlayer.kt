@@ -1,7 +1,6 @@
 package com.music.bitchord.ui.player
 
 import android.content.Context
-import android.graphics.SurfaceTexture
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
@@ -89,7 +88,6 @@ object MusicVideoEngine {
     private var servicePlayer: ExoPlayer? = null
     private var reloadCurrentVideoCallback: ((String) -> Unit)? = null
     private var boundView: TextureView? = null
-    private var currentMediaId: String? = null
     private var prewarmedVideoId: String? = null
     private var lastTransitionId: String? = null
 
@@ -160,7 +158,6 @@ object MusicVideoEngine {
             val newId = mediaItem?.mediaId
             val sameId = newId != null && newId == lastTransitionId
             lastTransitionId = newId
-            currentMediaId = newId
             if (!sameId) {
                 prewarmedVideoId = prewarmedVideoId?.takeIf { it == newId }
                 _shownVideoId.value = null
@@ -203,7 +200,6 @@ object MusicVideoEngine {
         servicePlayer = player
         reloadCurrentVideoCallback = onReloadVideo
         lastTransitionId = player.currentMediaItem?.mediaId
-        currentMediaId = lastTransitionId
         _playing.value = player.isPlaying
         player.addListener(serviceListener)
         if (surfaces.isNotEmpty() || prewarmedVideoId != null) {
@@ -220,7 +216,6 @@ object MusicVideoEngine {
         player.removeListener(serviceListener)
         boundView?.let { old -> player.clearVideoTextureView(old) }
         boundView = null
-        currentMediaId = null
         servicePlayer = null
         reloadCurrentVideoCallback = null
         _playing.value = false
@@ -340,15 +335,6 @@ object MusicVideoEngine {
                 }
             }
         }
-    }
-
-    internal fun notifySurfaceFrame(view: TextureView, videoId: String) {
-        if (_shownVideoId.value == videoId && _frameOn.value === view) return
-        val currentId = currentMediaId ?: servicePlayer?.currentMediaItem?.mediaId ?: return
-        if (currentId != videoId) return
-        if (boundView !== view && top() !== view) return
-        if (_shownVideoId.value != videoId) _shownVideoId.value = videoId
-        if (_frameOn.value !== view) _frameOn.value = view
     }
 
     fun setQuality(height: Int?) {
@@ -645,23 +631,16 @@ internal fun AndroidMusicVideo(
                     isOpaque = false
                     this.alpha = 0f
                     tag = videoId
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                            setTransform(null)
-                        }
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
-                            // Clear any stale SurfaceTexture crop matrix left over after rotation
-                            // (e.g. exiting landscape fullscreen back to portrait on phones).
+                    // Clear any stale TextureView crop matrix left over after rotation
+                    // (e.g. exiting landscape fullscreen back to portrait on phones).
+                    // Use OnLayoutChangeListener instead of SurfaceTextureListener so
+                    // ExoPlayer.setVideoTextureView never clobbers or warns about it.
+                    addOnLayoutChangeListener { _, l, t, r, bt, ol, ot, or, ob ->
+                        if (r - l != or - ol || bt - t != ob - ot) {
                             setTransform(null)
                             post {
                                 requestLayout()
                                 invalidate()
-                            }
-                        }
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                            (tag as? String)?.let { id ->
-                                MusicVideoEngine.notifySurfaceFrame(this@apply, id)
                             }
                         }
                     }
@@ -680,7 +659,6 @@ internal fun AndroidMusicVideo(
                 }
             },
             onRelease = {
-                it.surfaceTextureListener = null
                 it.keepScreenOn = false
                 if (view === it) view = null
             },

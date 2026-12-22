@@ -1605,7 +1605,10 @@ fun VideoCommentsContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                items(sortTokens.size) { index ->
+                items(
+                    count = sortTokens.size,
+                    key = { index -> "sort:${sortTokens[index].first}:$index" },
+                ) { index ->
                     val (label, token) = sortTokens[index]
                     val selected = index == selectedSortIndex
                     Surface(
