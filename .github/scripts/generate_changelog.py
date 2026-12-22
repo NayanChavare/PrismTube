@@ -15,8 +15,7 @@ import shutil
 import subprocess
 import sys
 
-MAX_COMMIT_CHARS = 16_000
-MAX_BODY_CHARS = 450
+MAX_COMMIT_CHARS = 64_000
 MAX_COMMITS = 120
 IGNORED_SUBJECT_PREFIXES = (
     "chore: release",
@@ -94,10 +93,7 @@ def _trim_body(body: str) -> str:
         if _is_internal_noise(line):
             continue
         lines.append(line)
-    cleaned = " ".join(lines)
-    if len(cleaned) > MAX_BODY_CHARS:
-        cleaned = cleaned[:MAX_BODY_CHARS].rsplit(" ", 1)[0] + "…"
-    return cleaned
+    return " ".join(lines)
 
 
 def collect_commits(prev_tag: str) -> str:
