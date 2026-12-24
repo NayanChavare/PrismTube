@@ -54,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.music.bitchord.ui.player.ThinSlider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,7 +64,6 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.Downloads
-import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.theme.ArtworkPalette
@@ -86,9 +84,6 @@ import java.util.Locale
  * rate, fetch again or share, so it gets the offline player's rows instead:
  * Like and Add to playlist against the device's own playlists (see
  * [com.music.bitchord.data.OfflinePlaylists]), signed in or not.
- *
- * [showSleepTimer] and [onShare] are the player's extras: a sleep timer isn't a
- * property of some row in a list, so it only appears where it means something.
  *
  * [onDownload] is only the *start* of a download — cancelling one and deleting
  * a saved file are answered here, because neither needs anything the caller
@@ -132,7 +127,6 @@ fun SongActionsMenu(
      * Null outside the Home tab.
      */
     onDontSuggestChannel: (() -> Unit)? = null,
-    showSleepTimer: Boolean = false,
     /**
      * Sends the playing track back to YouTube's own upload, and keeps it there.
      * Offered for any player item that has one behind it — a substituted copy
@@ -171,7 +165,6 @@ fun SongActionsMenu(
     fromQueue: Boolean = false,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
-    var pickingSleepTimer by remember { mutableStateOf(false) }
     // A menu has no pages to swap, so Song Info opens as a dialog.
     if (showingSongInfo) SongInfoDialog(song) { showingSongInfo = false }
     // Neutral rather than the sleeve's colours: the panel floats over the page
@@ -387,32 +380,16 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (showSleepTimer || onCopyLog != null) {
+        onCopyLog?.let {
             if (startsGroup()) IosMenuSeparator()
-            if (showSleepTimer) {
-                ActionRow(
-                    icon = SfIcons.SleepTimer,
-                    label = stringResource(R.string.sleep_timer),
-                    value = sleepTimerStatus(),
-                    accent = palette.accent,
-                ) { pickingSleepTimer = true }
-            }
             // Last: the one row here nobody reaches for by accident.
-            onCopyLog?.let {
-                ActionRow(SfIcons.Bug, stringResource(R.string.copy_log), accent = palette.accent, onClick = it)
-            }
+            ActionRow(SfIcons.Bug, stringResource(R.string.copy_log), accent = palette.accent, onClick = it)
         }
     }
 
     CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
         Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            // The player's menu has the sleep timer, and swaps its rows for
-            // the picker in place.
-            if (pickingSleepTimer) {
-                SleepTimerPicker(palette = palette, onBack = { pickingSleepTimer = false })
-            } else {
-                rows()
-            }
+            rows()
         }
     }
 }
@@ -535,267 +512,6 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
             )
         }
     }
-}
-
-/** End of track or a duration, plus a way out once one is running. */
-@Composable
-private fun SleepTimerPicker(palette: ArtworkPalette, onBack: () -> Unit) {
-    val chosen by SleepTimer.minutes.collectAsStateWithLifecycle()
-    val afterTrack by SleepTimer.afterTrack.collectAsStateWithLifecycle()
-    val countdown = sleepTimerCountdown()
-    // A running timer no preset matches is a custom one: the row ticks and names it.
-    val custom = chosen?.takeIf { it !in SleepTimer.PRESETS }
-    var pickingCustom by remember { mutableStateOf(false) }
-
-    if (pickingCustom) {
-        CustomSleepTimerPage(
-            palette = palette,
-            initialMinutes = custom ?: 90,
-            onBack = { pickingCustom = false },
-            onStart = { minutes ->
-                SleepTimer.start(minutes)
-                onBack()
-            },
-        )
-        return
-    }
-
-    Column(Modifier.fillMaxWidth()) {
-        SleepTimerHeader(
-            title = stringResource(R.string.sleep_timer),
-            subtitle = when {
-                countdown != null -> stringResource(R.string.pause_countdown, countdown)
-                afterTrack -> stringResource(R.string.pause_after_song)
-                else -> stringResource(R.string.pause_after_a_while)
-            },
-            onBack = onBack,
-        )
-        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-
-        // Finishing the song is the one people reach for at the end of a
-        // listen, so it leads rather than sitting under the durations.
-        SleepOption(
-            label = stringResource(R.string.after_this_song),
-            selected = afterTrack,
-            accent = palette.accent,
-        ) {
-            SleepTimer.startAfterTrack()
-            onBack()
-        }
-        SleepTimer.PRESETS.forEach { minutes ->
-            SleepOption(
-                label = if (minutes == 60) {
-                    stringResource(R.string.one_hour)
-                } else {
-                    pluralStringResource(R.plurals.minute_count, minutes, minutes)
-                },
-                selected = minutes == chosen,
-                accent = palette.accent,
-            ) {
-                SleepTimer.start(minutes)
-                onBack()
-            }
-        }
-        SleepOption(
-            label = custom?.let {
-                stringResource(R.string.sleep_timer_custom) + " · " + sleepDuration(it)
-            } ?: stringResource(R.string.sleep_timer_custom),
-            selected = custom != null,
-            accent = palette.accent,
-        ) { pickingCustom = true }
-
-        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-        val fadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
-        IosMenuRow(
-            label = stringResource(R.string.sleep_timer_fade_out),
-            icon = if (fadeOut) SfIcons.Check else null,
-            onClick = { AppSettings.setSleepTimerFadeOut(!fadeOut) },
-            iconTint = palette.accent,
-        )
-
-        if (chosen != null || afterTrack) {
-            ActionRow(SfIcons.Close, stringResource(R.string.turn_off_timer), accent = palette.accent) {
-                SleepTimer.cancel()
-                onBack()
-            }
-        }
-    }
-}
-
-/**
- * Back arrow, title and a line under it — the top of both sleep timer pages.
- * The title at the size of a menu row's label, as the heading of a menu's own
- * sub-page, not a page's.
- */
-@Composable
-private fun SleepTimerHeader(title: String, subtitle: String, onBack: () -> Unit) {
-    val colors = iosMenuColors()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, end = 22.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                SfIcons.ArrowBack,
-                contentDescription = stringResource(R.string.back),
-                tint = colors.label,
-            )
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 17.sp,
-                    lineHeight = 21.sp,
-                    letterSpacing = (-0.3).sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = colors.label,
-            )
-            Text(
-                text = subtitle,
-                fontSize = 14.sp,
-                lineHeight = 17.sp,
-                color = colors.secondaryLabel,
-            )
-        }
-    }
-}
-
-/**
- * Any length up to twelve hours, set the way the player's lyrics offset is:
- * a large readout over the player's own thin slider, with − and + for a
- * single step either way. A page of this menu rather than an alert on top
- * of it, so it stays on the panel like the presets it sits with.
- */
-@Composable
-private fun CustomSleepTimerPage(
-    palette: ArtworkPalette,
-    initialMinutes: Int,
-    onBack: () -> Unit,
-    onStart: (Int) -> Unit,
-) {
-    var minutes by remember { mutableIntStateOf(initialMinutes) }
-    val foreground = MaterialTheme.colorScheme.onBackground
-    val readout = iosMenuColors().label
-
-    Column(Modifier.fillMaxWidth()) {
-        SleepTimerHeader(
-            title = stringResource(R.string.sleep_timer_custom),
-            subtitle = stringResource(R.string.pause_after_a_while),
-            onBack = onBack,
-        )
-        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-
-        Text(
-            text = sleepDuration(minutes),
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = readout,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp, bottom = 8.dp),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StepButton(
-                label = "−",
-                contentDescription = stringResource(R.string.less),
-                enabled = minutes > SleepTimer.STEP_MINUTES,
-            ) { minutes -= SleepTimer.STEP_MINUTES }
-            ThinSlider(
-                value = SleepTimer.fractionOf(minutes),
-                onValueChange = { minutes = SleepTimer.minutesAt(it) },
-                idleHeight = 6.dp,
-                activeHeight = 10.dp,
-                activeColor = foreground.copy(alpha = 0.92f),
-                inactiveColor = foreground.copy(alpha = 0.26f),
-                modifier = Modifier.weight(1f),
-            )
-            StepButton(
-                label = "+",
-                contentDescription = stringResource(R.string.more),
-                enabled = minutes < SleepTimer.MAX_MINUTES,
-            ) { minutes += SleepTimer.STEP_MINUTES }
-        }
-        Spacer(Modifier.height(16.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
-        ActionRow(SfIcons.SleepTimer, stringResource(R.string.start_sleep_timer), accent = palette.accent) {
-            onStart(minutes)
-        }
-    }
-}
-
-@Composable
-private fun StepButton(
-    label: String,
-    contentDescription: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.semantics { this.contentDescription = contentDescription },
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleLarge,
-            color = if (enabled) iosMenuColors().label else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f),
-        )
-    }
-}
-
-/** "45 min", or "1h 25m" from an hour up. */
-@Composable
-private fun sleepDuration(minutes: Int): String = if (minutes >= 60) {
-    stringResource(R.string.hours_minutes_short, minutes / 60, minutes % 60)
-} else {
-    stringResource(R.string.minutes_short, minutes)
-}
-
-@Composable
-private fun SleepOption(
-    label: String,
-    selected: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-) {
-    // The tick leads, in the glyph column, as a menu's picker marks its choice.
-    IosMenuRow(
-        label = label,
-        icon = if (selected) SfIcons.Check else null,
-        onClick = onClick,
-        iconTint = accent,
-    )
-}
-
-/** What the sleep timer row shows on the right, or null when none is armed. */
-@Composable
-private fun sleepTimerStatus(): String? {
-    val afterTrack by SleepTimer.afterTrack.collectAsStateWithLifecycle()
-    return sleepTimerCountdown() ?: stringResource(R.string.after_this_song).takeIf { afterTrack }
-}
-
-/** Live "m:ss" until the sleep timer fires, or null when none is running. */
-@Composable
-private fun sleepTimerCountdown(): String? {
-    val deadline by SleepTimer.deadline.collectAsStateWithLifecycle()
-    val remaining by produceState<Long?>(initialValue = SleepTimer.remainingMs(), deadline) {
-        while (deadline != null) {
-            value = SleepTimer.remainingMs()
-            delay(1_000)
-        }
-        value = null
-    }
-    return remaining?.let { com.music.bitchord.data.model.formatDurationMillis(it) }
 }
 
 /**
