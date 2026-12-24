@@ -22,6 +22,7 @@ IGNORED_SUBJECT_PREFIXES = (
     "chore(release)",
     "chore: bump version",
     "chore: update translations",
+    "chore: remove",
     "style:",
     "docs:",
     "ci:",
@@ -148,7 +149,8 @@ def build_prompt(tag: str, prev_tag: str, commits: str, is_hotfix: bool) -> str:
         "(name the actual screen, button, player action, or bug users notice — never write vague filler).\n"
         "- Keep each bullet to one clear sentence, concise and natural for Android app users.\n"
         "- Do NOT mention internal Kotlin/file/class names, commit hashes, PR numbers, tests, Gradle, "
-        "GitHub Actions, workflows, CI, Copilot, changelog generation, or hotfix release labeling — "
+        "GitHub Actions, workflows, CI, Copilot, changelog generation, hotfix release labeling, "
+        "or deleted/unused/legacy code cleanups — "
         "only changes an app user can see or feel on their phone or tablet.\n"
         "- Do NOT invent features, metrics, or claims that are not supported by the commits below.\n"
         "- Do NOT include a `Full Changelog` line, top-level `#` title, hotfix banner, preamble, or outer code fence.\n\n"
