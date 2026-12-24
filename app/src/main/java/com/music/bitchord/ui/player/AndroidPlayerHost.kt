@@ -18,9 +18,16 @@ import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.playback.pip.PipController
+import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
+import com.music.bitchord.ui.components.backdrop.drawBackdrop
+import com.music.bitchord.ui.components.backdrop.effects.blur
+import com.music.bitchord.ui.components.backdrop.effects.colorControls
+import androidx.compose.ui.unit.dp
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.menuBackdropFrost
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,6 +107,39 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         if (!isGlassSupported()) return null
         val backdrop = rememberSnapshotBackdrop()
         return remember(backdrop) { BackdropPlayerFrost(backdrop) }
+    }
+
+    @Composable
+    override fun rememberVideoBackdrop(): Any? {
+        if (!isGlassSupported()) return null
+        return rememberLayerBackdrop()
+    }
+
+    @Composable
+    override fun Modifier.videoBackdropSource(backdrop: Any?): Modifier {
+        val layer = backdrop as? LayerBackdrop ?: return this
+        return layerBackdrop(layer)
+    }
+
+    @Composable
+    override fun Modifier.videoControlFrost(
+        backdrop: Any?,
+        shape: Shape,
+        fill: Color,
+    ): Modifier {
+        val layer = backdrop as? LayerBackdrop ?: return this
+        return drawBackdrop(
+            backdrop = layer,
+            shape = { shape },
+            effects = {
+                colorControls(saturation = 1.25f)
+                blur(34.dp.toPx() * 0.25f)
+            },
+            highlight = null,
+            shadow = null,
+            onDrawSurface = { drawRect(fill) },
+            backdropScale = 0.25f,
+        )
     }
 }
 

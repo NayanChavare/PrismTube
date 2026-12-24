@@ -1,5 +1,13 @@
 package com.music.bitchord.ui.player
 
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Outline
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -7,20 +15,128 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.viewinterop.AndroidView
+import java.lang.reflect.Method
 
 internal actual fun uptimeMillis(): Long = SystemClock.uptimeMillis()
 
 // RenderEffect, API 31+; `Modifier.blur` is a no-op below it.
 internal actual val renderEffectBlurSupported: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+// Android 17 QPR2 (SDK 37.2+) makes RenderNode.setBackdropRenderEffect public.
+// Gate on SDK_INT_FULL >= 37.2 (3_700_002) so Android 17 QPR0 (37.0), where the
+// method exists as a blocked hidden API, never logs a hiddenapi denial.
+private const val SDK_INT_FULL_ANDROID_17_QPR2 = 3_700_002
+
+internal actual val backdropRenderEffectSupported: Boolean
+    get() = Build.VERSION.SDK_INT >= 37 &&
+        Build.VERSION.SDK_INT_FULL >= SDK_INT_FULL_ANDROID_17_QPR2 &&
+        Qpr2BackdropBlur.supported
+
+@Composable
+internal actual fun VideoControlBackdrop(
+    cornerRadius: Dp,
+    blurRadius: Dp,
+    glassTint: Color,
+    modifier: Modifier,
+) {
+    if (!backdropRenderEffectSupported) return
+    val density = LocalDensity.current
+    val cornerPx = if (cornerRadius.value < 0f) -1f else with(density) { cornerRadius.toPx() }
+    val blurPx = with(density) { blurRadius.toPx() }.coerceAtLeast(1f)
+    val tintArgb = glassTint.toArgb()
+    AndroidView(
+        factory = { ctx -> Qpr2BackdropBlur.createView(ctx) },
+        update = { view -> Qpr2BackdropBlur.updateView(view, cornerPx, blurPx, tintArgb) },
+        modifier = modifier,
+    )
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+private object Qpr2BackdropBlur {
+    private val setBackdropRenderEffectMethod: Method? = runCatching {
+        RenderNode::class.java.getMethod("setBackdropRenderEffect", RenderEffect::class.java)
+    }.getOrNull()
+
+    val supported: Boolean
+        get() = setBackdropRenderEffectMethod != null
+
+    fun createView(context: Context): View = BackdropBlurView(context)
+
+    fun updateView(view: View, cornerRadiusPx: Float, blurRadiusPx: Float, tintColor: Int) {
+        (view as? BackdropBlurView)?.configure(cornerRadiusPx, blurRadiusPx, tintColor)
+    }
+
+    private class BackdropBlurView(context: Context) : View(context) {
+        private val backdropNode = RenderNode("VideoControlBackdrop")
+        private val roundOutline = Outline()
+        private var cornerRadiusPx = -1f
+        private var blurRadiusPx = 0f
+        private var tintColor = 0
+
+        init {
+            setWillNotDraw(false)
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        fun configure(cornerPx: Float, blurPx: Float, tint: Int) {
+            var changed = false
+            if (cornerRadiusPx != cornerPx) {
+                cornerRadiusPx = cornerPx
+                changed = true
+            }
+            if (tintColor != tint) {
+                tintColor = tint
+                changed = true
+            }
+            if (blurRadiusPx != blurPx) {
+                blurRadiusPx = blurPx
+                val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                val saturation = ColorMatrix().apply { setSaturation(1.25f) }
+                val effect = RenderEffect.createChainEffect(
+                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(saturation)),
+                    blur,
+                )
+                runCatching { setBackdropRenderEffectMethod?.invoke(backdropNode, effect) }
+                changed = true
+            }
+            if (changed) invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (width <= 0 || height <= 0) return
+            if (!canvas.isHardwareAccelerated || setBackdropRenderEffectMethod == null) {
+                canvas.drawColor(tintColor)
+                return
+            }
+            backdropNode.setPosition(0, 0, width, height)
+            val radius = if (cornerRadiusPx < 0f) minOf(width, height) / 2f else cornerRadiusPx
+            roundOutline.setRoundRect(0, 0, width, height, radius)
+            backdropNode.setOutline(roundOutline)
+            backdropNode.clipToOutline = true
+            val recording = backdropNode.beginRecording(width, height)
+            recording.drawColor(tintColor)
+            backdropNode.endRecording()
+            canvas.drawRenderNode(backdropNode)
+        }
+    }
+}
 
 @Composable
 internal actual fun KeepScreenOn(enabled: Boolean) {

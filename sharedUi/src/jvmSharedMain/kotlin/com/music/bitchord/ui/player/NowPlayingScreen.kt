@@ -45,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -385,18 +386,11 @@ fun NowPlayingScreen(
         } else {
             maxOf(bottomInset + 10.dp, navBarBottom.coerceAtLeast(15.dp) + 74.dp)
         }
-        val currentAudioLabel = selectedAudioTrackId?.let { chosenId ->
-            audioTracks.firstOrNull { it.trackId == chosenId }?.displayName
-        } ?: audioTracks.firstOrNull { it.isOriginal }?.displayName ?: "Original"
         if (showVideoQuality) {
             VideoQualitySheet(
                 hazeState = playerHaze,
                 onDismiss = { showVideoQuality = false },
                 bottomPadding = drawerBottomPadding,
-                currentAudioLabel = currentAudioLabel,
-                onOpenAudioTrack = { showAudioTrackSheet = true },
-                playbackSpeed = playbackSpeed,
-                onOpenSpeed = { showVideoSpeed = true },
             )
         }
         if (showVideoSpeed) {
@@ -554,6 +548,12 @@ fun NowPlayingScreen(
             }
             val density = LocalDensity.current
             val videoAspect = videoAspectState.value.coerceAtLeast(0.25f)
+            val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+            val liveVideoBackdrop = if (!reduceDynamicBlur && !backdropRenderEffectSupported) {
+                PlayerPlatform.host.rememberVideoBackdrop()
+            } else {
+                null
+            }
 
             BoxWithConstraints(
                 modifier = Modifier
@@ -625,7 +625,14 @@ fun NowPlayingScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .zIndex(if (videoLayerElevated) 3f else 1f),
+                        .zIndex(if (videoLayerElevated) 3f else 1f)
+                        .then(
+                            if (liveVideoBackdrop != null) {
+                                with(PlayerPlatform.host) { Modifier.videoBackdropSource(liveVideoBackdrop) }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -672,6 +679,7 @@ fun NowPlayingScreen(
 
                 // Layer 4: Watch layout & controls (transparent video slot over Layer 3).
                 if (watchLayerVisible) {
+                    CompositionLocalProvider(LocalVideoBackdrop provides liveVideoBackdrop) {
                     YouTubeWatchLayout(
                         song = song,
                         isPlaying = isPlaying,
@@ -698,26 +706,21 @@ fun NowPlayingScreen(
                         playbackSpeed = playbackSpeed,
                         onOpenSpeed = { showVideoSpeed = true },
                         onSeekBy = onSeekBy,
+                        onSeekToMs = { targetMs ->
+                            haptics.play(Haptic.Select)
+                            onSeek(if (durationMs > 0L) targetMs.coerceIn(0L, durationMs) else targetMs.coerceAtLeast(0L))
+                        },
                         onHoldSpeed2x = onHoldSpeed2x,
                         isLive = isLiveStream,
                         scrubber = {
-                            PlayerTimelineSlot(
+                            VideoCapsuleProgressBar(
                                 isLive = isLiveStream,
                                 shown = shown,
                                 durationMs = durationMs,
-                                loading = false,
                                 onScrub = onScrub,
                                 onScrubFinished = onScrubFinished,
-                                highContrastVideo = true,
-                            ) {
-                                PlaybackQualityLabel(
-                                    song = song,
-                                    isLoading = isLoading,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(horizontal = 8.dp),
-                                )
-                            }
+                                compact = true,
+                            )
                         },
                         windowWidth = windowWidth,
                         windowHeight = windowHeight,
@@ -731,9 +734,6 @@ fun NowPlayingScreen(
                         captionsActive = selectedCaption != null,
                         onOpenCaptions = { showCaptionsSheet = true },
                         audioTracksAvailable = audioTracks.size > 1,
-                        currentAudioLabel = selectedAudioTrackId?.let { chosenId ->
-                            audioTracks.firstOrNull { it.trackId == chosenId }?.displayName
-                        },
                         audioOverrideActive = selectedAudioTrackId != null,
                         onOpenAudioTrack = { showAudioTrackSheet = true },
                         watchState = watchSheetState,
@@ -754,10 +754,12 @@ fun NowPlayingScreen(
                                 alpha = 1f - t * t * (3f - 2f * t)
                             },
                     )
+                    }
                 }
 
                 // Layer 5: Fullscreen controls overlay (transparent over Layer 3's single TextureView).
                 if (fullscreenLayerVisible) {
+                    CompositionLocalProvider(LocalVideoBackdrop provides liveVideoBackdrop) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -791,23 +793,15 @@ fun NowPlayingScreen(
                             isLive = isLiveStream,
                             renderVideoSurface = false,
                             scrubber = {
-                                PlayerTimelineSlot(
+                                VideoCapsuleProgressBar(
                                     isLive = isLiveStream,
                                     shown = shown,
                                     durationMs = durationMs,
-                                    loading = false,
                                     onScrub = onScrub,
                                     onScrubFinished = onScrubFinished,
-                                    highContrastVideo = true,
-                                ) {
-                                    PlaybackQualityLabel(
-                                        song = song,
-                                        isLoading = isLoading,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .padding(horizontal = 8.dp),
-                                    )
-                                }
+                                    fullscreen = true,
+                                    onToggleFullscreen = exitFullscreen,
+                                )
                             },
                             transport = {
                                 TransportRow(
@@ -823,6 +817,7 @@ fun NowPlayingScreen(
                                 )
                             },
                         )
+                    }
                     }
                 }
             }

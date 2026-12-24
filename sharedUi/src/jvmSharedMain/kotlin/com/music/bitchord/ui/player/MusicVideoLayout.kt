@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -415,26 +414,29 @@ internal fun VideoGestureFeedbackOverlay(
                 .align(Alignment.TopCenter)
                 .padding(top = topPadding),
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            VideoControlBox(
+                shape = RoundedCornerShape(50),
+                cornerRadius = (-1).dp,
+                fallbackTint = Color.Black.copy(alpha = 0.78f),
             ) {
-                Text(
-                    text = "2x speed",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Icon(
-                    imageVector = Icons.Rounded.FastForward,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "2x speed",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
         AnimatedVisibility(
@@ -446,28 +448,32 @@ internal fun VideoGestureFeedbackOverlay(
             val active = seekFeedback
             if (active != null) {
                 Box(Modifier.fillMaxSize()) {
-                    Row(
+                    VideoControlBox(
+                        shape = RoundedCornerShape(50),
+                        cornerRadius = (-1).dp,
+                        fallbackTint = Color.Black.copy(alpha = 0.72f),
                         modifier = Modifier
                             .align(if (active.forward) Alignment.CenterEnd else Alignment.CenterStart)
-                            .padding(horizontal = 36.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = 36.dp),
                     ) {
-                        Icon(
-                            imageVector = if (active.forward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = if (active.forward) "+${active.seconds}s" else "-${active.seconds}s",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (active.forward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = if (active.forward) "+${active.seconds}s" else "-${active.seconds}s",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -517,90 +523,90 @@ internal fun VideoCornerControls(
     ) {
         VideoQualityBox(onClick = onOpenQuality)
         if (onOpenSpeed != null) {
-            Box(
+            VideoControlBox(
+                shape = RoundedCornerShape(50),
+                cornerRadius = (-1).dp,
+                active = playbackSpeed != 1f,
                 modifier = Modifier
-                    .height(30.dp)
-                    .widthIn(min = 38.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = if (playbackSpeed != 1f) 0.65f else 0.38f))
-                    .clickable(onClick = onOpenSpeed)
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
+                    .height(32.dp)
+                    .widthIn(min = 42.dp)
+                    .clickable(onClick = onOpenSpeed),
             ) {
                 Text(
                     text = formatPlaybackSpeed(playbackSpeed),
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = if (playbackSpeed != 1f) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.94f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp),
                 )
             }
         }
         if (onOpenAudioTrack != null) {
-            Box(
+            VideoControlBox(
+                shape = RoundedCornerShape(50),
+                cornerRadius = (-1).dp,
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.38f))
+                    .size(32.dp)
                     .clickable(onClick = onOpenAudioTrack),
-                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Language,
                     contentDescription = "Audio language",
-                    tint = Color.White.copy(alpha = 0.9f),
+                    tint = Color.White.copy(alpha = 0.92f),
                     modifier = Modifier.size(18.dp),
                 )
             }
         }
         if (onOpenCaptions != null) {
-            Box(
+            VideoControlBox(
+                shape = RoundedCornerShape(50),
+                cornerRadius = (-1).dp,
+                active = captionsActive,
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = if (captionsActive) 0.65f else 0.38f))
+                    .size(32.dp)
                     .clickable(onClick = onOpenCaptions),
-                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
                     contentDescription = "Captions",
-                    tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
+                    tint = if (captionsActive) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(18.dp),
                 )
             }
         }
         if (onToggleLoop != null) {
-            Box(
+            VideoControlBox(
+                shape = RoundedCornerShape(50),
+                cornerRadius = (-1).dp,
+                active = loopEnabled,
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = if (loopEnabled) 0.65f else 0.38f))
+                    .size(32.dp)
                     .clickable(onClick = onToggleLoop),
-                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = if (loopEnabled) "Looping video" else "Loop video",
-                    tint = if (loopEnabled) Color.White else Color.White.copy(alpha = 0.72f),
+                    tint = if (loopEnabled) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(18.dp),
                 )
             }
         }
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.Black.copy(alpha = 0.38f))
-                .clickable(onClick = onToggleFullscreen),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp),
-            )
+        if (!fullscreen) {
+            VideoControlBox(
+                shape = RoundedCornerShape(50),
+                cornerRadius = (-1).dp,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clickable(onClick = onToggleFullscreen),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fullscreen,
+                    contentDescription = "Enter fullscreen",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
@@ -619,20 +625,19 @@ private fun VideoQualityBox(onClick: () -> Unit) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
     if (quality.heights.size < 2) return
     val label = quality.selected()?.let(::videoQualityLabel) ?: "Auto"
-    Box(
+    VideoControlBox(
+        shape = RoundedCornerShape(50),
+        cornerRadius = (-1).dp,
         modifier = Modifier
-            .height(30.dp)
-            .widthIn(min = 44.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = 0.38f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
+            .height(32.dp)
+            .widthIn(min = 48.dp)
+            .clickable(onClick = onClick),
     ) {
         AnimatedContent(
             targetState = label,
             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
             label = "videoQualityLabel",
+            modifier = Modifier.padding(horizontal = 10.dp),
         ) { text ->
             Text(
                 text = text,
@@ -656,10 +661,6 @@ internal fun VideoQualitySheet(
     hazeState: HazeState,
     onDismiss: () -> Unit,
     bottomPadding: Dp = 0.dp,
-    currentAudioLabel: String? = null,
-    onOpenAudioTrack: (() -> Unit)? = null,
-    playbackSpeed: Float = 1f,
-    onOpenSpeed: (() -> Unit)? = null,
 ) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
     val selected = quality.selected()
@@ -669,51 +670,31 @@ internal fun VideoQualitySheet(
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            QualityRow(
-                name = stringResource(Res.string.video_quality_auto),
-                detail = if (quality.held == null) selected?.let(::videoQualityLabel) else null,
-                active = quality.held == null,
-            ) {
-                PlayerPlatform.host.setMusicVideoQuality(null)
-                onDismiss()
-            }
+        val options = buildList<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>> {
+            add(
+                Triple(
+                    stringResource(Res.string.video_quality_auto),
+                    if (quality.held == null) selected?.let(::videoQualityLabel) else null,
+                    (quality.held == null) to (false to {
+                        PlayerPlatform.host.setMusicVideoQuality(null)
+                        onDismiss()
+                    }),
+                ),
+            )
             quality.heights.forEach { height ->
-                QualityRow(
-                    name = videoQualityLabel(height),
-                    detail = "${height}p",
-                    active = quality.held != null && selected == height,
-                ) {
-                    PlayerPlatform.host.setMusicVideoQuality(height)
-                    onDismiss()
-                }
-            }
-            if (onOpenSpeed != null) {
-                QualityRow(
-                    name = "Playback speed",
-                    detail = formatPlaybackSpeed(playbackSpeed),
-                    active = false,
-                    isAction = true,
-                ) {
-                    onDismiss()
-                    onOpenSpeed()
-                }
-            }
-            if (onOpenAudioTrack != null) {
-                QualityRow(
-                    name = "Audio track",
-                    detail = currentAudioLabel ?: "Original",
-                    active = false,
-                    isAction = true,
-                ) {
-                    onDismiss()
-                    onOpenAudioTrack()
-                }
+                add(
+                    Triple(
+                        videoQualityLabel(height),
+                        "${height}p",
+                        (quality.held != null && selected == height) to (false to {
+                            PlayerPlatform.host.setMusicVideoQuality(height)
+                            onDismiss()
+                        }),
+                    ),
+                )
             }
         }
+        SegmentedSheetGroup(options)
     }
 }
 
@@ -731,22 +712,17 @@ internal fun VideoSpeedSheet(
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            PLAYBACK_SPEED_OPTIONS.forEach { speed ->
-                val isSelected = kotlin.math.abs(selectedSpeed - speed) < 0.01f
-                QualityRow(
-                    name = formatPlaybackSpeed(speed),
-                    detail = if (speed == 1.0f) "Normal" else null,
-                    active = isSelected,
-                ) {
+        val options = PLAYBACK_SPEED_OPTIONS.map { speed ->
+            Triple(
+                formatPlaybackSpeed(speed),
+                if (speed == 1.0f) "Normal" else null,
+                (kotlin.math.abs(selectedSpeed - speed) < 0.01f) to (false to {
                     onSelect(speed)
                     onDismiss()
-                }
-            }
+                }),
+            )
         }
+        SegmentedSheetGroup(options)
     }
 }
 
@@ -768,37 +744,38 @@ fun VideoAudioTracksSheet(
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            QualityRow(
-                name = originalTrack?.displayName ?: "Original",
-                detail = "Default",
-                active = originalSelected,
-            ) {
-                onSelect(null)
-                onDismiss()
-            }
-            if (dubbedTracks.isEmpty()) {
-                Text(
-                    text = "Only original audio is available for this video",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                )
-            } else {
-                dubbedTracks.forEach { track ->
-                    QualityRow(
-                        name = track.displayName,
-                        detail = if (track.isDefault) "Auto" else null,
-                        active = selectedTrackId == track.trackId,
-                    ) {
-                        onSelect(track.trackId)
+        val options = buildList<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>> {
+            add(
+                Triple(
+                    originalTrack?.displayName ?: "Original",
+                    "Default",
+                    originalSelected to (false to {
+                        onSelect(null)
                         onDismiss()
-                    }
-                }
+                    }),
+                ),
+            )
+            dubbedTracks.forEach { track ->
+                add(
+                    Triple(
+                        track.displayName,
+                        if (track.isDefault) "Auto" else null,
+                        (selectedTrackId == track.trackId) to (false to {
+                            onSelect(track.trackId)
+                            onDismiss()
+                        }),
+                    ),
+                )
             }
+        }
+        SegmentedSheetGroup(options)
+        if (dubbedTracks.isEmpty()) {
+            Text(
+                text = "Only original audio is available for this video",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            )
         }
     }
 }
@@ -823,15 +800,11 @@ fun VideoCaptionOverlay(
     fullscreen: Boolean = false,
 ) {
     val shown = text?.takeIf { it.isNotBlank() } ?: return
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = 0.74f))
-            .padding(
-                horizontal = if (fullscreen) 14.dp else 10.dp,
-                vertical = if (fullscreen) 6.dp else 4.dp,
-            ),
-        contentAlignment = Alignment.Center,
+    VideoControlBox(
+        shape = RoundedCornerShape(6.dp),
+        cornerRadius = 6.dp,
+        fallbackTint = Color.Black.copy(alpha = 0.74f),
+        modifier = modifier,
     ) {
         Text(
             text = shown,
@@ -840,6 +813,10 @@ fun VideoCaptionOverlay(
             lineHeight = if (fullscreen) 21.sp else 16.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
+            modifier = Modifier.padding(
+                horizontal = if (fullscreen) 14.dp else 10.dp,
+                vertical = if (fullscreen) 6.dp else 4.dp,
+            ),
         )
     }
 }
@@ -859,74 +836,107 @@ fun VideoCaptionsSheet(
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            QualityRow(
-                name = "Off",
-                detail = null,
-                active = selected == null,
-            ) {
-                onSelect(null)
-                onDismiss()
-            }
-            if (tracks.isEmpty()) {
-                Text(
-                    text = "No captions available for this video",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                )
-            } else {
-                tracks.forEach { track ->
-                    QualityRow(
-                        name = track.label,
-                        detail = if (track.isAutoGenerated) "Auto" else track.languageCode.uppercase(),
-                        active = selected?.baseUrl == track.baseUrl,
-                    ) {
-                        onSelect(track)
+        val options = buildList<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>> {
+            add(
+                Triple(
+                    "Off",
+                    null,
+                    (selected == null) to (false to {
+                        onSelect(null)
                         onDismiss()
-                    }
-                }
+                    }),
+                ),
+            )
+            tracks.forEach { track ->
+                add(
+                    Triple(
+                        track.label,
+                        if (track.isAutoGenerated) "Auto" else track.languageCode.uppercase(),
+                        (selected?.baseUrl == track.baseUrl) to (false to {
+                            onSelect(track)
+                            onDismiss()
+                        }),
+                    ),
+                )
             }
+        }
+        SegmentedSheetGroup(options)
+        if (tracks.isEmpty()) {
+            Text(
+                text = "No captions available for this video",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            )
         }
     }
 }
 
-/** One row of [VideoQualitySheet] and sibling player sheets, styled with Material 3 Expressive frosted glass. */
+/** Android 17 segmented card group for player sheets (20dp outer / 4dp inner, 2.5dp gap). */
+@Composable
+private fun SegmentedSheetGroup(
+    entries: List<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>>,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+    ) {
+        entries.forEachIndexed { index, (name, detail, meta) ->
+            val (active, actionPair) = meta
+            val (isAction, onSelect) = actionPair
+            val top = if (index == 0) 20.dp else 4.dp
+            val bottom = if (index == entries.lastIndex) 20.dp else 4.dp
+            val shape = if (entries.size <= 1) {
+                RoundedCornerShape(20.dp)
+            } else {
+                RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+            }
+            QualityRow(
+                name = name,
+                detail = detail,
+                active = active,
+                isAction = isAction,
+                shape = shape,
+                onSelect = onSelect,
+            )
+        }
+    }
+}
+
+/** One row of [VideoQualitySheet] and sibling player sheets, styled with Android 17 segmented cards. */
 @Composable
 private fun QualityRow(
     name: String,
     detail: String?,
     active: Boolean,
     isAction: Boolean = false,
+    shape: RoundedCornerShape = ROW_SHAPE,
     onSelect: () -> Unit,
 ) {
     val haptics = rememberHaptics()
     val scheme = MaterialTheme.colorScheme
     val rowBg = if (active) {
-        lerp(scheme.primaryContainer, scheme.primary, 0.14f).copy(alpha = 0.80f)
+        lerp(scheme.primaryContainer, scheme.primary, 0.20f).copy(alpha = 0.88f)
     } else {
-        scheme.surfaceContainerHighest.copy(alpha = 0.38f)
+        scheme.surfaceContainerHighest.copy(alpha = 0.42f)
     }
     val rowBorder = if (active) {
-        scheme.primary.copy(alpha = 0.34f)
+        scheme.primary.copy(alpha = 0.36f)
     } else {
-        scheme.outlineVariant.copy(alpha = 0.24f)
+        scheme.outlineVariant.copy(alpha = 0.16f)
     }
     val labelColor = if (active) scheme.onPrimaryContainer else scheme.onSurface
     val detailColor = if (active) {
-        scheme.onPrimaryContainer.copy(alpha = 0.78f)
+        scheme.onPrimaryContainer.copy(alpha = 0.80f)
     } else {
         scheme.onSurfaceVariant
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(ROW_SHAPE)
+            .clip(shape)
             .background(rowBg)
-            .border(if (active) 1.dp else 0.5.dp, rowBorder, ROW_SHAPE)
+            .border(if (active) 1.dp else 0.5.dp, rowBorder, shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -934,7 +944,7 @@ private fun QualityRow(
                 haptics.play(Haptic.Select)
                 onSelect()
             }
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

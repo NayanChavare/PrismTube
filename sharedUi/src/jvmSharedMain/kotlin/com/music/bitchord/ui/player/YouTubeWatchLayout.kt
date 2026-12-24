@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -180,6 +181,7 @@ internal fun YouTubeWatchLayout(
     playbackSpeed: Float = 1f,
     onOpenSpeed: () -> Unit = {},
     onSeekBy: (Long) -> Unit = {},
+    onSeekToMs: (Long) -> Unit = {},
     onHoldSpeed2x: (Boolean) -> Unit = {},
     windowWidth: Dp = 400.dp,
     windowHeight: Dp = 800.dp,
@@ -193,7 +195,6 @@ internal fun YouTubeWatchLayout(
     captionsActive: Boolean = false,
     onOpenCaptions: () -> Unit = {},
     audioTracksAvailable: Boolean = false,
-    currentAudioLabel: String? = null,
     audioOverrideActive: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
     autoplayEnabled: Boolean = true,
@@ -540,13 +541,13 @@ internal fun YouTubeWatchLayout(
                 )
             }
             if (rendered && isLoading && !(expandFraction > 0.7f && (controlsVisible || !isPlaying))) {
-                Box(
+                VideoControlBox(
+                    shape = CircleShape,
+                    cornerRadius = (-1).dp,
+                    fallbackTint = Color.Black.copy(alpha = 0.55f),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center,
+                        .size(60.dp),
                 ) {
                     CircularProgressIndicator(
                         color = Color.White,
@@ -588,74 +589,116 @@ internal fun YouTubeWatchLayout(
                             ),
                         ),
                 ) {
-                    IconButton(
-                        onClick = onMinimize,
+                    VideoControlBox(
+                        shape = CircleShape,
+                        cornerRadius = (-1).dp,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(6.dp),
+                            .padding(10.dp)
+                            .size(36.dp)
+                            .clickable(onClick = onMinimize),
                     ) {
                         Icon(
                             Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Minimize",
                             tint = Color.White,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onOpenCaptions) {
+                        VideoControlBox(
+                            shape = RoundedCornerShape(50),
+                            cornerRadius = (-1).dp,
+                            active = captionsActive,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clickable(onClick = onOpenCaptions),
+                        ) {
                             Icon(
                                 imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
                                 contentDescription = "Captions",
-                                tint = if (captionsActive) Color.White else Color.White.copy(alpha = 0.72f),
+                                tint = if (captionsActive) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                         if (audioTracksAvailable) {
-                            IconButton(onClick = onOpenAudioTrack) {
+                            VideoControlBox(
+                                shape = RoundedCornerShape(50),
+                                cornerRadius = (-1).dp,
+                                active = audioOverrideActive,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clickable(onClick = onOpenAudioTrack),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Language,
                                     contentDescription = "Audio language",
-                                    tint = if (audioOverrideActive) Color.White else Color.White.copy(alpha = 0.88f),
+                                    tint = if (audioOverrideActive) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
-                        Box(
+                        VideoControlBox(
+                            shape = RoundedCornerShape(50),
+                            cornerRadius = (-1).dp,
+                            active = playbackSpeed != 1f,
                             modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = if (playbackSpeed != 1f) 0.65f else 0.38f))
-                                .clickable(onClick = onOpenSpeed)
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center,
+                                .height(34.dp)
+                                .widthIn(min = 42.dp)
+                                .clickable(onClick = onOpenSpeed),
                         ) {
                             Text(
                                 text = formatPlaybackSpeed(playbackSpeed),
-                                color = Color.White,
+                                color = if (playbackSpeed != 1f) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp),
                             )
                         }
-                        IconButton(onClick = onOpenQuality) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "Quality", tint = Color.White)
+                        VideoControlBox(
+                            shape = RoundedCornerShape(50),
+                            cornerRadius = (-1).dp,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clickable(onClick = onOpenQuality),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Settings,
+                                contentDescription = "Quality",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
-                        IconButton(onClick = onEnterFullscreen) {
-                            Icon(Icons.Rounded.Fullscreen, contentDescription = "Fullscreen", tint = Color.White)
+                        VideoControlBox(
+                            shape = RoundedCornerShape(50),
+                            cornerRadius = (-1).dp,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clickable(onClick = onEnterFullscreen),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Fullscreen,
+                                contentDescription = "Fullscreen",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
 
-                    Box(
+                    VideoControlBox(
+                        shape = CircleShape,
+                        cornerRadius = (-1).dp,
+                        fallbackTint = Color.Unspecified,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(60.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
                             .clickable(onClick = onPlayPause),
-                        contentAlignment = Alignment.Center,
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
@@ -752,6 +795,8 @@ internal fun YouTubeWatchLayout(
                     LinkedDescriptionText(
                         text = watchInfo?.description.orEmpty(),
                         links = watchInfo?.descriptionLinks.orEmpty(),
+                        videoId = song.videoId,
+                        onTimestampClick = onSeekToMs,
                         style = MaterialTheme.typography.bodyMedium,
                         color = onWatchSurface.copy(alpha = 0.88f),
                         modifier = Modifier.fillMaxWidth(),
@@ -893,30 +938,12 @@ internal fun YouTubeWatchLayout(
                         onClick = onSave,
                     )
                 }
-                if (audioTracksAvailable) {
-                    item {
-                        WatchActionChip(
-                            icon = Icons.Rounded.Language,
-                            label = currentAudioLabel ?: "Audio",
-                            highlighted = audioOverrideActive,
-                            onClick = onOpenAudioTrack,
-                        )
-                    }
-                }
                 item {
                     WatchActionChip(
                         icon = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         label = if (loopEnabled) "Looping" else "Loop",
                         highlighted = loopEnabled,
                         onClick = onToggleLoop,
-                    )
-                }
-                item {
-                    WatchActionChip(
-                        icon = Icons.Rounded.Fullscreen,
-                        label = "Fullscreen",
-                        highlighted = false,
-                        onClick = onEnterFullscreen,
                     )
                 }
             }
@@ -2191,10 +2218,35 @@ private fun WatchCollaboratorsDialog(
 }
 
 private val PLAIN_URL_REGEX = Regex("""(?:https?://|www\.)[^\s<>()\[\]"']+""")
+private val TIMESTAMP_REGEX = Regex("""(?<![\w:/])(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)(?![\w:/])""")
+private val WATCH_VIDEO_ID_REGEX = Regex("""[?&]v=([A-Za-z0-9_-]{11})(?:&|$)""")
+private val WATCH_TIME_REGEX = Regex("""[?&]t=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?(?:&|$)""")
+
+internal fun parseTimestampMs(raw: String): Long? {
+    val match = TIMESTAMP_REGEX.matchEntire(raw.trim()) ?: return null
+    val hours = match.groupValues[1].toLongOrNull() ?: 0L
+    val minutes = match.groupValues[2].toLongOrNull() ?: return null
+    val seconds = match.groupValues[3].toLongOrNull() ?: return null
+    if (hours > 24L || minutes > 59L || seconds > 59L) return null
+    return ((hours * 3600L) + (minutes * 60L) + seconds) * 1000L
+}
+
+private fun parseWatchTimestampMs(url: String, currentVideoId: String?): Long? {
+    if (currentVideoId.isNullOrBlank()) return null
+    val linkedVideoId = WATCH_VIDEO_ID_REGEX.find(url)?.groupValues?.getOrNull(1) ?: return null
+    if (linkedVideoId != currentVideoId) return null
+    val tMatch = WATCH_TIME_REGEX.find(url) ?: return null
+    val h = tMatch.groupValues[1].toLongOrNull() ?: 0L
+    val m = tMatch.groupValues[2].toLongOrNull() ?: 0L
+    val s = tMatch.groupValues[3].toLongOrNull() ?: 0L
+    if (h == 0L && m == 0L && s == 0L && !url.contains("t=0")) return null
+    return ((h * 3600L) + (m * 60L) + s) * 1000L
+}
 
 /**
  * Renders description text with tappable hyperlinks (both explicit Innertube command runs
- * and plain URLs) that launch the system browser.
+ * and plain URLs) plus clickable chapter/timestamp links (`MM:SS` / `H:MM:SS` and
+ * same-video `?t=` links) that seek the active video player directly.
  */
 @Composable
 fun LinkedDescriptionText(
@@ -2203,9 +2255,11 @@ fun LinkedDescriptionText(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    videoId: String? = null,
+    onTimestampClick: ((Long) -> Unit)? = null,
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
-    val annotated: AnnotatedString = remember(text, links, linkColor) {
+    val annotated: AnnotatedString = remember(text, links, linkColor, videoId, onTimestampClick != null) {
         buildAnnotatedString {
             append(text)
             val added = mutableListOf<IntRange>()
@@ -2220,19 +2274,42 @@ fun LinkedDescriptionText(
                     } else {
                         "https://${link.url}"
                     }
-                    addLink(
-                        LinkAnnotation.Url(
-                            url = normalizedUrl,
-                            styles = TextLinkStyles(
-                                style = SpanStyle(
-                                    color = linkColor,
-                                    textDecoration = TextDecoration.Underline,
+                    val chapterMs = if (onTimestampClick != null) {
+                        parseWatchTimestampMs(normalizedUrl, videoId)
+                            ?: parseTimestampMs(text.substring(start, end))
+                    } else {
+                        null
+                    }
+                    if (chapterMs != null && onTimestampClick != null) {
+                        addLink(
+                            LinkAnnotation.Clickable(
+                                tag = "chapter:$chapterMs",
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(
+                                        color = linkColor,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                ),
+                                linkInteractionListener = { onTimestampClick(chapterMs) },
+                            ),
+                            start = start,
+                            end = end,
+                        )
+                    } else {
+                        addLink(
+                            LinkAnnotation.Url(
+                                url = normalizedUrl,
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(
+                                        color = linkColor,
+                                        textDecoration = TextDecoration.Underline,
+                                    ),
                                 ),
                             ),
-                        ),
-                        start = start,
-                        end = end,
-                    )
+                            start = start,
+                            end = end,
+                        )
+                    }
                     added += start until end
                 }
             }
@@ -2257,6 +2334,31 @@ fun LinkedDescriptionText(
                     start = start,
                     end = end,
                 )
+                added += start until end
+            }
+            if (onTimestampClick != null) {
+                for (match in TIMESTAMP_REGEX.findAll(text)) {
+                    val start = match.range.first
+                    val end = match.range.last + 1
+                    val overlaps = added.any { existing -> start < existing.last + 1 && end > existing.first }
+                    if (overlaps) continue
+                    val targetMs = parseTimestampMs(match.value) ?: continue
+                    addLink(
+                        LinkAnnotation.Clickable(
+                            tag = "ts:$targetMs",
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = linkColor,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            ),
+                            linkInteractionListener = { onTimestampClick(targetMs) },
+                        ),
+                        start = start,
+                        end = end,
+                    )
+                    added += start until end
+                }
             }
         }
     }

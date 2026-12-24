@@ -4,10 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.Dp
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.round
@@ -25,6 +28,16 @@ internal actual fun uptimeMillis(): Long = (System.nanoTime() - startNanos) / 1_
 
 // Skia blurs at every size; there is no platform floor to check.
 internal actual val renderEffectBlurSupported: Boolean = true
+
+internal actual val backdropRenderEffectSupported: Boolean = false
+
+@Composable
+internal actual fun VideoControlBackdrop(
+    cornerRadius: Dp,
+    blurRadius: Dp,
+    glassTint: Color,
+    modifier: Modifier,
+) = Unit
 
 // A desktop display's idle timeout is the user's own business.
 @Composable

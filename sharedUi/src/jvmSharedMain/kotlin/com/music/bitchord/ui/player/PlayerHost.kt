@@ -67,6 +67,22 @@ interface PlayerHost {
 
     @Composable
     fun rememberPlayerFrost(): PlayerFrost? = null
+
+    /** Optional live video backdrop (Android 12–17 QPR0 fallback behind video controls). */
+    @Composable
+    fun rememberVideoBackdrop(): Any? = null
+
+    /** Marks the live video layer sampled by [rememberVideoBackdrop]. */
+    @Composable
+    fun Modifier.videoBackdropSource(backdrop: Any?): Modifier = this
+
+    /** Draws live frosted blur over [backdrop] matching Android 17 QPR2 glass surfaces. */
+    @Composable
+    fun Modifier.videoControlFrost(
+        backdrop: Any?,
+        shape: androidx.compose.ui.graphics.Shape,
+        fill: androidx.compose.ui.graphics.Color,
+    ): Modifier = this
 }
 
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)

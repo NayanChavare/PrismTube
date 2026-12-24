@@ -74,8 +74,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -247,6 +255,164 @@ internal fun LiveStreamIndicator(
 /**
  * Renders [LiveStreamIndicator] for live streams or [PlayerScrubber] for VOD/audio tracks.
  */
+/**
+ * Material 3 Expressive frosted capsule progress bar used in both Watch and
+ * Fullscreen video modes: tabular `elapsed / total` time, thick rounded white
+ * progress track with vertical capsule thumb and end-dot, and an optional
+ * fullscreen toggle. Play/pause stays exclusively in the center overlay.
+ */
+@Composable
+internal fun VideoCapsuleProgressBar(
+    isLive: Boolean,
+    shown: () -> Float,
+    durationMs: Long,
+    onScrub: (Float) -> Unit,
+    onScrubFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    fullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
+) {
+    val progress = shown().coerceIn(0f, 1f)
+    val elapsedMs = if (durationMs > 0L) (progress * durationMs).toLong() else 0L
+    val timeLabel = if (durationMs > 0L) {
+        "${formatTime(elapsedMs)} / ${formatTime(durationMs)}"
+    } else {
+        formatTime(elapsedMs)
+    }
+    val scheme = MaterialTheme.colorScheme
+    val barHeight = if (compact) 40.dp else 46.dp
+    val trackHeightDp = if (compact) 11.dp else 14.dp
+    val thumbHeightDp = if (compact) 19.dp else 22.dp
+    val accentColor = scheme.primary
+    val inactiveTrackColor = scheme.onPrimaryContainer.copy(alpha = 0.24f)
+    val contentTint = Color.White.copy(alpha = 0.94f)
+
+    VideoControlBox(
+        shape = RoundedCornerShape(50),
+        cornerRadius = (-1).dp,
+        fallbackTint = Color.Unspecified,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = if (compact) 14.dp else 16.dp, end = if (onToggleFullscreen != null) 8.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+        ) {
+            if (isLive) {
+                LiveStreamIndicator(highContrastVideo = true, modifier = Modifier.weight(1f))
+            } else {
+                Text(
+                    text = timeLabel,
+                    color = contentTint,
+                    style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+
+                val latestOnScrub by rememberUpdatedState(onScrub)
+                val latestOnScrubFinished by rememberUpdatedState(onScrubFinished)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp)
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                latestOnScrub(f)
+                                latestOnScrubFinished()
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = { latestOnScrubFinished() },
+                                onDragCancel = { latestOnScrubFinished() },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    latestOnScrub(f)
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(thumbHeightDp + 2.dp)) {
+                        val trackHeight = trackHeightDp.toPx()
+                        val trackTop = (size.height - trackHeight) / 2f
+                        val trackCorner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        val thumbWidth = 4.dp.toPx()
+                        val thumbHeight = thumbHeightDp.toPx()
+                        val thumbGap = 4.dp.toPx()
+                        val usableWidth = (size.width - thumbWidth).coerceAtLeast(1f)
+                        val thumbX = (usableWidth * progress).coerceIn(0f, usableWidth)
+
+                        // Active rounded bar in Material 3 Expressive primary accent.
+                        val activeWidth = (thumbX - thumbGap).coerceAtLeast(0f)
+                        if (activeWidth > 1f) {
+                            drawRoundRect(
+                                color = accentColor,
+                                topLeft = Offset(0f, trackTop),
+                                size = Size(activeWidth, trackHeight),
+                                cornerRadius = trackCorner,
+                            )
+                        }
+
+                        // Remaining translucent rounded track right of the vertical handle.
+                        val inactiveStart = thumbX + thumbWidth + thumbGap
+                        val inactiveWidth = (size.width - inactiveStart).coerceAtLeast(0f)
+                        if (inactiveWidth > 1f) {
+                            drawRoundRect(
+                                color = inactiveTrackColor,
+                                topLeft = Offset(inactiveStart, trackTop),
+                                size = Size(inactiveWidth, trackHeight),
+                                cornerRadius = trackCorner,
+                            )
+                            // End-cap stop dot matching Android 17 M3E slider style.
+                            val dotRadius = 2.dp.toPx()
+                            drawCircle(
+                                color = accentColor.copy(alpha = 0.85f),
+                                radius = dotRadius,
+                                center = Offset(size.width - dotRadius * 2.5f, size.height / 2f),
+                            )
+                        }
+
+                        // Vertical capsule scrub handle.
+                        drawRoundRect(
+                            color = accentColor,
+                            topLeft = Offset(thumbX, (size.height - thumbHeight) / 2f),
+                            size = Size(thumbWidth, thumbHeight),
+                            cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f),
+                        )
+                    }
+                }
+            }
+
+            if (onToggleFullscreen != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onToggleFullscreen),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
+                        tint = contentTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun PlayerTimelineSlot(
     isLive: Boolean,
@@ -491,25 +657,30 @@ internal fun TransportRow(
         if (isLoading) {
             // Same footprint as the play/pause target — a smaller box here
             // would shunt everything below it on every load.
-            Box(
-                modifier = Modifier
-                    .size(playTouch)
-                    .then(
-                        if (highContrastBackdrop) {
-                            Modifier
-                                .background(Color.Black.copy(alpha = 0.72f), CircleShape)
-                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(if (compact) 30.dp else 38.dp),
-                )
+            if (highContrastBackdrop) {
+                VideoControlBox(
+                    shape = CircleShape,
+                    cornerRadius = (-1).dp,
+                    fallbackTint = Color.Unspecified,
+                    modifier = Modifier.size(playTouch),
+                ) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(if (compact) 30.dp else 38.dp),
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier.size(playTouch),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(if (compact) 30.dp else 38.dp),
+                    )
+                }
             }
         } else {
             TransportGlyph(
@@ -896,26 +1067,15 @@ private fun TransportGlyph(
         targetValue = if (enabled) 1f else if (highContrastBackdrop) 0.45f else 0.3f,
         label = "transportAlpha",
     )
-    Box(
-        modifier = Modifier
-            .size(touchSize)
-            .then(
-                if (highContrastBackdrop) {
-                    Modifier
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (skipMotion != null) Modifier.playerSkipPressCircle(
-                    motion = skipMotion,
-                    interactionSource = interactionSource,
-                    enabled = enabled,
-                    tint = Color.White.copy(alpha = alpha),
-                    glyphSize = size,
+    val glyphBoxModifier = Modifier
+        .size(touchSize)
+        .then(
+            if (skipMotion != null) Modifier.playerSkipPressCircle(
+                motion = skipMotion,
+                interactionSource = interactionSource,
+                enabled = enabled,
+                tint = Color.White.copy(alpha = alpha),
+                glyphSize = size,
                     diameter = PLAYER_PRESS_CIRCLE_DIAMETER,
                 ) else if (playPauseMotion != null) Modifier.expandedPlayPausePressCircle(
                     motion = playPauseMotion,
@@ -934,9 +1094,8 @@ private fun TransportGlyph(
                 skipMotion?.onTap()
                 playPauseMotion?.onTap()
                 onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+            }
+    val glyphContent: @Composable BoxScope.() -> Unit = {
         if (skipMotion != null) {
             PlayerSkipGlyph(
                 motion = skipMotion,
@@ -967,6 +1126,21 @@ private fun TransportGlyph(
                     .then(if (heightScale != 1f) Modifier.graphicsLayer { scaleY = heightScale } else Modifier),
             )
         }
+    }
+    if (highContrastBackdrop) {
+        VideoControlBox(
+            shape = CircleShape,
+            cornerRadius = (-1).dp,
+            fallbackTint = Color.Unspecified,
+            modifier = glyphBoxModifier,
+            content = glyphContent,
+        )
+    } else {
+        Box(
+            modifier = glyphBoxModifier,
+            contentAlignment = Alignment.Center,
+            content = glyphContent,
+        )
     }
 }
 

@@ -1,13 +1,131 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Milliseconds on the clock `SystemClock.uptimeMillis` reads on the phone. */
 internal expect fun uptimeMillis(): Long
 
 /** Whether `Modifier.blur` actually blurs here, rather than being a no-op. */
 internal expect val renderEffectBlurSupported: Boolean
+
+/**
+ * True when Android 17 QPR2 (`RenderNode.setBackdropRenderEffect`) is available
+ * at runtime for native hardware backdrop blurring over live video.
+ */
+internal expect val backdropRenderEffectSupported: Boolean
+
+/**
+ * Draws the Android 17 QPR2 native backdrop blur (`RenderNode.setBackdropRenderEffect`)
+ * inside its bounds. Only invoked when [backdropRenderEffectSupported] is true.
+ * Pass `cornerRadius < 0.dp` for a capsule / circle outline.
+ */
+@Composable
+internal expect fun VideoControlBackdrop(
+    cornerRadius: Dp,
+    blurRadius: Dp,
+    glassTint: Color,
+    modifier: Modifier = Modifier,
+)
+
+/** Live video backdrop for frosted controls on Android 12–17 QPR0 (before native QPR2 RenderNode blur). */
+val LocalVideoBackdrop = staticCompositionLocalOf<Any?> { null }
+
+/**
+ * Container for floating video player controls. On Android 17 QPR2+ (with dynamic
+ * blur enabled), natively blurs live video frames directly behind the control via
+ * `RenderNode.setBackdropRenderEffect`; on Android 12–17 QPR0, uses the live
+ * [LocalVideoBackdrop] (`34.dp` blur + `1.25f` saturation); on older APIs or when
+ * `reduceDynamicBlur` is enabled, renders the tinted [fallbackTint] directly.
+ */
+@Composable
+fun VideoControlBox(
+    shape: Shape = RoundedCornerShape(8.dp),
+    cornerRadius: Dp = 8.dp,
+    fallbackTint: Color = Color.Unspecified,
+    blurRadius: Dp = 34.dp,
+    glassTint: Color? = null,
+    active: Boolean = false,
+    modifier: Modifier = Modifier,
+    rimColor: Color? = null,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val reduceBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val videoBackdrop = LocalVideoBackdrop.current
+    val useQpr2Blur = backdropRenderEffectSupported && !reduceBlur
+    val useLayerBlur = !useQpr2Blur && !reduceBlur && videoBackdrop != null
+    val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.surface.luminance() >= 0.5f
+    val m3eBaseTint = when {
+        active -> lerp(scheme.primaryContainer, scheme.primary, 0.24f)
+        isLight -> lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
+        else -> lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
+    }
+    val resolvedGlassTint = glassTint ?: m3eBaseTint.copy(
+        alpha = when {
+            active -> 0.78f
+            isLight -> 0.68f
+            else -> 0.52f
+        },
+    )
+    val resolvedFallbackTint = if (fallbackTint == Color.Unspecified) {
+        m3eBaseTint.copy(alpha = if (active) 0.84f else 0.66f)
+    } else {
+        fallbackTint
+    }
+    val resolvedRimColor = rimColor ?: if (active) {
+        scheme.primary.copy(alpha = 0.55f)
+    } else {
+        lerp(
+            scheme.onPrimaryContainer.copy(alpha = 0.16f),
+            scheme.primary.copy(alpha = 0.34f),
+            0.5f,
+        )
+    }
+    val host = PlayerPlatform.host
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .then(
+                when {
+                    useQpr2Blur -> Modifier
+                    useLayerBlur -> with(host) { Modifier.videoControlFrost(videoBackdrop, shape, resolvedGlassTint) }
+                    else -> Modifier.background(resolvedFallbackTint)
+                },
+            )
+            .border(0.75.dp, resolvedRimColor, shape),
+        contentAlignment = contentAlignment,
+    ) {
+        if (useQpr2Blur) {
+            VideoControlBackdrop(
+                cornerRadius = cornerRadius,
+                blurRadius = blurRadius,
+                glassTint = resolvedGlassTint,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        content()
+    }
+}
 
 /** Holds off the display's idle timeout for as long as [enabled]. */
 @Composable
