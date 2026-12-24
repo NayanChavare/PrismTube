@@ -2,6 +2,7 @@ package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +67,7 @@ fun VideoControlBox(
     active: Boolean = false,
     modifier: Modifier = Modifier,
     rimColor: Color? = null,
+    onClick: (() -> Unit)? = null,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -112,7 +114,8 @@ fun VideoControlBox(
                     else -> Modifier.background(resolvedFallbackTint)
                 },
             )
-            .border(0.75.dp, resolvedRimColor, shape),
+            .border(0.75.dp, resolvedRimColor, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = contentAlignment,
     ) {
         if (useQpr2Blur) {

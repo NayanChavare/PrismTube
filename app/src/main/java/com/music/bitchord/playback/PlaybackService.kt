@@ -396,7 +396,6 @@ class PlaybackService : MediaLibraryService() {
                     // Clear play intent at the end of a non-looping queue so completed videos stay paused.
                     exoPlayer.playWhenReady = false
                 }
-                SleepTimer.cancel()
                 PlaybackTracker.onPlaybackFinished(lastPositionSeconds)
                 lastPositionSeconds = 0
                 refreshAutoplayIfQueueEmpty()
@@ -553,7 +552,6 @@ class PlaybackService : MediaLibraryService() {
         }
         applySettings(exoPlayer)
         observeSettings()
-        watchSleepTimer()
 
         val restored = restoreBoundedQueueOrLast(exoPlayer)
         if (restored) {
@@ -727,10 +725,6 @@ class PlaybackService : MediaLibraryService() {
         lastPositionSeconds = 0
         NerdStats.current.value = null
 
-        if (previousEnded && SleepTimer.afterTrack.value) {
-            pauseActiveForSleep()
-            SleepTimer.cancel()
-        }
         if (exoPlayer.isPlaying) registerCurrentPlay()
         savePlaybackState(exoPlayer)
         prefetchAround(exoPlayer)
@@ -2214,44 +2208,6 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun pauseActiveForSleep() {
-        sleepPauseTarget(sessionPlayer, player)?.pause()
-    }
-
-    private fun watchSleepTimer() {
-        scope.launch {
-            SleepTimer.deadline.collectLatest { deadline ->
-                if (deadline == null) return@collectLatest
-                var faded: ExoPlayer? = null
-                try {
-                    val fadeDurationMs = if (AppSettings.sleepTimerFadeOut.value) SleepTimer.FADE_OUT_DURATION_MS else 0L
-                    val totalRemaining = deadline - SystemClock.elapsedRealtime()
-                    val waitBeforeFade = (totalRemaining - fadeDurationMs).coerceAtLeast(0L)
-                    if (waitBeforeFade > 0) delay(waitBeforeFade)
-                    val remainingBeforeFade = deadline - SystemClock.elapsedRealtime()
-                    if (fadeDurationMs > 0 && remainingBeforeFade > 0) {
-                        val fadeStart = SystemClock.elapsedRealtime()
-                        val actualDuration = remainingBeforeFade.coerceAtMost(fadeDurationMs)
-                        while (true) {
-                            val elapsed = SystemClock.elapsedRealtime() - fadeStart
-                            val remaining = (actualDuration - elapsed).coerceAtLeast(0L)
-                            player?.let {
-                                it.volume = SleepTimer.calculateFadeVolume(remaining, actualDuration, true)
-                                faded = it
-                            }
-                            if (elapsed >= actualDuration) break
-                            delay(100L)
-                        }
-                    }
-                    pauseActiveForSleep()
-                    SleepTimer.cancel()
-                } finally {
-                    faded?.volume = 1f
-                }
-            }
-        }
-    }
-
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
@@ -2343,6 +2299,24 @@ class PlaybackService : MediaLibraryService() {
             listeners.forEach { it.onShuffleModeEnabledChanged(enabled) }
             val events = Player.Events(FlagSet.Builder().add(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED).build())
             listeners.forEach { it.onEvents(this, events) }
+        }
+
+        private fun seekLiveToEdgeIfResuming() {
+            if (wrappedPlayer.isCurrentMediaItemLive &&
+                (!wrappedPlayer.playWhenReady || wrappedPlayer.playbackState == Player.STATE_ENDED)
+            ) {
+                wrappedPlayer.seekToDefaultPosition(wrappedPlayer.currentMediaItemIndex)
+            }
+        }
+
+        override fun play() {
+            seekLiveToEdgeIfResuming()
+            super.play()
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (playWhenReady) seekLiveToEdgeIfResuming()
+            super.setPlayWhenReady(playWhenReady)
         }
 
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
@@ -3116,8 +3090,6 @@ private open class FfmpegFallbackRenderersFactory(context: Context) : DefaultRen
         out.add(FfmpegAudioRenderer(eventHandler, eventListener, audioSink))
     }
 }
-
-internal fun sleepPauseTarget(sessionPlayer: Player?, localPlayer: Player?): Player? = sessionPlayer ?: localPlayer
 
 internal fun safeCurrentIndex(current: Int, count: Int): Int =
     if (count <= 0) 0 else current.coerceIn(0, count - 1)

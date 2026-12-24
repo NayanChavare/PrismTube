@@ -592,11 +592,11 @@ internal fun YouTubeWatchLayout(
                     VideoControlBox(
                         shape = CircleShape,
                         cornerRadius = (-1).dp,
+                        onClick = onMinimize,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
-                            .size(36.dp)
-                            .clickable(onClick = onMinimize),
+                            .size(36.dp),
                     ) {
                         Icon(
                             Icons.Rounded.KeyboardArrowDown,
@@ -616,9 +616,8 @@ internal fun YouTubeWatchLayout(
                             shape = RoundedCornerShape(50),
                             cornerRadius = (-1).dp,
                             active = captionsActive,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clickable(onClick = onOpenCaptions),
+                            onClick = onOpenCaptions,
+                            modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
@@ -632,9 +631,8 @@ internal fun YouTubeWatchLayout(
                                 shape = RoundedCornerShape(50),
                                 cornerRadius = (-1).dp,
                                 active = audioOverrideActive,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clickable(onClick = onOpenAudioTrack),
+                                onClick = onOpenAudioTrack,
+                                modifier = Modifier.size(34.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Language,
@@ -648,10 +646,10 @@ internal fun YouTubeWatchLayout(
                             shape = RoundedCornerShape(50),
                             cornerRadius = (-1).dp,
                             active = playbackSpeed != 1f,
+                            onClick = onOpenSpeed,
                             modifier = Modifier
                                 .height(34.dp)
-                                .widthIn(min = 42.dp)
-                                .clickable(onClick = onOpenSpeed),
+                                .widthIn(min = 42.dp),
                         ) {
                             Text(
                                 text = formatPlaybackSpeed(playbackSpeed),
@@ -664,9 +662,8 @@ internal fun YouTubeWatchLayout(
                         VideoControlBox(
                             shape = RoundedCornerShape(50),
                             cornerRadius = (-1).dp,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clickable(onClick = onOpenQuality),
+                            onClick = onOpenQuality,
+                            modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.Settings,
@@ -678,9 +675,8 @@ internal fun YouTubeWatchLayout(
                         VideoControlBox(
                             shape = RoundedCornerShape(50),
                             cornerRadius = (-1).dp,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clickable(onClick = onEnterFullscreen),
+                            onClick = onEnterFullscreen,
+                            modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.Fullscreen,
@@ -695,10 +691,10 @@ internal fun YouTubeWatchLayout(
                         shape = CircleShape,
                         cornerRadius = (-1).dp,
                         fallbackTint = Color.Unspecified,
+                        onClick = onPlayPause,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(60.dp)
-                            .clickable(onClick = onPlayPause),
+                            .size(60.dp),
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(

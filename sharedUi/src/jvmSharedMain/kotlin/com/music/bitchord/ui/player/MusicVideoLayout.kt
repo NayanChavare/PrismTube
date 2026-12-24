@@ -527,10 +527,10 @@ internal fun VideoCornerControls(
                 shape = RoundedCornerShape(50),
                 cornerRadius = (-1).dp,
                 active = playbackSpeed != 1f,
+                onClick = onOpenSpeed,
                 modifier = Modifier
                     .height(32.dp)
-                    .widthIn(min = 42.dp)
-                    .clickable(onClick = onOpenSpeed),
+                    .widthIn(min = 42.dp),
             ) {
                 Text(
                     text = formatPlaybackSpeed(playbackSpeed),
@@ -546,9 +546,8 @@ internal fun VideoCornerControls(
             VideoControlBox(
                 shape = RoundedCornerShape(50),
                 cornerRadius = (-1).dp,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable(onClick = onOpenAudioTrack),
+                onClick = onOpenAudioTrack,
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Language,
@@ -563,9 +562,8 @@ internal fun VideoCornerControls(
                 shape = RoundedCornerShape(50),
                 cornerRadius = (-1).dp,
                 active = captionsActive,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable(onClick = onOpenCaptions),
+                onClick = onOpenCaptions,
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
@@ -580,9 +578,8 @@ internal fun VideoCornerControls(
                 shape = RoundedCornerShape(50),
                 cornerRadius = (-1).dp,
                 active = loopEnabled,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable(onClick = onToggleLoop),
+                onClick = onToggleLoop,
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
@@ -596,9 +593,8 @@ internal fun VideoCornerControls(
             VideoControlBox(
                 shape = RoundedCornerShape(50),
                 cornerRadius = (-1).dp,
-                modifier = Modifier
-                    .size(32.dp)
-                    .clickable(onClick = onToggleFullscreen),
+                onClick = onToggleFullscreen,
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Fullscreen,
@@ -628,10 +624,10 @@ private fun VideoQualityBox(onClick: () -> Unit) {
     VideoControlBox(
         shape = RoundedCornerShape(50),
         cornerRadius = (-1).dp,
+        onClick = onClick,
         modifier = Modifier
             .height(32.dp)
-            .widthIn(min = 48.dp)
-            .clickable(onClick = onClick),
+            .widthIn(min = 48.dp),
     ) {
         AnimatedContent(
             targetState = label,

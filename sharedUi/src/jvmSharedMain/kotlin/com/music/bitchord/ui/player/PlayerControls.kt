@@ -204,12 +204,9 @@ internal fun PlaybackOriginCaption(
     )
 }
 
-/** How far [PlayerScrubber] draws its times above the slot they are laid out in. */
-internal val SCRUBBER_LABEL_LIFT = 9.dp
-
 /**
- * Shown in place of [PlayerScrubber] for live broadcasts so the user sees `"Live"` instead of
- * a non-seekable progress bar.
+ * Shown in place of the progress bar for live broadcasts so the user sees `"Live"` instead of
+ * a non-seekable track.
  */
 @Composable
 internal fun LiveStreamIndicator(
@@ -253,9 +250,6 @@ internal fun LiveStreamIndicator(
 }
 
 /**
- * Renders [LiveStreamIndicator] for live streams or [PlayerScrubber] for VOD/audio tracks.
- */
-/**
  * Material 3 Expressive frosted capsule progress bar used in both Watch and
  * Fullscreen video modes: tabular `elapsed / total` time, thick rounded white
  * progress track with vertical capsule thumb and end-dot, and an optional
@@ -288,6 +282,32 @@ internal fun VideoCapsuleProgressBar(
     val inactiveTrackColor = scheme.onPrimaryContainer.copy(alpha = 0.24f)
     val contentTint = Color.White.copy(alpha = 0.94f)
 
+    if (isLive) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            LiveStreamIndicator(highContrastVideo = true, modifier = Modifier.weight(1f))
+            if (onToggleFullscreen != null) {
+                VideoControlBox(
+                    shape = CircleShape,
+                    cornerRadius = (-1).dp,
+                    onClick = onToggleFullscreen,
+                    modifier = Modifier.size(if (compact) 38.dp else 42.dp),
+                ) {
+                    Icon(
+                        imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
+                        tint = contentTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
+
     VideoControlBox(
         shape = RoundedCornerShape(50),
         cornerRadius = (-1).dp,
@@ -303,9 +323,6 @@ internal fun VideoCapsuleProgressBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
         ) {
-            if (isLive) {
-                LiveStreamIndicator(highContrastVideo = true, modifier = Modifier.weight(1f))
-            } else {
                 Text(
                     text = timeLabel,
                     color = contentTint,
@@ -352,7 +369,6 @@ internal fun VideoCapsuleProgressBar(
                         val usableWidth = (size.width - thumbWidth).coerceAtLeast(1f)
                         val thumbX = (usableWidth * progress).coerceIn(0f, usableWidth)
 
-                        // Active rounded bar in Material 3 Expressive primary accent.
                         val activeWidth = (thumbX - thumbGap).coerceAtLeast(0f)
                         if (activeWidth > 1f) {
                             drawRoundRect(
@@ -363,7 +379,6 @@ internal fun VideoCapsuleProgressBar(
                             )
                         }
 
-                        // Remaining translucent rounded track right of the vertical handle.
                         val inactiveStart = thumbX + thumbWidth + thumbGap
                         val inactiveWidth = (size.width - inactiveStart).coerceAtLeast(0f)
                         if (inactiveWidth > 1f) {
@@ -373,7 +388,6 @@ internal fun VideoCapsuleProgressBar(
                                 size = Size(inactiveWidth, trackHeight),
                                 cornerRadius = trackCorner,
                             )
-                            // End-cap stop dot matching Android 17 M3E slider style.
                             val dotRadius = 2.dp.toPx()
                             drawCircle(
                                 color = accentColor.copy(alpha = 0.85f),
@@ -382,7 +396,6 @@ internal fun VideoCapsuleProgressBar(
                             )
                         }
 
-                        // Vertical capsule scrub handle.
                         drawRoundRect(
                             color = accentColor,
                             topLeft = Offset(thumbX, (size.height - thumbHeight) / 2f),
@@ -391,7 +404,6 @@ internal fun VideoCapsuleProgressBar(
                         )
                     }
                 }
-            }
 
             if (onToggleFullscreen != null) {
                 Box(
@@ -408,108 +420,6 @@ internal fun VideoCapsuleProgressBar(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun PlayerTimelineSlot(
-    isLive: Boolean,
-    shown: () -> Float,
-    durationMs: Long,
-    loading: Boolean,
-    onScrub: (Float) -> Unit,
-    onScrubFinished: () -> Unit,
-    highContrastVideo: Boolean = false,
-    centerLabel: @Composable BoxScope.() -> Unit = {},
-) {
-    if (isLive) {
-        LiveStreamIndicator(highContrastVideo = highContrastVideo, centerLabel = centerLabel)
-    } else {
-        PlayerScrubber(
-            shown = shown,
-            durationMs = durationMs,
-            loading = loading,
-            onScrub = onScrub,
-            onScrubFinished = onScrubFinished,
-            highContrastVideo = highContrastVideo,
-            centerLabel = centerLabel,
-        )
-    }
-}
-
-/**
- * The seek bar, with elapsed and remaining either side under it and
- * [centerLabel] between them.
- */
-@Composable
-internal fun PlayerScrubber(
-    shown: () -> Float,
-    durationMs: Long,
-    loading: Boolean,
-    onScrub: (Float) -> Unit,
-    onScrubFinished: () -> Unit,
-    highContrastVideo: Boolean = false,
-    centerLabel: @Composable BoxScope.() -> Unit = {},
-) {
-    val shown = shown()
-    val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
-    val totalDuration = durationMs.takeIf { it > 0L }
-    Column(Modifier.fillMaxWidth()) {
-        val ink = if (highContrastVideo) null else sliderInk()
-        ThinSlider(
-            value = shown,
-            onValueChange = onScrub,
-            onValueChangeFinished = onScrubFinished,
-            loading = loading,
-            vibrant = ink != null,
-            activeColor = when {
-                highContrastVideo -> Color.White
-                ink != null -> ink.active
-                else -> Color.White.copy(alpha = 0.92f)
-            },
-            inactiveColor = when {
-                highContrastVideo -> Color.White.copy(alpha = 0.44f)
-                ink != null -> ink.inactive
-                else -> Color.White.copy(alpha = 0.26f)
-            },
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset(y = -SCRUBBER_LABEL_LIFT),
-        ) {
-            val chrome = LocalPlayerChrome.current && !highContrastVideo
-            val dodged = chrome && SCRUBBER_LABELS_DODGED
-            val timeColor = when {
-                highContrastVideo -> Color.White
-                dodged -> brightRowInk()
-                else -> chromeWhite(0.55f)
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (dodged) Modifier.brightRowChrome(true) else Modifier.additiveChrome(chrome)),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatTime((shown * durationMs).toLong()),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = timeColor,
-                )
-                Text(
-                    text = if (showTotalDuration && totalDuration != null) {
-                        formatTime(totalDuration)
-                    } else {
-                        "-" + formatTime(durationMs - (shown * durationMs).toLong())
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = timeColor,
-                )
-            }
-            Box(modifier = Modifier.matchParentSize()) {
-                centerLabel()
             }
         }
     }
@@ -705,54 +615,6 @@ internal fun TransportRow(
             haptic = Haptic.SkipNext,
             skipMotion = nextMotion,
             highContrastBackdrop = highContrastBackdrop,
-        )
-    }
-}
-
-/** ThinSlider's fixed touch target at the volume bar's size: 10dp + 22dp. */
-internal val VOLUME_ROW_HEIGHT = 32.dp
-
-/** The volume bar between its two speaker glyphs. */
-@Composable
-internal fun VolumeRow(
-    /**
-     * Read inside the row, so the level's tween recomposes the row alone rather
-     * than the whole player around it.
-     */
-    value: () -> Float,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
-) {
-    val chrome = LocalPlayerChrome.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.AutoMirrored.Rounded.VolumeDown,
-            contentDescription = null,
-            tint = if (chrome) brightRowInk() else chromeWhite(0.5f),
-            modifier = Modifier.size(20.dp).brightRowChrome(chrome),
-        )
-        Spacer(Modifier.width(10.dp))
-        val ink = sliderInk()
-        ThinSlider(
-            value = value(),
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished,
-            idleHeight = 6.dp,
-            activeHeight = 10.dp,
-            modifier = Modifier.weight(1f),
-            vibrant = ink != null,
-            activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),
-            inactiveColor = ink?.inactive ?: Color.White.copy(alpha = 0.26f),
-        )
-        Spacer(Modifier.width(10.dp))
-        Icon(
-            Icons.AutoMirrored.Rounded.VolumeUp,
-            contentDescription = null,
-            tint = if (chrome) brightRowInk() else chromeWhite(0.5f),
-            modifier = Modifier.size(20.dp).brightRowChrome(chrome),
         )
     }
 }
@@ -1069,6 +931,7 @@ private fun TransportGlyph(
     )
     val glyphBoxModifier = Modifier
         .size(touchSize)
+        .then(if (highContrastBackdrop) Modifier.clip(CircleShape) else Modifier)
         .then(
             if (skipMotion != null) Modifier.playerSkipPressCircle(
                 motion = skipMotion,

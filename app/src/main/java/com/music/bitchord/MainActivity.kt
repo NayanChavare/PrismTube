@@ -941,7 +941,9 @@ private fun BitChordApp(
             if (c.isPlaying) {
                 c.pause()
             } else {
-                if (c.playbackState == Player.STATE_ENDED) {
+                if (c.isCurrentMediaItemLive) {
+                    c.seekToDefaultPosition(c.currentMediaItemIndex)
+                } else if (c.playbackState == Player.STATE_ENDED) {
                     c.seekTo(0L)
                 }
                 c.play()
@@ -2853,7 +2855,7 @@ private fun BitChordApp(
                                 onRetry = viewModel::loadShorts,
                                 contentPadding = PaddingValues(
                                     top = listPadding.calculateTopPadding(),
-                                    bottom = 90.dp,
+                                    bottom = 104.dp,
                                 ),
                                 initialPage = shortsInitialPage,
                                 feedVersion = shortsFeedVersion,
@@ -3588,7 +3590,6 @@ private fun BitChordApp(
                     openPage(id, song.artist, context.getString(R.string.artist), BrowseType.ARTIST)
                 },
                 resolvingLinks = if (fromPlayer && !fromQueue) linksLoading else needsLinks && menuLinksLoading,
-                showSleepTimer = fromPlayer && !fromQueue,
                 onShare = share.takeIf { song.videoId.isNotBlank() },
                 onCopyLog = if (fromPlayer && !fromQueue) {
                     {
