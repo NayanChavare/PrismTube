@@ -382,6 +382,7 @@ object ShortsPlayerEngine {
         _isPlaying.value = true
         _videoAspect.value = cachedFor(videoId)?.video?.aspect?.takeIf { it > 0f } ?: DEFAULT_SHORTS_ASPECT
         val exo = ensurePlayer(context)
+        exo.setPlaybackSpeed(1f)
         exo.stop()
         exo.clearMediaItems()
         activeSurface?.let { exo.setVideoTextureView(it) }
@@ -463,9 +464,18 @@ object ShortsPlayerEngine {
         exo.playWhenReady = nextPlay
     }
 
+    fun setTemporary2xSpeed(active: Boolean) {
+        val exo = player ?: return
+        val target = if (active) 2f else 1f
+        if (exo.playbackParameters.speed != target) {
+            exo.setPlaybackSpeed(target)
+        }
+    }
+
     fun pause() {
         _userPaused.value = true
         _isPlaying.value = false
+        player?.setPlaybackSpeed(1f)
         player?.playWhenReady = false
     }
 

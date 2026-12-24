@@ -3,10 +3,10 @@ package com.music.bitchord.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +36,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
-import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ThumbUp
@@ -55,6 +55,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,13 +69,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -82,18 +84,16 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
-import androidx.compose.runtime.CompositionLocalProvider
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.isGlassSupported
-import com.music.bitchord.ui.components.lightweightLiquidGlass
-import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.player.LocalVideoBackdrop
 import com.music.bitchord.ui.player.ShortsPlayerEngine
 import com.music.bitchord.ui.player.ShortsVideoSurface
 import com.music.bitchord.ui.player.VideoCommentsContent
+import com.music.bitchord.ui.player.VideoControlBox
 
 /**
  * Full-bleed vertical-swipe YouTube Shorts player with Liquid Glass right-hand
@@ -273,11 +273,12 @@ fun ShortsScreen(
 
     commentsShort?.let { target ->
         val colorScheme = MaterialTheme.colorScheme
+        val sheetContainer = lerp(colorScheme.surfaceContainerLow, colorScheme.primaryContainer, 0.14f)
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { commentsShort = null },
             sheetState = sheetState,
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = sheetContainer,
             contentColor = colorScheme.onSurface,
         ) {
             Column(
@@ -315,6 +316,7 @@ fun ShortsScreen(
 
     captionsShort?.let { target ->
         val colorScheme = MaterialTheme.colorScheme
+        val sheetContainer = lerp(colorScheme.surfaceContainerLow, colorScheme.primaryContainer, 0.14f)
         var sheetTracks by remember(target.videoId) { mutableStateOf<List<VideoCaptionTrack>>(emptyList()) }
         var loadingTracks by remember(target.videoId) { mutableStateOf(true) }
         LaunchedEffect(target.videoId) {
@@ -331,7 +333,7 @@ fun ShortsScreen(
         ModalBottomSheet(
             onDismissRequest = { captionsShort = null },
             sheetState = captionSheetState,
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = sheetContainer,
             contentColor = colorScheme.onSurface,
         ) {
             Column(
@@ -357,22 +359,46 @@ fun ShortsScreen(
                         Icon(Icons.Rounded.Close, contentDescription = "Close", tint = colorScheme.onSurfaceVariant)
                     }
                 }
+                val optionRows = buildList {
+                    add(
+                        ShortCaptionOption(
+                            label = "Off",
+                            badge = null,
+                            selected = selectedTrack == null,
+                            onClick = {
+                                preferredCaptionLang = null
+                                captionsShort = null
+                            },
+                        ),
+                    )
+                    sheetTracks.forEach { track ->
+                        add(
+                            ShortCaptionOption(
+                                label = track.label,
+                                badge = if (track.isAutoGenerated) "Auto" else track.languageCode.uppercase(),
+                                selected = selectedTrack?.baseUrl == track.baseUrl,
+                                onClick = {
+                                    preferredCaptionLang = track.languageCode
+                                    captionsShort = null
+                                },
+                            ),
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.5.dp),
                 ) {
-                    ShortCaptionOptionRow(
-                        label = "Off",
-                        badge = null,
-                        selected = selectedTrack == null,
-                        onClick = {
-                            preferredCaptionLang = null
-                            captionsShort = null
-                        },
-                    )
                     if (loadingTracks) {
+                        ShortCaptionOptionRow(
+                            label = optionRows.first().label,
+                            badge = optionRows.first().badge,
+                            selected = optionRows.first().selected,
+                            shape = RoundedCornerShape(20.dp),
+                            onClick = optionRows.first().onClick,
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -393,11 +419,20 @@ fun ShortsScreen(
                             )
                         }
                     } else if (sheetTracks.isEmpty()) {
+                        ShortCaptionOptionRow(
+                            label = optionRows.first().label,
+                            badge = optionRows.first().badge,
+                            selected = optionRows.first().selected,
+                            shape = RoundedCornerShape(20.dp),
+                            onClick = optionRows.first().onClick,
+                        )
+                        Spacer(Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(colorScheme.surfaceContainerHighest)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(colorScheme.surfaceContainerHighest.copy(alpha = 0.42f))
+                                .border(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                         ) {
                             Text(
@@ -407,15 +442,13 @@ fun ShortsScreen(
                             )
                         }
                     } else {
-                        sheetTracks.forEach { track ->
+                        optionRows.forEachIndexed { idx, row ->
                             ShortCaptionOptionRow(
-                                label = track.label,
-                                badge = if (track.isAutoGenerated) "Auto" else track.languageCode.uppercase(),
-                                selected = selectedTrack?.baseUrl == track.baseUrl,
-                                onClick = {
-                                    preferredCaptionLang = track.languageCode
-                                    captionsShort = null
-                                },
+                                label = row.label,
+                                badge = row.badge,
+                                selected = row.selected,
+                                shape = shortSegmentedShape(idx, optionRows.size),
+                                onClick = row.onClick,
                             )
                         }
                     }
@@ -425,19 +458,51 @@ fun ShortsScreen(
     }
 }
 
+private data class ShortCaptionOption(
+    val label: String,
+    val badge: String?,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+)
+
+private fun shortSegmentedShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 20.dp
+    val inner = 4.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+        index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
+        else -> RoundedCornerShape(inner)
+    }
+}
+
 @Composable
 private fun ShortCaptionOptionRow(
     label: String,
     badge: String?,
     selected: Boolean,
+    shape: RoundedCornerShape,
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val rowBg = if (selected) {
+        lerp(colorScheme.primaryContainer, colorScheme.primary, 0.20f).copy(alpha = 0.88f)
+    } else {
+        colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
+    }
+    val rowBorder = if (selected) {
+        colorScheme.primary.copy(alpha = 0.36f)
+    } else {
+        colorScheme.outlineVariant.copy(alpha = 0.16f)
+    }
+    val labelColor = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface
+    val badgeColor = if (selected) colorScheme.onPrimaryContainer.copy(alpha = 0.80f) else colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest)
+            .clip(shape)
+            .background(rowBg)
+            .border(if (selected) 1.dp else 0.5.dp, rowBorder, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -447,7 +512,7 @@ private fun ShortCaptionOptionRow(
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -456,7 +521,7 @@ private fun ShortCaptionOptionRow(
             Text(
                 text = badge,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (selected) colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else colorScheme.onSurfaceVariant,
+                color = badgeColor,
                 modifier = Modifier.padding(horizontal = 10.dp),
             )
         }
@@ -511,10 +576,12 @@ private fun ShortVideoPage(
         val isTablet = maxWidth >= 600.dp
         val frameShape = if (isTablet) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
         val stageModifier = if (isTablet) {
+            val stageHeight = (maxHeight - 32.dp).coerceAtLeast(240.dp)
+            val stageWidth = (stageHeight * (9f / 16f)).coerceAtMost(maxWidth - 24.dp)
             Modifier
                 .padding(vertical = 16.dp)
-                .widthIn(max = 680.dp)
-                .fillMaxSize()
+                .width(stageWidth)
+                .height(stageHeight)
                 .clip(frameShape)
         } else {
             Modifier.fillMaxSize()
@@ -523,15 +590,43 @@ private fun ShortVideoPage(
         val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
         val useLiveBlur = isActive && !reduceDynamicBlur && isGlassSupported()
         val shortsBackdrop = rememberLayerBackdrop()
+        var holding2x by remember(short.videoId) { mutableStateOf(false) }
+        val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+        androidx.compose.runtime.DisposableEffect(short.videoId, isActive) {
+            onDispose {
+                if (holding2x) {
+                    holding2x = false
+                    ShortsPlayerEngine.setTemporary2xSpeed(false)
+                }
+            }
+        }
 
         Box(
             modifier = stageModifier
                 .background(Color.Black)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onTogglePlayPause,
-                ),
+                .pointerInput(short.videoId, isActive) {
+                    if (!isActive) return@pointerInput
+                    var activated2x = false
+                    detectTapGestures(
+                        onTap = { latestOnTogglePlayPause() },
+                        onLongPress = {
+                            activated2x = true
+                            holding2x = true
+                            ShortsPlayerEngine.setTemporary2xSpeed(true)
+                        },
+                        onPress = {
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                if (activated2x) {
+                                    activated2x = false
+                                    holding2x = false
+                                    ShortsPlayerEngine.setTemporary2xSpeed(false)
+                                }
+                            }
+                        },
+                    )
+                },
         ) {
             Box(
                 modifier = Modifier
@@ -559,44 +654,46 @@ private fun ShortVideoPage(
                     )
                     if (isActive) {
                         if (playbackError != null) {
-                            Column(
+                            VideoControlBox(
+                                shape = RoundedCornerShape(20.dp),
+                                cornerRadius = 20.dp,
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .padding(horizontal = 24.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(Color.Black.copy(alpha = 0.72f))
-                                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(horizontal = 24.dp),
                             ) {
-                                Text(
-                                    text = playbackError,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Text(
-                                    text = "Retry",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.Black,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White)
-                                        .clickable(onClick = onRetryPlayback)
-                                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = playbackError,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = "Retry",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .clickable(onClick = onRetryPlayback)
+                                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         } else {
-                            Box(
+                            VideoControlBox(
+                                shape = CircleShape,
+                                cornerRadius = (-1).dp,
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f)),
-                                contentAlignment = Alignment.Center,
+                                    .size(48.dp),
                             ) {
                                 CircularProgressIndicator(
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.primary,
                                     strokeWidth = 2.5.dp,
                                     modifier = Modifier.size(24.dp),
                                 )
@@ -621,87 +718,113 @@ private fun ShortVideoPage(
         )
         }
 
-        AnimatedVisibility(
-            visible = isActive && userPaused && !isPlaying,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            Box(
+        // Provide the sibling video/scrim `shortsBackdrop` to all M3E frosted controls
+        // (center Play button and right-hand action circles) so QPR0 gets live blurred
+        // video while QPR2+ upgrades automatically to native RenderNode.setBackdropRenderEffect.
+        CompositionLocalProvider(LocalVideoBackdrop provides if (useLiveBlur) shortsBackdrop else null) {
+            AnimatedVisibility(
+                visible = isActive && holding2x,
+                enter = fadeIn(androidx.compose.animation.core.tween(120)),
+                exit = fadeOut(androidx.compose.animation.core.tween(120)),
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (isTablet) 14.dp else 56.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Play",
-                    tint = Color.White,
-                    modifier = Modifier.size(38.dp),
+                VideoControlBox(
+                    shape = RoundedCornerShape(50),
+                    cornerRadius = (-1).dp,
+                    active = true,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "2x speed",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.FastForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isActive && userPaused && !isPlaying,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                VideoControlBox(
+                    shape = CircleShape,
+                    cornerRadius = (-1).dp,
+                    modifier = Modifier.size(64.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play",
+                        tint = Color.White.copy(alpha = 0.94f),
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+            }
+
+            if (isActive && captionsActive && captionCues.isNotEmpty()) {
+                val positionMs by ShortsPlayerEngine.positionMs.collectAsStateWithLifecycle()
+                val activeCaptionText = captionCues.lastOrNull {
+                    positionMs >= it.startMs && positionMs <= it.endMs
+                }?.text
+                VideoCaptionOverlay(
+                    text = activeCaptionText,
+                    fullscreen = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 14.dp, end = 76.dp, bottom = bottomInset + 18.dp),
                 )
             }
-        }
 
-        if (isActive && captionsActive && captionCues.isNotEmpty()) {
-            val positionMs by ShortsPlayerEngine.positionMs.collectAsStateWithLifecycle()
-            val activeCaptionText = captionCues.lastOrNull {
-                positionMs >= it.startMs && positionMs <= it.endMs
-            }?.text
-            VideoCaptionOverlay(
-                text = activeCaptionText,
-                fullscreen = false,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 76.dp, bottom = bottomInset + 22.dp),
-            )
-        }
-
-        // Right-hand frosted glass action stack (Like, Comments, Captions, Share, Save — no Remix).
-        // Samples the sibling video/scrim `shortsBackdrop` directly so it never triggers a
-        // recursive LayerBackdrop loop against MainActivity's outer `appBackdrop`.
-        CompositionLocalProvider(LocalAppBackdrop provides shortsBackdrop) {
+            // Right-hand M3E frosted action stack (Like, Comments, Captions, Share, Save — no Remix).
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 12.dp, bottom = bottomInset + 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ShortGlassAction(
                     icon = if (isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
                     label = likeLabel,
                     highlighted = isLiked,
-                    useLiveBlur = useLiveBlur,
-                    accentColor = Color(0xFFFF3B5C),
                     onClick = onToggleLike,
                 )
                 ShortGlassAction(
                     icon = Icons.AutoMirrored.Rounded.Comment,
                     label = "Comments",
                     highlighted = false,
-                    useLiveBlur = useLiveBlur,
                     onClick = onOpenComments,
                 )
                 ShortGlassAction(
                     icon = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
                     label = "Captions",
                     highlighted = captionsActive,
-                    useLiveBlur = useLiveBlur,
                     onClick = onOpenCaptions,
                 )
                 ShortGlassAction(
                     icon = Icons.Rounded.Share,
                     label = "Share",
                     highlighted = false,
-                    useLiveBlur = useLiveBlur,
                     onClick = onShare,
                 )
                 ShortGlassAction(
                     icon = Icons.Rounded.BookmarkAdd,
                     label = "Save",
                     highlighted = false,
-                    useLiveBlur = useLiveBlur,
                     onClick = onSave,
                 )
             }
@@ -715,18 +838,14 @@ private fun ShortGlassAction(
     icon: ImageVector,
     label: String,
     highlighted: Boolean,
-    useLiveBlur: Boolean,
-    accentColor: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit,
 ) {
-    // Leave surfaceTint null when unhighlighted so liquidGlass applies the active
-    // Material 3 Expressive wallpaper tint (or neutral glass in AMOLED).
-    val surfaceTint = if (highlighted) accentColor.copy(alpha = 0.36f) else null
+    val scheme = MaterialTheme.colorScheme
+    val iconTint = if (highlighted) scheme.onPrimaryContainer else Color.White.copy(alpha = 0.94f)
+    val labelTint = if (highlighted) scheme.primary else Color.White
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            // Do not clip the outer Column: DefaultGlassShadow extends 24dp beyond the
-            // circular button, and clipping the Column turns that soft shadow into a square box.
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -734,36 +853,17 @@ private fun ShortGlassAction(
             )
             .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .then(
-                    if (useLiveBlur) {
-                        Modifier.liquidGlass(
-                            shape = CircleShape,
-                            surfaceTint = surfaceTint,
-                        )
-                    } else {
-                        Modifier.lightweightLiquidGlass(
-                            shape = CircleShape,
-                            fallbackColor = if (highlighted) accentColor.copy(alpha = 0.24f) else Color(0x88141418),
-                        )
-                    },
-                )
-                .then(
-                    if (highlighted) {
-                        Modifier.border(BorderStroke(1.2.dp, accentColor.copy(alpha = 0.72f)), CircleShape)
-                    } else {
-                        Modifier
-                    },
-                ),
-            contentAlignment = Alignment.Center,
+        VideoControlBox(
+            shape = CircleShape,
+            cornerRadius = (-1).dp,
+            active = highlighted,
+            modifier = Modifier.size(46.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (highlighted) accentColor else Color.White,
-                modifier = Modifier.size(23.dp),
+                tint = iconTint,
+                modifier = Modifier.size(22.dp),
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -777,7 +877,7 @@ private fun ShortGlassAction(
                     blurRadius = 4f,
                 ),
             ),
-            color = if (highlighted) accentColor else Color.White,
+            color = labelTint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

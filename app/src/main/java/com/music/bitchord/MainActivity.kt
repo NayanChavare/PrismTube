@@ -2851,7 +2851,10 @@ private fun BitChordApp(
                                 },
                                 onSave = { short -> saveSheetTarget = short.toSong() },
                                 onRetry = viewModel::loadShorts,
-                                contentPadding = listPadding,
+                                contentPadding = PaddingValues(
+                                    top = listPadding.calculateTopPadding(),
+                                    bottom = 90.dp,
+                                ),
                                 initialPage = shortsInitialPage,
                                 feedVersion = shortsFeedVersion,
                                 onLoadMore = viewModel::loadMoreShorts,
