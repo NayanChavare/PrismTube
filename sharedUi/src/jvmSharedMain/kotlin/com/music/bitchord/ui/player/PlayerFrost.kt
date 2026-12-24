@@ -128,17 +128,17 @@ private const val FROST_RELEASE_DELAY_MS = 400L
 internal fun expressivePlayerFrostFill(scheme: ColorScheme): Color {
     val isLight = scheme.surface.luminance() >= 0.5f
     return if (isLight) {
-        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.50f)
+        lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
     } else {
-        lerp(scheme.surfaceContainerHigh, scheme.primaryContainer, 0.38f)
+        lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
     }
 }
 
 /** Material 3 Expressive hairline rim for frosted player drawers and sheets. */
 internal fun expressivePlayerFrostRim(scheme: ColorScheme): Color = lerp(
-    scheme.onPrimaryContainer.copy(alpha = 0.16f),
-    scheme.primary.copy(alpha = 0.30f),
-    0.5f,
+    scheme.onPrimaryContainer.copy(alpha = 0.10f),
+    scheme.primary.copy(alpha = 0.20f),
+    0.45f,
 )
 
 /**

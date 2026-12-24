@@ -75,7 +75,7 @@ internal val DRAWER_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
  */
 internal val DRAWER_MAX_WIDTH = 640.dp
 internal val ROW_SHAPE = RoundedCornerShape(16.dp)
-internal val SCRIM_COLOR = Color.Black.copy(alpha = 0.5f)
+internal val SCRIM_COLOR = Color.Black.copy(alpha = 0.34f)
 
 /**
  * How much of its own height the drawer has to be dragged before letting go
@@ -223,7 +223,7 @@ fun PlayerDrawer(
                 .playerMenuSurface(
                     shape = effectiveShape,
                     hazeState = hazeState,
-                    slabAlpha = if (isLight) 0.74f else 0.66f,
+                    slabAlpha = if (isLight) 0.72f else 0.56f,
                     fillColor = frostFill,
                     rimColor = frostRim,
                 )
