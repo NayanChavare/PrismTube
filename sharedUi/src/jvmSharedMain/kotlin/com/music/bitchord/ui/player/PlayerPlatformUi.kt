@@ -9,6 +9,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,9 +87,9 @@ fun VideoControlBox(
     }
     val resolvedGlassTint = glassTint ?: m3eBaseTint.copy(
         alpha = when {
-            active -> 0.78f
-            isLight -> 0.68f
-            else -> 0.52f
+            active -> 0.66f
+            isLight -> 0.58f
+            else -> 0.36f
         },
     )
     val resolvedFallbackTint = if (fallbackTint == Color.Unspecified) {
@@ -104,8 +107,29 @@ fun VideoControlBox(
         )
     }
     val host = PlayerPlatform.host
+    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val togglePop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    var settledActive by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(active) {
+        if (settledActive) {
+            togglePop.snapTo(1.18f)
+            togglePop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
+        }
+        settledActive = true
+    }
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.84f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "videoControlPressScale",
+    )
     Box(
         modifier = modifier
+            .graphicsLayer {
+                val s = if (onClick != null) pressScale * togglePop.value else 1f
+                scaleX = s
+                scaleY = s
+            }
             .clip(shape)
             .then(
                 when {
@@ -115,7 +139,13 @@ fun VideoControlBox(
                 },
             )
             .border(0.75.dp, resolvedRimColor, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = contentAlignment,
     ) {
         if (useQpr2Blur) {

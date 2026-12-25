@@ -447,7 +447,7 @@ fun rememberPlayerState(
                 isPlaying = playing,
                 durationMs = player.duration.coerceAtLeast(0L),
                 error = error,
-                isLoading = player.playbackState == Player.STATE_BUFFERING,
+                isLoading = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady,
                 isLive = player.isCurrentMediaItemLive,
                 repeatMode = player.repeatMode,
                 queue = queueSnapshot,

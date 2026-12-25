@@ -6,8 +6,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +44,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -500,6 +504,7 @@ internal fun YouTubeWatchLayout(
                     .clip(RoundedCornerShape(heroCornerDp))
                     .then(if (renderVideoSurface) Modifier.background(Color.Black) else Modifier),
             ) {
+            val showControlsOverlay = expandFraction > 0.7f && (controlsVisible || !isPlaying)
             if (renderVideoSurface) {
                 if (!rendered) {
                     val thumbUrl = song.thumbnailUrl
@@ -515,21 +520,23 @@ internal fun YouTubeWatchLayout(
                                 .fillMaxSize()
                                 .background(Color.Black.copy(alpha = 0.35f)),
                         )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(60.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(30.dp),
-                            )
+                        if (!showControlsOverlay) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                    size = 34.dp,
+                                    color = Color.White,
+                                    delayMillis = 200L,
+                                )
+                            }
                         }
-                    } else {
+                    } else if (!showControlsOverlay) {
                         VideoLoadingBackdrop(Modifier.fillMaxSize())
                     }
                 }
@@ -540,7 +547,7 @@ internal fun YouTubeWatchLayout(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (rendered && isLoading && !(expandFraction > 0.7f && (controlsVisible || !isPlaying))) {
+            if (rendered && isLoading && !showControlsOverlay) {
                 VideoControlBox(
                     shape = CircleShape,
                     cornerRadius = (-1).dp,
@@ -549,10 +556,10 @@ internal fun YouTubeWatchLayout(
                         .align(Alignment.Center)
                         .size(60.dp),
                 ) {
-                    CircularProgressIndicator(
+                    com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                        size = 34.dp,
                         color = Color.White,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(30.dp),
+                        delayMillis = 200L,
                     )
                 }
             }
@@ -569,7 +576,7 @@ internal fun YouTubeWatchLayout(
                     .align(Alignment.BottomCenter)
                     .padding(
                         horizontal = 12.dp,
-                        vertical = if (expandFraction > 0.7f && (controlsVisible || !isPlaying)) 44.dp else 10.dp,
+                        vertical = if (showControlsOverlay) 88.dp else 10.dp,
                     ),
             )
             androidx.compose.animation.AnimatedVisibility(
@@ -583,9 +590,9 @@ internal fun YouTubeWatchLayout(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.62f),
-                                0.45f to Color.Black.copy(alpha = 0.36f),
-                                1f to Color.Black.copy(alpha = 0.86f),
+                                0f to Color.Black.copy(alpha = 0.34f),
+                                0.45f to Color.Black.copy(alpha = 0.16f),
+                                1f to Color.Black.copy(alpha = 0.64f),
                             ),
                         ),
                 ) {
@@ -697,10 +704,10 @@ internal fun YouTubeWatchLayout(
                             .size(60.dp),
                     ) {
                         if (isLoading) {
-                            CircularProgressIndicator(
+                            com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                size = 34.dp,
                                 color = Color.White,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(30.dp),
+                                delayMillis = 200L,
                             )
                         } else {
                             Icon(
@@ -894,7 +901,7 @@ internal fun YouTubeWatchLayout(
         item(key = "watch-actions") {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(com.music.bitchord.ui.theme.ExpressiveSpacing.GroupGapSmall),
             ) {
                 item {
                     val info = watchInfo
@@ -937,7 +944,7 @@ internal fun YouTubeWatchLayout(
                 item {
                     WatchActionChip(
                         icon = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        label = if (loopEnabled) "Looping" else "Loop",
+                        label = "Loop",
                         highlighted = loopEnabled,
                         onClick = onToggleLoop,
                     )
@@ -953,7 +960,7 @@ internal fun YouTubeWatchLayout(
                 .fillMaxSize()
                 .then(if (renderVideoSurface) Modifier.background(watchBgColor.copy(alpha = bgAlpha)) else Modifier)
                 .nestedScroll(watchPullNestedScroll)
-                .statusBarsPadding()
+                .windowInsetsPadding(com.music.bitchord.ui.theme.stableStatusBarInsets())
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -1082,7 +1089,7 @@ internal fun YouTubeWatchLayout(
             .fillMaxSize()
             .then(if (renderVideoSurface) Modifier.background(watchBgColor.copy(alpha = bgAlpha)) else Modifier)
             .nestedScroll(watchPullNestedScroll)
-            .statusBarsPadding(),
+            .windowInsetsPadding(com.music.bitchord.ui.theme.stableStatusBarInsets()),
     ) {
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val portraitMaxVideoHeight = when {
@@ -1201,28 +1208,82 @@ private fun WatchActionChip(
     highlighted: Boolean,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(highlighted) {
+        if (settled) {
+            pop.snapTo(1.14f)
+            pop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
+        }
+        settled = true
+    }
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.86f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "watchChipPress",
+    )
+    val iconScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (highlighted) 1.18f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "watchChipIconScale",
+    )
+    val corner by animateDpAsState(
+        targetValue = when {
+            pressed -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Small
+            highlighted -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
+            else -> 20.dp
+        },
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "watchChipCorner",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "watchChipBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "watchChipFg",
+    )
+    val shape = RoundedCornerShape(corner)
     Surface(
-        shape = RoundedCornerShape(50),
-        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = shape,
+        color = bg,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .height(40.dp)
+            .graphicsLayer {
+                val s = pressScale * pop.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
+                tint = fg,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                color = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -1263,19 +1324,67 @@ private fun UpNextHeader(
                 )
             }
         } else {
+            val autoInteraction = remember { MutableInteractionSource() }
+            val autoPressed by autoInteraction.collectIsPressedAsState()
+            val autoPop = remember { androidx.compose.animation.core.Animatable(1f) }
+            var autoSettled by remember { mutableStateOf(false) }
+            LaunchedEffect(autoplayEnabled) {
+                if (autoSettled) {
+                    autoPop.snapTo(1.14f)
+                    autoPop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
+                }
+                autoSettled = true
+            }
+            val autoPressScale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (autoPressed) 0.86f else 1f,
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                label = "autoplayPress",
+            )
+            val autoCorner by animateDpAsState(
+                targetValue = when {
+                    autoPressed -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Small
+                    autoplayEnabled -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
+                    else -> 16.dp
+                },
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                label = "autoplayCorner",
+            )
+            val autoBg by animateColorAsState(
+                targetValue = if (autoplayEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                label = "autoplayBg",
+            )
+            val autoFg by animateColorAsState(
+                targetValue = if (autoplayEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                label = "autoplayFg",
+            )
+            val autoShape = RoundedCornerShape(autoCorner)
             Surface(
-                shape = RoundedCornerShape(50),
-                color = if (autoplayEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = autoShape,
+                color = autoBg,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onToggleAutoplay),
+                    .height(32.dp)
+                    .graphicsLayer {
+                        val s = autoPressScale * autoPop.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(autoShape)
+                    .clickable(interactionSource = autoInteraction, indication = null, onClick = onToggleAutoplay),
             ) {
-                Text(
-                    text = if (autoplayEnabled) "Autoplay On" else "Autoplay Off",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = if (autoplayEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
+                Box(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Autoplay",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = autoFg,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
             IconButton(
                 onClick = onRefresh,
@@ -1283,10 +1392,9 @@ private fun UpNextHeader(
                 modifier = Modifier.size(36.dp),
             ) {
                 if (refreshing) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
+                    com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                        size = 18.dp,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
                     )
                 } else {
                     Icon(
@@ -1664,7 +1772,11 @@ fun VideoCommentsContent(
         when {
             loading -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = scheme.primary)
+                    com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                        size = 38.dp,
+                        color = scheme.primary,
+                        delayMillis = 200L,
+                    )
                 }
             }
             comments.isEmpty() -> {
@@ -1757,10 +1869,10 @@ fun VideoCommentsContent(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                             contentAlignment = Alignment.CenterStart,
                                         ) {
-                                            CircularProgressIndicator(
+                                            com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                                size = 20.dp,
                                                 color = scheme.primary,
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(18.dp),
+                                                delayMillis = 200L,
                                             )
                                         }
                                     } else if (moreRepliesToken != null) {
@@ -1924,10 +2036,10 @@ fun VideoCommentsContent(
                             onClick = ::submitComposer,
                         ) {
                             if (posting) {
-                                CircularProgressIndicator(
+                                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                    size = 22.dp,
                                     color = scheme.primary,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp),
+                                    delayMillis = 200L,
                                 )
                             } else {
                                 Icon(

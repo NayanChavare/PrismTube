@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -236,10 +237,10 @@ internal fun FullscreenVideoPlayer(
                     .background(Color.Black.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(
+                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                    size = 34.dp,
                     color = Color.White,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(32.dp),
+                    delayMillis = 200L,
                 )
             }
         }
@@ -261,8 +262,8 @@ internal fun FullscreenVideoPlayer(
 
         AnimatedVisibility(
             visible = controlsShown,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(300)),
+            enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
+            exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
             modifier = Modifier.fillMaxSize(),
         ) {
             // Keep transport aligned to the unpadded frame center so it matches
@@ -272,9 +273,9 @@ internal fun FullscreenVideoPlayer(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.66f),
-                            0.45f to Color.Black.copy(alpha = 0.36f),
-                            1f to Color.Black.copy(alpha = 0.86f),
+                            0f to Color.Black.copy(alpha = 0.34f),
+                            0.45f to Color.Black.copy(alpha = 0.16f),
+                            1f to Color.Black.copy(alpha = 0.64f),
                         ),
                     )
                     // Any touch on the controls starts the idle timer over.
@@ -408,8 +409,8 @@ internal fun VideoGestureFeedbackOverlay(
     Box(modifier = modifier) {
         AnimatedVisibility(
             visible = holding2x,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(120)),
+            enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+            exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = topPadding),
@@ -441,8 +442,8 @@ internal fun VideoGestureFeedbackOverlay(
         }
         AnimatedVisibility(
             visible = seekFeedback != null,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(240)),
+            enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+            exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
             modifier = Modifier.fillMaxSize(),
         ) {
             val active = seekFeedback
@@ -489,10 +490,10 @@ internal fun VideoGestureFeedbackOverlay(
 @Composable
 fun VideoLoadingBackdrop(modifier: Modifier = Modifier) {
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
+        com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+            size = 40.dp,
             color = Color.White,
-            strokeWidth = 3.dp,
-            modifier = Modifier.size(36.dp),
+            delayMillis = 200L,
         )
     }
 }
@@ -558,9 +559,14 @@ internal fun VideoCornerControls(
             }
         }
         if (onOpenCaptions != null) {
+            val ccRadius by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (captionsActive) 10.dp else 16.dp,
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                label = "ccShape",
+            )
             VideoControlBox(
-                shape = RoundedCornerShape(50),
-                cornerRadius = (-1).dp,
+                shape = RoundedCornerShape(ccRadius),
+                cornerRadius = ccRadius,
                 active = captionsActive,
                 onClick = onOpenCaptions,
                 modifier = Modifier.size(32.dp),
@@ -574,9 +580,14 @@ internal fun VideoCornerControls(
             }
         }
         if (onToggleLoop != null) {
+            val loopRadius by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (loopEnabled) 10.dp else 16.dp,
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                label = "loopShape",
+            )
             VideoControlBox(
-                shape = RoundedCornerShape(50),
-                cornerRadius = (-1).dp,
+                shape = RoundedCornerShape(loopRadius),
+                cornerRadius = loopRadius,
                 active = loopEnabled,
                 onClick = onToggleLoop,
                 modifier = Modifier.size(32.dp),
@@ -589,20 +600,18 @@ internal fun VideoCornerControls(
                 )
             }
         }
-        if (!fullscreen) {
-            VideoControlBox(
-                shape = RoundedCornerShape(50),
-                cornerRadius = (-1).dp,
-                onClick = onToggleFullscreen,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Fullscreen,
-                    contentDescription = "Enter fullscreen",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+        VideoControlBox(
+            shape = RoundedCornerShape(50),
+            cornerRadius = (-1).dp,
+            onClick = onToggleFullscreen,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -631,7 +640,10 @@ private fun VideoQualityBox(onClick: () -> Unit) {
     ) {
         AnimatedContent(
             targetState = label,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
+            transitionSpec = {
+                fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()) togetherWith
+                    fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects())
+            },
             label = "videoQualityLabel",
             modifier = Modifier.padding(horizontal = 10.dp),
         ) { text ->

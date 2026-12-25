@@ -119,7 +119,7 @@ fun PlayerDrawer(
     var height by remember { mutableIntStateOf(0) }
     val offset by animateFloatAsState(
         targetValue = drag,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial(),
         label = "playerDrawerOffset",
     )
     // Fades with the drawer rather than staying at full strength under a sheet
@@ -195,8 +195,8 @@ fun PlayerDrawer(
     ) {
         AnimatedVisibility(
             visible = shown,
-            enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it },
-            exit = slideOutVertically(tween(180)) { it },
+            enter = slideInVertically(com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial()) { it },
+            exit = slideOutVertically(com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial()) { it },
         ) {
         val colorScheme = MaterialTheme.colorScheme
         val isLight = colorScheme.surface.luminance() >= 0.5f

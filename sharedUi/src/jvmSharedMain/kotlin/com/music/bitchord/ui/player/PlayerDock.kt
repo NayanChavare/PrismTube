@@ -148,11 +148,14 @@ class PlayerDock {
      * 1 with the player fully open, 0 down on the mini player. 0 too while
      * there is no sheet yet, which is where an opening player starts.
      */
-    fun openFraction(): Float {
+    fun openFraction(): Float = openFractionRaw().coerceIn(0f, 1f)
+
+    /** Unclamped open fraction so M3E spatial springs can overshoot slightly past 0 or 1. */
+    fun openFractionRaw(): Float {
         val travel = sheetTravel
         val raw = sheetOffset?.invoke()?.takeUnless { it.isNaN() } ?: return 0f
         if (travel <= 0f) return 0f
-        return (1f - raw / travel).coerceIn(0f, 1f)
+        return 1f - raw / travel
     }
 
     /**

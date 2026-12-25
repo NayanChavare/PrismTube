@@ -2585,6 +2585,15 @@ private fun BitChordApp(
                         } else if (pageRoute == AppRoute.Downloads) {
                             DownloadManagerPage(
                                 onCleared = { navigator.pop() },
+                                onPlayVideo = { song ->
+                                    playRadio(
+                                        song.copy(isVideo = true),
+                                        QueueSource(
+                                            context.getString(R.string.downloads),
+                                            PlaybackSourceType.BROWSE,
+                                        ),
+                                    )
+                                },
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute == AppRoute.DriveBackup) {
@@ -3426,6 +3435,25 @@ private fun BitChordApp(
                         { showNowPlaying = true }
                     } else {
                         playerSheetMotion::open
+                    },
+                    onDismissMiniPlayer = {
+                        ++playRequestGeneration
+                        activeRadioSeed = null
+                        navBarScroll.expand()
+                        optimisticWatchSong = null
+                        showNowPlaying = false
+                        controller?.let { c ->
+                            c.playWhenReady = false
+                            c.sendCustomCommand(
+                                androidx.media3.session.SessionCommand(
+                                    com.music.bitchord.playback.ACTION_CLEAR_BOUNDED_CONTEXT,
+                                    android.os.Bundle.EMPTY,
+                                ),
+                                android.os.Bundle.EMPTY,
+                            )
+                            c.stop()
+                            c.clearMediaItems()
+                        }
                     },
                 )
                 }
@@ -4654,25 +4682,28 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpandPlayer: () -> Unit,
+    onDismissMiniPlayer: () -> Unit,
 ) {
     val shortsProgress by animateFloatAsState(
         targetValue = if (inShortsPlayer) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.86f,
-            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = 0.92f,
+            stiffness = 360f,
         ),
         label = "shortsContractMorph",
     )
-    val openFractionNow = activeDock?.openFraction() ?: if (showNowPlaying) 1f else 0f
     val miniSong = player.song.takeIf { !inShortsPlayer }
-    val miniVisibleAlpha = when {
-        miniSong == null -> 0f
-        !showNowPlaying -> 1f
-        else -> {
-            // Smoothly fade the real Liquid Glass mini player pill out over 0..0.22 on expand
-            // and back in over 0.22..0 on collapse so the morph handoff is 100% seamless.
-            val t = (1f - (openFractionNow / 0.22f)).coerceIn(0f, 1f)
-            t * t * (3f - 2f * t)
+    val miniVisibleAlpha by remember(miniSong, showNowPlaying, activeDock) {
+        derivedStateOf {
+            when {
+                miniSong == null -> 0f
+                !showNowPlaying -> 1f
+                else -> {
+                    val openNow = activeDock?.openFraction() ?: 1f
+                    val t = (1f - (openNow / 0.28f)).coerceIn(0f, 1f)
+                    t * t * (3f - 2f * t)
+                }
+            }
         }
     }
 
@@ -4742,6 +4773,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onExpand = onExpandPlayer,
+                    onDismiss = onDismissMiniPlayer,
                     dock = activeDock,
                     pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                     modifier = Modifier.fillMaxWidth(),
@@ -4766,6 +4798,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                         onNext = onNext,
                         onPrevious = onPrevious,
                         onExpand = onExpandPlayer,
+                        onDismiss = onDismissMiniPlayer,
                         dock = activeDock,
                         pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                         modifier = Modifier.fillMaxWidth(),
@@ -4832,14 +4865,15 @@ private fun InActivityWatchPlayerOverlay(
             playerDock.sheetTravel = totalHeightPx
             playerSheetMotion.laidOut = true
         }
-        val currentOpenFraction: () -> Float = {
+        val currentOpenFractionRaw: () -> Float = {
             if (reducePlayerMotion) {
                 1f
             } else {
                 val raw = playerSheetMotion.position()
-                if (raw.isNaN()) (if (showNowPlaying) 1f else 0f) else (1f - raw / totalHeightPx).coerceIn(0f, 1f)
+                if (raw.isNaN()) (if (showNowPlaying) 1f else 0f) else (1f - raw / totalHeightPx)
             }
         }
+        val currentOpenFraction: () -> Float = { currentOpenFractionRaw().coerceIn(0f, 1f) }
         val touchBlocking by remember(reducePlayerMotion, showNowPlaying, playerSheetMotion, totalHeightPx) {
             derivedStateOf { currentOpenFraction() > 0.25f }
         }
@@ -4875,18 +4909,19 @@ private fun InActivityWatchPlayerOverlay(
                     .fillMaxSize()
                     .graphicsLayer {
                         if (useContainerMorph) {
-                            val open = currentOpenFraction()
+                            val openRaw = currentOpenFractionRaw()
+                            val open = openRaw.coerceIn(0f, 1f)
                             val shellT = (open / 0.22f).coerceIn(0f, 1f)
                             alpha = shellT * shellT * (3f - 2f * shellT)
-                            if (open < 0.999f) {
+                            if (open < 0.999f || openRaw > 1.001f) {
                                 val miniOnScreen = playerDock.miniBarOnScreen()
                                 if (miniOnScreen != null && miniOnScreen.width > 0f && miniOnScreen.height > 0f) {
                                     val origin = overlayOriginRef[0]
                                     val localMini = miniOnScreen.translate(-origin.x, -origin.y)
                                     val full = Rect(0f, 0f, size.width, size.height)
-                                    val morphed = lerpRect(localMini, full, open)
+                                    val morphed = lerpRect(localMini, full, openRaw)
                                     val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
-                                    val radius = miniRadius * (1f - open)
+                                    val radius = (miniRadius * (1f - open)).coerceAtLeast(0f)
                                     shape = MorphRectShape(morphed, radius)
                                     clip = true
                                     translationY = 0f
@@ -4895,7 +4930,7 @@ private fun InActivityWatchPlayerOverlay(
                                     val radius = 32.dp.toPx() * (1f - cornerProgress)
                                     shape = MorphRectShape(Rect(0f, 0f, size.width, size.height), radius)
                                     clip = radius > 0f
-                                    translationY = totalHeightPx * (1f - open)
+                                    translationY = totalHeightPx * (1f - openRaw)
                                 }
                             } else {
                                 clip = false
@@ -4926,11 +4961,12 @@ private fun InActivityWatchPlayerOverlay(
                         .fillMaxSize()
                         .graphicsLayer {
                             if (useContainerMorph) {
-                                val open = currentOpenFraction()
-                                if (open < 0.999f) {
-                                    val t = ((open - 0.14f) / 0.42f).coerceIn(0f, 1f)
+                                val openRaw = currentOpenFractionRaw()
+                                val open = openRaw.coerceIn(0f, 1f)
+                                if (open < 0.999f || openRaw > 1.001f) {
+                                    val t = ((open - 0.12f) / 0.40f).coerceIn(0f, 1f)
                                     alpha = t * t * (3f - 2f * t)
-                                    val s = androidx.compose.ui.util.lerp(0.95f, 1f, open)
+                                    val s = androidx.compose.ui.util.lerp(0.86f, 1f, openRaw).coerceIn(0.80f, 1.05f)
                                     scaleX = s
                                     scaleY = s
                                 } else {
@@ -5122,19 +5158,24 @@ private fun NowPlayingModalSheet(
             true
         }
     }
+    val sheetPositionalThreshold = { with(sheetDensity) { 56.dp.toPx() } }
+    val sheetVelocityThreshold = { with(sheetDensity) { 125.dp.toPx() } }
     val nowPlayingSheetState = rememberSaveable(
         saver = SheetState.Saver(
             skipPartiallyExpanded = true,
+            positionalThreshold = sheetPositionalThreshold,
+            velocityThreshold = sheetVelocityThreshold,
             confirmValueChange = confirmSheetValue,
-            density = sheetDensity,
             skipHiddenState = false,
         ),
     ) {
         SheetState(
             skipPartiallyExpanded = true,
-            density = sheetDensity,
+            positionalThreshold = sheetPositionalThreshold,
+            velocityThreshold = sheetVelocityThreshold,
             initialValue = if (playerSheetMotion.holding) SheetValue.Expanded else SheetValue.Hidden,
             confirmValueChange = confirmSheetValue,
+            skipHiddenState = false,
         )
     }
         val latestWatchInActivity by rememberUpdatedState(watchHandledInActivity)
@@ -5206,15 +5247,16 @@ private fun NowPlayingModalSheet(
                 }
                 .graphicsLayer {
                     if (useContainerMorph) {
-                        val open = playerDock.openFraction()
-                        if (open < 1f) {
+                        val openRaw = playerDock.openFractionRaw()
+                        val open = openRaw.coerceIn(0f, 1f)
+                        if (open < 1f || openRaw > 1.001f) {
                             val mini = playerDock.miniBarOnScreen()
                             if (mini != null && mini.width > 0f && mini.height > 0f) {
                                 val localMini = mini.translate(-sheetOriginOnScreen)
                                 val full = Rect(0f, 0f, size.width, size.height)
-                                val morphed = lerpRect(localMini, full, open)
+                                val morphed = lerpRect(localMini, full, openRaw)
                                 val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
-                                val radius = miniRadius * (1f - open)
+                                val radius = (miniRadius * (1f - open)).coerceAtLeast(0f)
                                 shape = MorphRectShape(morphed, radius)
                                 clip = true
                             } else {

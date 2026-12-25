@@ -522,15 +522,15 @@ fun NowPlayingScreen(
                     snap()
                 } else {
                     spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = 320f,
+                        dampingRatio = 0.88f,
+                        stiffness = 340f,
                         visibilityThreshold = 0.001f,
                     )
                 },
                 label = "videoFullscreenMorph",
             )
-            val watchLayerVisible by remember { derivedStateOf { fsProgressState.value < 0.99f } }
-            val fullscreenLayerVisible by remember { derivedStateOf { fsProgressState.value > 0.25f } }
+            val watchLayerVisible = true
+            val fullscreenLayerVisible by remember { derivedStateOf { fsProgressState.value > 0.02f } }
             val videoLayerElevated by remember { derivedStateOf { fsProgressState.value > 0.001f } }
             LaunchedEffect(Unit) {
                 snapshotFlow { fsProgressState.value }
@@ -643,7 +643,7 @@ fun NowPlayingScreen(
                             }
                             .graphicsLayer {
                                 val raw = fsProgressState.value.coerceIn(0f, 1f)
-                                val scale = restScale + (1f - restScale) * raw
+                                val scale = (restScale + (1f - restScale) * raw).coerceIn(0.05f, 1f)
                                 scaleX = scale
                                 scaleY = scale
                                 translationX = restTx * (1f - raw)
@@ -757,15 +757,16 @@ fun NowPlayingScreen(
                     }
                 }
 
-                // Layer 5: Fullscreen controls overlay (transparent over Layer 3's single TextureView).
-                if (fullscreenLayerVisible) {
-                    CompositionLocalProvider(LocalVideoBackdrop provides liveVideoBackdrop) {
+                // Layer 5: Fullscreen controls overlay — kept mounted once so
+                // entering/exiting fullscreen never reloads top controls or scrubber.
+                // Drops behind Layer 1 (zIndex -1f) when inactive so it takes no touches.
+                CompositionLocalProvider(LocalVideoBackdrop provides liveVideoBackdrop) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .zIndex(4f)
+                            .zIndex(if (fullscreenLayerVisible) 4f else -1f)
                             .graphicsLayer {
-                                val t = ((fsProgressState.value - 0.35f) / 0.55f).coerceIn(0f, 1f)
+                                val t = ((fsProgressState.value - 0.15f) / 0.65f).coerceIn(0f, 1f)
                                 alpha = t * t * (3f - 2f * t)
                             },
                     ) {
@@ -800,7 +801,7 @@ fun NowPlayingScreen(
                                     onScrub = onScrub,
                                     onScrubFinished = onScrubFinished,
                                     fullscreen = true,
-                                    onToggleFullscreen = exitFullscreen,
+                                    onToggleFullscreen = null,
                                 )
                             },
                             transport = {
@@ -817,7 +818,6 @@ fun NowPlayingScreen(
                                 )
                             },
                         )
-                    }
                     }
                 }
             }

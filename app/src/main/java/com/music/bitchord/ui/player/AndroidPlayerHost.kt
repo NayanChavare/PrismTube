@@ -132,13 +132,13 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             backdrop = layer,
             shape = { shape },
             effects = {
-                colorControls(saturation = 1.25f)
-                blur(34.dp.toPx() * 0.25f)
+                colorControls(saturation = 1.45f)
+                blur(34.dp.toPx() * 0.5f)
             },
             highlight = null,
             shadow = null,
             onDrawSurface = { drawRect(fill) },
-            backdropScale = 0.25f,
+            backdropScale = 0.5f,
         )
     }
 }

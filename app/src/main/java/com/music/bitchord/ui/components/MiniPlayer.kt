@@ -48,6 +48,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -214,105 +215,237 @@ internal fun Modifier.miniPlayerGestures(
     pull: MiniPlayerPull?,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    /** Swipe left, right, or down to close/dismiss the active mini-player video. */
+    onDismiss: (() -> Unit)? = null,
     /** Listening in a party whose host holds the controls. Swipes say so instead of skipping. */
     locked: Boolean = false,
     onBlocked: () -> Unit = {},
 ): Modifier {
-    // Playback state updates can recompose the bar while a finger is down.
-    // Keep the gesture coroutine alive through those updates while still
-    // dispatching to the latest controller callbacks when the drag finishes.
     val currentPull by rememberUpdatedState(pull)
     val currentOnNext by rememberUpdatedState(onNext)
     val currentOnPrevious by rememberUpdatedState(onPrevious)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentLocked by rememberUpdatedState(locked)
     val currentOnBlocked by rememberUpdatedState(onBlocked)
+    val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
-    // Read at draw only, in the layer below: a pull moves the bar without
-    // recomposing it.
+    // Read at draw only, in the layer below: drags move the pill without recomposing it.
     val lift = remember { mutableFloatStateOf(0f) }
+    val offsetX = remember { mutableFloatStateOf(0f) }
+    val offsetY = remember { mutableFloatStateOf(0f) }
+    val dismissAlpha = remember { mutableFloatStateOf(1f) }
+    val pillWidth = remember { mutableFloatStateOf(0f) }
     val settle = remember { arrayOfNulls<Job>(1) }
-    return pointerInput(Unit) {
-        val trackThreshold = TRACK_SWIPE_THRESHOLD.toPx()
-        val liftEase = PULL_LIFT_EASE.toPx()
-        val maxVelocity = viewConfiguration.maximumFlingVelocity
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val pointer = down.id
-            // Up to the slop: which way this is heading, or nothing at all.
-            var start: PointerInputChange? = null
-            var vertical = false
-            while (start == null) {
-                val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer }
-                    ?: return@awaitEachGesture
-                // Lifted inside the slop is a tap, and the tap is the clickable's.
-                if (!change.pressed || change.isConsumed) return@awaitEachGesture
-                val moved = change.position - down.position
-                if (moved.getDistance() < viewConfiguration.touchSlop) continue
-                vertical = moved.y < 0f && abs(moved.x) < -moved.y * PULL_BIAS
-                // Downwards has nothing to do on the bar, and nor has a pull
-                // with no player to pull: left as they always were, a drag that
-                // ends inside the bar still counts as its tap.
-                if (!vertical && abs(moved.x) < abs(moved.y)) return@awaitEachGesture
-                if (vertical && currentPull == null) return@awaitEachGesture
-                change.consume()
-                start = change
-            }
-            val slopped = start ?: return@awaitEachGesture
+    val dismissing = remember { booleanArrayOf(false) }
 
-            if (!vertical) {
-                var dragged = slopped.position.x - down.position.x
-                // Read before consuming: a consumed change reports no movement.
-                val finished = drag(pointer) { change ->
-                    dragged += change.positionChange().x
+    return onSizeChanged { pillWidth.floatValue = it.width.toFloat() }
+        .pointerInput(Unit) {
+            val trackThreshold = TRACK_SWIPE_THRESHOLD.toPx()
+            val dismissDownThreshold = 44.dp.toPx()
+            val dismissVelocity = 650.dp.toPx()
+            val liftEase = PULL_LIFT_EASE.toPx()
+            val maxVelocity = viewConfiguration.maximumFlingVelocity
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                // Always suspend on awaitFirstDown() before checking dismissing[0]:
+                // returning early before suspending spins awaitEachGesture in a tight
+                // loop on ACTION_UP and triggers an input-dispatch ANR.
+                if (dismissing[0]) {
+                    drag(down.id) { it.consume() }
+                    return@awaitEachGesture
+                }
+                val pointer = down.id
+                var start: PointerInputChange? = null
+                var upward = false
+                var downward = false
+                while (start == null) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer }
+                        ?: return@awaitEachGesture
+                    if (!change.pressed || change.isConsumed) return@awaitEachGesture
+                    val moved = change.position - down.position
+                    if (moved.getDistance() < viewConfiguration.touchSlop) continue
+                    upward = moved.y < 0f && abs(moved.x) < -moved.y * PULL_BIAS
+                    downward = moved.y > 0f && abs(moved.x) < moved.y * PULL_BIAS
+                    val horizontal = abs(moved.x) >= abs(moved.y)
+                    if (!upward && !downward && !horizontal) return@awaitEachGesture
+                    if (upward && currentPull == null) return@awaitEachGesture
+                    if (downward && currentOnDismiss == null) return@awaitEachGesture
                     change.consume()
+                    start = change
                 }
-                if (!finished) return@awaitEachGesture
-                val crossed = dragged <= -trackThreshold || dragged >= trackThreshold
-                when {
-                    currentLocked -> if (crossed) currentOnBlocked()
-                    dragged <= -trackThreshold -> currentOnNext()
-                    dragged >= trackThreshold -> currentOnPrevious()
-                }
-                return@awaitEachGesture
-            }
+                val slopped = start ?: return@awaitEachGesture
 
-            val target = currentPull ?: return@awaitEachGesture
-            settle[0]?.cancel()
-            val tracker = VelocityTracker()
-            tracker.addPointerInputChange(down)
-            tracker.addPointerInputChange(slopped)
-            // The player gets all of it from the touch down, slop included, so
-            // it starts out level with the finger. The bar starts from here,
-            // from nothing: lifted by the slop as well, it jumped a few pixels
-            // in one frame before it began to follow.
-            target.drag(slopped.position.y - down.position.y)
-            var pulled = 0f
-            val finished = drag(pointer) { change ->
-                val delta = change.positionChange().y
-                change.consume()
-                tracker.addPointerInputChange(change)
-                pulled -= delta
-                target.drag(delta)
-                lift.floatValue = pullLift(pulled, liftEase)
-            }
-            target.release(
-                if (finished) tracker.calculateVelocity().y.coerceIn(-maxVelocity, maxVelocity) else 0f,
-            )
-            // Let go, the bar springs home: under the player on its way up, or
-            // in full view if the pull fell short and the player went back.
-            val from = lift.floatValue
-            settle[0] = scope.launch {
-                animate(
-                    initialValue = from,
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.65f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                ) { value, _ -> lift.floatValue = value }
+                // ---- Horizontal swipe: dismiss video if onDismiss is wired, else skip ----
+                if (!upward && !downward) {
+                    val dismissCb = currentOnDismiss
+                    if (dismissCb == null) {
+                        var dragged = slopped.position.x - down.position.x
+                        val finished = drag(pointer) { change ->
+                            dragged += change.positionChange().x
+                            change.consume()
+                        }
+                        if (!finished) return@awaitEachGesture
+                        val crossed = dragged <= -trackThreshold || dragged >= trackThreshold
+                        when {
+                            currentLocked -> if (crossed) currentOnBlocked()
+                            dragged <= -trackThreshold -> currentOnNext()
+                            dragged >= trackThreshold -> currentOnPrevious()
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    settle[0]?.cancel()
+                    val tracker = VelocityTracker()
+                    tracker.addPointerInputChange(down)
+                    tracker.addPointerInputChange(slopped)
+                    var dragX = slopped.position.x - down.position.x
+                    offsetX.floatValue = dragX
+                    val width = pillWidth.floatValue.coerceAtLeast(300f)
+                    val finished = drag(pointer) { change ->
+                        val dx = change.positionChange().x
+                        change.consume()
+                        tracker.addPointerInputChange(change)
+                        dragX += dx
+                        offsetX.floatValue = dragX
+                        dismissAlpha.floatValue = (1f - abs(dragX) / (width * 0.9f)).coerceIn(0.25f, 1f)
+                    }
+                    val vx = if (finished) tracker.calculateVelocity().x.coerceIn(-maxVelocity, maxVelocity) else 0f
+                    val threshold = (width * 0.28f).coerceAtLeast(88.dp.toPx())
+                    val shouldDismiss = finished && (abs(dragX) >= threshold || abs(vx) >= dismissVelocity)
+                    val fromX = offsetX.floatValue
+                    val fromAlpha = dismissAlpha.floatValue
+                    if (shouldDismiss) {
+                        dismissing[0] = true
+                        haptics.play(Haptic.Select)
+                        val targetX = if (dragX > 0f || (dragX == 0f && vx > 0f)) width * 1.15f else -width * 1.15f
+                        settle[0] = scope.launch {
+                            try {
+                                animate(
+                                    initialValue = 0f,
+                                    targetValue = 1f,
+                                    animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                                ) { t, _ ->
+                                    offsetX.floatValue = fromX + (targetX - fromX) * t
+                                    dismissAlpha.floatValue = fromAlpha * (1f - t)
+                                }
+                                dismissCb()
+                            } finally {
+                                offsetX.floatValue = 0f
+                                offsetY.floatValue = 0f
+                                dismissAlpha.floatValue = 1f
+                                dismissing[0] = false
+                            }
+                        }
+                    } else {
+                        settle[0] = scope.launch {
+                            animate(
+                                initialValue = 0f,
+                                targetValue = 1f,
+                                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                            ) { t, _ ->
+                                offsetX.floatValue = fromX * (1f - t)
+                                dismissAlpha.floatValue = fromAlpha + (1f - fromAlpha) * t
+                            }
+                        }
+                    }
+                    return@awaitEachGesture
+                }
+
+                // ---- Downward swipe: dismiss/close video ----
+                if (downward) {
+                    val dismissCb = currentOnDismiss ?: return@awaitEachGesture
+                    settle[0]?.cancel()
+                    val tracker = VelocityTracker()
+                    tracker.addPointerInputChange(down)
+                    tracker.addPointerInputChange(slopped)
+                    var dragY = (slopped.position.y - down.position.y).coerceAtLeast(0f)
+                    offsetY.floatValue = dragY
+                    val finished = drag(pointer) { change ->
+                        val dy = change.positionChange().y
+                        change.consume()
+                        tracker.addPointerInputChange(change)
+                        dragY = (dragY + dy).coerceAtLeast(0f)
+                        offsetY.floatValue = dragY
+                        dismissAlpha.floatValue = (1f - dragY / 160.dp.toPx()).coerceIn(0.25f, 1f)
+                    }
+                    val vy = if (finished) tracker.calculateVelocity().y.coerceIn(-maxVelocity, maxVelocity) else 0f
+                    val shouldDismiss = finished && (dragY >= dismissDownThreshold || vy >= dismissVelocity)
+                    val fromY = offsetY.floatValue
+                    val fromAlpha = dismissAlpha.floatValue
+                    if (shouldDismiss) {
+                        dismissing[0] = true
+                        haptics.play(Haptic.Select)
+                        val targetY = 120.dp.toPx()
+                        settle[0] = scope.launch {
+                            try {
+                                animate(
+                                    initialValue = 0f,
+                                    targetValue = 1f,
+                                    animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                                ) { t, _ ->
+                                    offsetY.floatValue = fromY + (targetY - fromY) * t
+                                    dismissAlpha.floatValue = fromAlpha * (1f - t)
+                                }
+                                dismissCb()
+                            } finally {
+                                offsetX.floatValue = 0f
+                                offsetY.floatValue = 0f
+                                dismissAlpha.floatValue = 1f
+                                dismissing[0] = false
+                            }
+                        }
+                    } else {
+                        settle[0] = scope.launch {
+                            animate(
+                                initialValue = 0f,
+                                targetValue = 1f,
+                                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                            ) { t, _ ->
+                                offsetY.floatValue = fromY * (1f - t)
+                                dismissAlpha.floatValue = fromAlpha + (1f - fromAlpha) * t
+                            }
+                        }
+                    }
+                    return@awaitEachGesture
+                }
+
+                // ---- Upward swipe: pull open full player ----
+                val target = currentPull ?: return@awaitEachGesture
+                settle[0]?.cancel()
+                val tracker = VelocityTracker()
+                tracker.addPointerInputChange(down)
+                tracker.addPointerInputChange(slopped)
+                target.drag(slopped.position.y - down.position.y)
+                var pulled = 0f
+                val finished = drag(pointer) { change ->
+                    val delta = change.positionChange().y
+                    change.consume()
+                    tracker.addPointerInputChange(change)
+                    pulled -= delta
+                    target.drag(delta)
+                    lift.floatValue = pullLift(pulled, liftEase)
+                }
+                target.release(
+                    if (finished) tracker.calculateVelocity().y.coerceIn(-maxVelocity, maxVelocity) else 0f,
+                )
+                val from = lift.floatValue
+                settle[0] = scope.launch {
+                    animate(
+                        initialValue = from,
+                        targetValue = 0f,
+                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                    ) { value, _ -> lift.floatValue = value }
+                }
             }
         }
-    }.graphicsLayer { translationY = -lift.floatValue }
+        .graphicsLayer {
+            translationX = offsetX.floatValue
+            translationY = -lift.floatValue + offsetY.floatValue
+            alpha = dismissAlpha.floatValue
+            val dropScale = 1f - (offsetY.floatValue / 900f).coerceIn(0f, 0.08f)
+            scaleX = dropScale
+            scaleY = dropScale
+        }
 }
 
 /**
@@ -375,6 +508,7 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
     controlsLocked: Boolean = false,
     onBlockedControl: () -> Unit = {},
     /** Where the player's artwork lands when it closes into this bar. */
@@ -421,6 +555,7 @@ fun MiniPlayer(
                             haptics.play(Haptic.SkipPrevious)
                             onPrevious()
                         },
+                        onDismiss = onDismiss,
                         locked = controlsLocked,
                         onBlocked = onBlockedControl,
                     )
@@ -488,10 +623,10 @@ fun MiniPlayer(
             }
             if (isLoading) {
                 Box(Modifier.size(GLYPH_SLOT), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
+                    ExpressiveLoadingIndicator(
+                        size = SPINNER_SIZE + 4.dp,
                         color = MaterialTheme.colorScheme.onBackground,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(SPINNER_SIZE),
+                        delayMillis = 200L,
                     )
                 }
             } else {

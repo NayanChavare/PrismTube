@@ -269,18 +269,20 @@ internal fun VideoCapsuleProgressBar(
 ) {
     val progress = shown().coerceIn(0f, 1f)
     val elapsedMs = if (durationMs > 0L) (progress * durationMs).toLong() else 0L
-    val timeLabel = if (durationMs > 0L) {
-        "${formatTime(elapsedMs)} / ${formatTime(durationMs)}"
-    } else {
-        formatTime(elapsedMs)
-    }
+    val elapsedLabel = formatTime(elapsedMs)
+    val totalLabel = if (durationMs > 0L) formatTime(durationMs) else null
     val scheme = MaterialTheme.colorScheme
-    val barHeight = if (compact) 40.dp else 46.dp
+    val barHeight = if (compact) 38.dp else 44.dp
+    val pillHeight = if (compact) 26.dp else 30.dp
     val trackHeightDp = if (compact) 11.dp else 14.dp
     val thumbHeightDp = if (compact) 19.dp else 22.dp
     val accentColor = scheme.primary
     val inactiveTrackColor = scheme.onPrimaryContainer.copy(alpha = 0.24f)
     val contentTint = Color.White.copy(alpha = 0.94f)
+    val timeTextStyle = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
+        fontFeatureSettings = "tnum",
+        fontWeight = FontWeight.SemiBold,
+    )
 
     if (isLive) {
         Row(
@@ -308,31 +310,60 @@ internal fun VideoCapsuleProgressBar(
         return
     }
 
-    VideoControlBox(
-        shape = RoundedCornerShape(50),
-        cornerRadius = (-1).dp,
-        fallbackTint = Color.Unspecified,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(barHeight),
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = if (compact) 14.dp else 16.dp, end = if (onToggleFullscreen != null) 8.dp else 14.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
         ) {
+            VideoControlBox(
+                shape = RoundedCornerShape(50),
+                cornerRadius = (-1).dp,
+                modifier = Modifier.height(pillHeight),
+            ) {
                 Text(
-                    text = timeLabel,
+                    text = elapsedLabel,
                     color = contentTint,
-                    style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Medium,
-                    ),
+                    style = timeTextStyle,
                     maxLines = 1,
+                    modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp),
                 )
+            }
+            if (totalLabel != null) {
+                VideoControlBox(
+                    shape = RoundedCornerShape(50),
+                    cornerRadius = (-1).dp,
+                    modifier = Modifier.height(pillHeight),
+                ) {
+                    Text(
+                        text = totalLabel,
+                        color = contentTint,
+                        style = timeTextStyle,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp),
+                    )
+                }
+            }
+        }
 
+        VideoControlBox(
+            shape = RoundedCornerShape(50),
+            cornerRadius = (-1).dp,
+            fallbackTint = Color.Unspecified,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = if (compact) 14.dp else 16.dp, end = if (onToggleFullscreen != null) 8.dp else 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+            ) {
                 val latestOnScrub by rememberUpdatedState(onScrub)
                 val latestOnScrubFinished by rememberUpdatedState(onScrubFinished)
                 Box(
@@ -405,20 +436,21 @@ internal fun VideoCapsuleProgressBar(
                     }
                 }
 
-            if (onToggleFullscreen != null) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onToggleFullscreen),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                        contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
-                        tint = contentTint,
-                        modifier = Modifier.size(20.dp),
-                    )
+                if (onToggleFullscreen != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onToggleFullscreen),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
+                            tint = contentTint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -574,10 +606,10 @@ internal fun TransportRow(
                     fallbackTint = Color.Unspecified,
                     modifier = Modifier.size(playTouch),
                 ) {
-                    CircularProgressIndicator(
+                    com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                        size = if (compact) 34.dp else 42.dp,
                         color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(if (compact) 30.dp else 38.dp),
+                        delayMillis = 200L,
                     )
                 }
             } else {
@@ -585,10 +617,10 @@ internal fun TransportRow(
                     modifier = Modifier.size(playTouch),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(
+                    com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                        size = if (compact) 34.dp else 42.dp,
                         color = Color.White,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(if (compact) 30.dp else 38.dp),
+                        delayMillis = 200L,
                     )
                 }
             }
@@ -827,7 +859,7 @@ internal fun CircleGlyph(
         Box(Modifier.matchParentSize().glassRim(CircleShape))
         Crossfade(
             targetState = icon,
-            animationSpec = tween(durationMillis = 180),
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
             label = "playerMenuGlyph",
         ) { glyph ->
             Icon(
@@ -1194,14 +1226,14 @@ private fun PillSegment(
         Crossfade(
             targetState = loading,
             modifier = Modifier.vibrantChrome(chrome && vibrant),
-            animationSpec = tween(durationMillis = 200),
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
             label = "pillSegmentLoading",
         ) { isLoading ->
             if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(17.dp),
+                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                    size = 18.dp,
                     color = Color.White,
-                    strokeWidth = 2.dp,
+                    delayMillis = 200L,
                 )
             } else if (icon != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1209,7 +1241,7 @@ private fun PillSegment(
                     // fades at its own size rather than the incoming one's.
                     Crossfade(
                         targetState = icon to iconSize,
-                        animationSpec = tween(durationMillis = 200),
+                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
                         label = "pillSegmentIcon",
                     ) { (currentIcon, currentSize) ->
                         Icon(

@@ -40,8 +40,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +109,7 @@ fun GlassNavBar(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
     controlsLocked: Boolean = false,
     onBlockedControl: () -> Unit = {},
     /** Where the player's artwork lands when it closes into this bar. */
@@ -170,6 +174,7 @@ fun GlassNavBar(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onExpand = onExpand,
+                    onDismiss = onDismiss,
                     controlsLocked = controlsLocked,
                     onBlockedControl = onBlockedControl,
                     dock = dock,
@@ -192,6 +197,7 @@ fun GlassNavBar(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onExpand = onExpand,
+                    onDismiss = onDismiss,
                     controlsLocked = controlsLocked,
                     onBlockedControl = onBlockedControl,
                     dock = dock,
@@ -519,6 +525,7 @@ private fun GlassNowPlaying(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
     controlsLocked: Boolean,
     onBlockedControl: () -> Unit,
     dock: PlayerDock?,
@@ -535,9 +542,19 @@ private fun GlassNowPlaying(
         reduceMotion = reduceAnimation,
     )
     val isPressed by pressSource.collectIsPressedAsState()
+    val landingScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    var wasHidden by remember { mutableStateOf(false) }
+    val pillShown = accessoryAlpha >= 0.45f
+    LaunchedEffect(pillShown) {
+        if (pillShown && wasHidden && !reduceAnimation) {
+            landingScale.snapTo(0.86f)
+            landingScale.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
+        }
+        wasHidden = !pillShown
+    }
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 1.04f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
         label = "accessoryPressScale",
     )
 
@@ -570,6 +587,7 @@ private fun GlassNowPlaying(
                             haptics.play(Haptic.SkipPrevious)
                             onPrevious()
                         },
+                        onDismiss = onDismiss,
                         locked = controlsLocked,
                         onBlocked = onBlockedControl,
                     )
@@ -578,8 +596,9 @@ private fun GlassNowPlaying(
                 },
             )
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val s = pressScale * landingScale.value
+                scaleX = s
+                scaleY = s
             }
             .then(modifier)
             .playerDockBar(dock)
@@ -648,10 +667,10 @@ private fun GlassNowPlaying(
             }
             if (isLoading) {
                 Box(Modifier.size(glyphSlot), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
+                    ExpressiveLoadingIndicator(
+                        size = if (isInline) 20.dp else 24.dp,
                         color = contentColor,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(if (isInline) 18.dp else 20.dp),
+                        delayMillis = 200L,
                     )
                 }
             } else {
