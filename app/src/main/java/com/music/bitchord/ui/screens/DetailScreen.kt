@@ -2316,99 +2316,106 @@ private fun YouTubeChannelContent(
 
         item(key = "ch-actions") {
             val onAccent = if (palette.accent.luminance() > 0.45f) Color(0xFF141414) else Color.White
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PAGE_GUTTER, vertical = 14.dp),
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = PAGE_GUTTER, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 page.subscription?.let { sub ->
-                    val subCorner by androidx.compose.animation.core.animateDpAsState(
-                        targetValue = if (sub.subscribed) {
-                            com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
-                        } else {
-                            20.dp
-                        },
-                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                        label = "subCorner",
-                    )
-                    val subColor by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (sub.subscribed) palette.elevated else palette.accent,
-                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
-                        label = "subColor",
-                    )
-                    val subFg by androidx.compose.animation.animateColorAsState(
-                        targetValue = if (sub.subscribed) palette.onBackground else onAccent,
-                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
-                        label = "subFg",
-                    )
-                    val subInteraction = remember { MutableInteractionSource() }
-                    val subPressed by subInteraction.collectIsPressedAsState()
-                    val subPop = remember { androidx.compose.animation.core.Animatable(1f) }
-                    var subSettled by remember { mutableStateOf(false) }
-                    LaunchedEffect(sub.subscribed) {
-                        if (subSettled) {
-                            subPop.snapTo(1.14f)
-                            subPop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
-                        }
-                        subSettled = true
-                    }
-                    val subScale by androidx.compose.animation.core.animateFloatAsState(
-                        targetValue = if (subPressed) 0.88f else 1f,
-                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                        label = "subScale",
-                    )
-                    val subShape = RoundedCornerShape(subCorner)
-                    Surface(
-                        shape = subShape,
-                        color = subColor,
-                        border = if (sub.subscribed) BorderStroke(0.75.dp, palette.divider) else null,
-                        modifier = Modifier
-                            .height(40.dp)
-                            .graphicsLayer {
-                                val s = subScale * subPop.value
-                                scaleX = s
-                                scaleY = s
-                            }
-                            .clip(subShape)
-                            .clickable(
-                                interactionSource = subInteraction,
-                                indication = null,
-                                enabled = onToggleSubscription != null,
-                            ) {
-                                onToggleSubscription?.invoke()
+                    item(key = "ch-subscribe") {
+                        val subCorner by androidx.compose.animation.core.animateDpAsState(
+                            targetValue = if (sub.subscribed) {
+                                com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
+                            } else {
+                                20.dp
                             },
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                            contentAlignment = Alignment.Center,
+                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                            label = "subCorner",
+                        )
+                        val subColor by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (sub.subscribed) palette.elevated else palette.accent,
+                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                            label = "subColor",
+                        )
+                        val subFg by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (sub.subscribed) palette.onBackground else onAccent,
+                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                            label = "subFg",
+                        )
+                        val subInteraction = remember { MutableInteractionSource() }
+                        val subPressed by subInteraction.collectIsPressedAsState()
+                        val subPop = remember { androidx.compose.animation.core.Animatable(1f) }
+                        var subSettled by remember { mutableStateOf(false) }
+                        LaunchedEffect(sub.subscribed) {
+                            if (subSettled) {
+                                subPop.snapTo(1.14f)
+                                subPop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
+                            }
+                            subSettled = true
+                        }
+                        val subScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (subPressed) 0.88f else 1f,
+                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                            label = "subScale",
+                        )
+                        val subShape = RoundedCornerShape(subCorner)
+                        Surface(
+                            shape = subShape,
+                            color = subColor,
+                            border = if (sub.subscribed) BorderStroke(0.75.dp, palette.divider) else null,
+                            modifier = Modifier
+                                .height(40.dp)
+                                .graphicsLayer {
+                                    val s = subScale * subPop.value
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .clip(subShape)
+                                .clickable(
+                                    interactionSource = subInteraction,
+                                    indication = null,
+                                    enabled = onToggleSubscription != null,
+                                ) {
+                                    onToggleSubscription?.invoke()
+                                },
                         ) {
-                            Text(
-                                text = if (sub.subscribed) "Subscribed" else stringResource(R.string.subscribe),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = subFg,
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (sub.subscribed) "Subscribed" else stringResource(R.string.subscribe),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = subFg,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
                 if (songs.isNotEmpty()) {
-                    ActionPill(
-                        icon = BitChordIcons.Play,
-                        label = stringResource(R.string.play),
-                        onClick = { onPlay(songs) },
-                        filled = page.subscription == null,
-                        size = 40.dp,
-                        palette = palette,
-                    )
-                    ActionPill(
-                        icon = BitChordIcons.Shuffle,
-                        label = stringResource(R.string.shuffle),
-                        onClick = { onShuffle(songs) },
-                        filled = false,
-                        size = 40.dp,
-                        palette = palette,
-                    )
+                    item(key = "ch-play") {
+                        ActionPill(
+                            icon = BitChordIcons.Play,
+                            label = stringResource(R.string.play),
+                            onClick = { onPlay(songs) },
+                            filled = page.subscription == null,
+                            size = 40.dp,
+                            palette = palette,
+                        )
+                    }
+                    item(key = "ch-shuffle") {
+                        ActionPill(
+                            icon = BitChordIcons.Shuffle,
+                            label = stringResource(R.string.shuffle),
+                            onClick = { onShuffle(songs) },
+                            filled = false,
+                            size = 40.dp,
+                            palette = palette,
+                        )
+                    }
                 }
             }
         }

@@ -505,6 +505,7 @@ internal fun YouTubeWatchLayout(
                     .then(if (renderVideoSurface) Modifier.background(Color.Black) else Modifier),
             ) {
             val showControlsOverlay = expandFraction > 0.7f && (controlsVisible || !isPlaying)
+            val compactPhoneVideo = !twoColumnLayout && (windowWidth < 600.dp)
             if (renderVideoSurface) {
                 if (!rendered) {
                     val thumbUrl = song.thumbnailUrl
@@ -569,16 +570,18 @@ internal fun YouTubeWatchLayout(
                 topPadding = 12.dp,
                 modifier = Modifier.fillMaxSize(),
             )
-            ActiveVideoCaptionOverlay(
-                text = activeCaptionText,
-                fullscreen = false,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(
-                        horizontal = 12.dp,
-                        vertical = if (showControlsOverlay) 88.dp else 10.dp,
-                    ),
-            )
+            if (!(compactPhoneVideo && showControlsOverlay)) {
+                ActiveVideoCaptionOverlay(
+                    text = activeCaptionText,
+                    fullscreen = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            horizontal = 12.dp,
+                            vertical = if (showControlsOverlay) 88.dp else 10.dp,
+                        ),
+                )
+            }
             androidx.compose.animation.AnimatedVisibility(
                 visible = expandFraction > 0.7f && (controlsVisible || !isPlaying),
                 enter = fadeIn(),
@@ -701,11 +704,11 @@ internal fun YouTubeWatchLayout(
                         onClick = onPlayPause,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(60.dp),
+                            .size(if (compactPhoneVideo) 50.dp else 60.dp),
                     ) {
                         if (isLoading) {
                             com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
-                                size = 34.dp,
+                                size = if (compactPhoneVideo) 28.dp else 34.dp,
                                 color = Color.White,
                                 delayMillis = 200L,
                             )
@@ -714,7 +717,7 @@ internal fun YouTubeWatchLayout(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = Color.White,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(if (compactPhoneVideo) 30.dp else 36.dp),
                             )
                         }
                     }
@@ -723,7 +726,7 @@ internal fun YouTubeWatchLayout(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = if (compactPhoneVideo) 6.dp else 8.dp),
                     ) {
                         scrubber()
                     }

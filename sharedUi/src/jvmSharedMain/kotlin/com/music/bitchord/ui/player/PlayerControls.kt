@@ -264,6 +264,7 @@ internal fun VideoCapsuleProgressBar(
     onScrubFinished: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    dense: Boolean = false,
     fullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
 ) {
@@ -272,10 +273,26 @@ internal fun VideoCapsuleProgressBar(
     val elapsedLabel = formatTime(elapsedMs)
     val totalLabel = if (durationMs > 0L) formatTime(durationMs) else null
     val scheme = MaterialTheme.colorScheme
-    val barHeight = if (compact) 38.dp else 44.dp
-    val pillHeight = if (compact) 26.dp else 30.dp
-    val trackHeightDp = if (compact) 11.dp else 14.dp
-    val thumbHeightDp = if (compact) 19.dp else 22.dp
+    val barHeight = when {
+        dense -> 32.dp
+        compact -> 38.dp
+        else -> 44.dp
+    }
+    val pillHeight = when {
+        dense -> 22.dp
+        compact -> 26.dp
+        else -> 30.dp
+    }
+    val trackHeightDp = when {
+        dense -> 9.dp
+        compact -> 11.dp
+        else -> 14.dp
+    }
+    val thumbHeightDp = when {
+        dense -> 16.dp
+        compact -> 19.dp
+        else -> 22.dp
+    }
     val accentColor = scheme.primary
     val inactiveTrackColor = scheme.onPrimaryContainer.copy(alpha = 0.24f)
     val contentTint = Color.White.copy(alpha = 0.94f)
@@ -312,7 +329,7 @@ internal fun VideoCapsuleProgressBar(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (dense) 4.dp else if (compact) 6.dp else 8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

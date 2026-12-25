@@ -720,6 +720,7 @@ fun NowPlayingScreen(
                                 onScrub = onScrub,
                                 onScrubFinished = onScrubFinished,
                                 compact = true,
+                                dense = windowWidth < 600.dp,
                             )
                         },
                         windowWidth = windowWidth,

@@ -151,6 +151,7 @@ fun GlassNavBar(
         { Modifier.liquidGlass(shape = pillShape) }
     }
 
+    val narrowPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420
     FloatingTabBar(
         selectedTabKey = selectedIndex,
         scrollConnection = scrollConnection,
@@ -235,10 +236,10 @@ fun GlassNavBar(
             // Collapsed, Apple's row is narrower and more spaced: 48pt circles
             // 28pt in from the screen's sides, 14pt apart, centred on the line
             // the expanded bar's middle runs along.
-            inlineComponentSpacing = INLINE_SPACING,
+            inlineComponentSpacing = if (narrowPhone) 8.dp else INLINE_SPACING,
             inlineBarPadding = PaddingValues(
-                start = INLINE_GUTTER - NAV_BAR_GUTTER,
-                end = INLINE_GUTTER - NAV_BAR_GUTTER,
+                start = if (narrowPhone) 0.dp else (INLINE_GUTTER - NAV_BAR_GUTTER),
+                end = if (narrowPhone) 0.dp else (INLINE_GUTTER - NAV_BAR_GUTTER),
                 bottom = INLINE_LIFT,
             ),
         ),
@@ -571,6 +572,7 @@ private fun GlassNowPlaying(
     val glyphSize = if (isInline) 24.dp else EXPANDED_GLYPH_SIZE
 
     val interactive = accessoryAlpha >= 0.25f
+    val narrowPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -620,9 +622,14 @@ private fun GlassNowPlaying(
                 .fillMaxWidth()
                 .padding(
                     // The artwork sits in the end of a capsule, which curves
-                    // away from it; at 8dp its corner met the curve.
-                    start = 16.dp,
-                    end = if (isInline) 8.dp else 12.dp,
+                    // away from it; at 8dp its corner met the curve. On narrow
+                    // phones (<420dp) inline mode tightens padding so titles stay readable.
+                    start = if (isInline && narrowPhone) 10.dp else 16.dp,
+                    end = when {
+                        isInline && narrowPhone -> 6.dp
+                        isInline -> 8.dp
+                        else -> 12.dp
+                    },
                     // Expanded, the 40dp play button and these come to the 48dp
                     // Apple's accessory is.
                     top = 4.dp,
@@ -645,7 +652,7 @@ private fun GlassNowPlaying(
             ) {
                 MiniPlayerArtwork(song)
             }
-            Spacer(Modifier.width(if (isInline) 8.dp else 9.dp))
+            Spacer(Modifier.width(if (isInline && narrowPhone) 6.dp else if (isInline) 8.dp else 9.dp))
             // Title and artist at both densities, as Apple Music has them, in its
             // small, openly spaced type (see [ACCESSORY_TITLE_SIZE]). The inline
             // row shares its width with the tab pill and the Search circle, so
