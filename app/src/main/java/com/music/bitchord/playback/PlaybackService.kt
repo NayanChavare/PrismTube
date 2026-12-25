@@ -163,6 +163,8 @@ class PlaybackService : MediaLibraryService() {
     private var player: ExoPlayer? = null
     private var mediaSourceFactory: MediaSource.Factory? = null
     private var videoReloadGen = 0L
+    private var stallWatchJob: Job? = null
+    private var lastStallReloadKey: String? = null
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val searchResults = ConcurrentHashMap<String, List<Song>>()
@@ -356,6 +358,9 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            stallWatchJob?.cancel()
+            stallWatchJob = null
+            lastStallReloadKey = null
             invalidateQueueUndo()
             val exoPlayer = player ?: return
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
@@ -387,8 +392,17 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
+            val exoPlayer = player
+            if (state == Player.STATE_BUFFERING && exoPlayer?.playWhenReady == true) {
+                startBufferingStallWatch(exoPlayer)
+            } else {
+                stallWatchJob?.cancel()
+                stallWatchJob = null
+                if (state == Player.STATE_READY) {
+                    lastStallReloadKey = null
+                }
+            }
             if (state == Player.STATE_ENDED) {
-                val exoPlayer = player
                 if (exoPlayer != null &&
                     exoPlayer.repeatMode == Player.REPEAT_MODE_OFF &&
                     !exoPlayer.hasNextMediaItem()
@@ -1008,6 +1022,27 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun startBufferingStallWatch(exoPlayer: ExoPlayer) {
+        if (stallWatchJob?.isActive == true) return
+        val mediaItem = exoPlayer.currentMediaItem ?: return
+        val videoId = mediaItem.mediaId
+        if (videoId.isBlank() || mediaItem.localConfiguration?.uri?.scheme != "bitchord") return
+        val startPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val reloadKey = "$videoId:${startPos / 5_000L}"
+        if (lastStallReloadKey == reloadKey) return
+        stallWatchJob = scope.launch {
+            delay(10_000L)
+            val current = player ?: return@launch
+            if (current.playbackState != Player.STATE_BUFFERING || !current.playWhenReady) return@launch
+            if (current.currentMediaItem?.mediaId != videoId) return@launch
+            lastStallReloadKey = reloadKey
+            TrackLog.w("PlaybackService", "video stall detected after 10s buffering for $videoId at ${startPos}ms; reloading fresh stream")
+            StreamResolver.forgetResolved(videoId)
+            MusicVideoEngine.invalidateStream(videoId)
+            reloadCurrentVideoStream(videoId, preservePositionMs = current.currentPosition.coerceAtLeast(0L))
+        }
+    }
+
     private fun reloadCurrentVideoStream(videoId: String, preservePositionMs: Long? = null) {
         val activePlayer = player ?: return
         val index = activePlayer.currentMediaItemIndex
@@ -1329,6 +1364,9 @@ class PlaybackService : MediaLibraryService() {
         invalidateQueueUndo()
         boundedTopUpJob?.cancel()
         boundedTopUpJob = null
+        autoplayLoadJob?.cancel()
+        autoplayLoadJob = null
+        autoplaySeed = null
         boundedContextWindow = restoredWindow
         boundedEditState = before.edits
         val batch = QueueUndoRestoreBatch(raw, before.items, before.currentIndex)
@@ -1597,6 +1635,9 @@ class PlaybackService : MediaLibraryService() {
         boundedContinuationJob = null
         boundedTopUpJob?.cancel()
         boundedTopUpJob = null
+        autoplayLoadJob?.cancel()
+        autoplayLoadJob = null
+        autoplaySeed = null
         boundedContextRegistry.register(
             contextToken = "cleared:${UUID.randomUUID()}",
             sourceKey = "cleared",
@@ -1826,6 +1867,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun refreshAutoplayIfQueueEmpty() {
         val exoPlayer = player ?: return
+        if (exoPlayer.mediaItemCount == 0 || exoPlayer.currentMediaItem == null) return
         if (isQueueUndoRestoring(exoPlayer)) return
         if (exoPlayer.currentMediaItem?.toSong()?.isMixPlayback() == true) return
         val aheadNow = (exoPlayer.currentMediaItemIndex + 1 until exoPlayer.mediaItemCount)

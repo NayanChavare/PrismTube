@@ -130,6 +130,8 @@ object ShortsPlayerEngine {
 
     private var positionJob: Job? = null
     private var trackingJob: Job? = null
+    private var stallWatchJob: Job? = null
+    private var lastStallReloadId: String? = null
     @Volatile
     private var captionsTickerActive = false
 
@@ -170,6 +172,35 @@ object ShortsPlayerEngine {
     }
 
     private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val exo = player ?: return
+            if (playbackState == Player.STATE_BUFFERING && exo.playWhenReady) {
+                val id = loadedId ?: return
+                if (stallWatchJob?.isActive != true && lastStallReloadId != id) {
+                    stallWatchJob = scope.launch {
+                        delay(8_000L)
+                        val current = player ?: return@launch
+                        if (loadedId == id &&
+                            current.playbackState == Player.STATE_BUFFERING &&
+                            current.playWhenReady
+                        ) {
+                            lastStallReloadId = id
+                            streamCache.remove(id)
+                            SabrProtocol.trimMemory(aggressive = false)
+                            val ctx = activeSurface?.context ?: return@launch
+                            play(ctx, id)
+                        }
+                    }
+                }
+            } else {
+                stallWatchJob?.cancel()
+                stallWatchJob = null
+                if (playbackState == Player.STATE_READY) {
+                    lastStallReloadId = null
+                }
+            }
+        }
+
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
             if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
                 _isPlaying.value = false
@@ -473,6 +504,8 @@ object ShortsPlayerEngine {
     }
 
     fun pause() {
+        stallWatchJob?.cancel()
+        stallWatchJob = null
         _userPaused.value = true
         _isPlaying.value = false
         player?.setPlaybackSpeed(1f)
@@ -486,6 +519,9 @@ object ShortsPlayerEngine {
         positionJob = null
         trackingJob?.cancel()
         trackingJob = null
+        stallWatchJob?.cancel()
+        stallWatchJob = null
+        lastStallReloadId = null
         if (loadedId != null) {
             PlaybackTracker.onPlaybackFinished(((player?.currentPosition ?: 0L) / 1000L).coerceAtLeast(0L))
         }

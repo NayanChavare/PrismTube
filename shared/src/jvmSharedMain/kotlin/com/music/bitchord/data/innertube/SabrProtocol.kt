@@ -21,6 +21,7 @@ import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -37,6 +38,15 @@ object SabrProtocol {
 
     private const val TAG = "SabrUmp"
     private val PROTOBUF_MEDIA_TYPE = "application/x-protobuf".toMediaType()
+    private val sabrClient by lazy {
+        Http.client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+    private const val REUSE_READ_BUDGET_MS = 5_000L
+    private const val FETCH_DEADLINE_MS = 10_000L
 
     private const val PART_MEDIA_HEADER = 20L
     private const val PART_MEDIA = 21L
@@ -390,6 +400,8 @@ object SabrProtocol {
                     position in format.indexStart..format.indexEnd
                 if (inDeclaredIndex && indexUnavailable) return
 
+                val fetchDeadlineMs = System.currentTimeMillis() + FETCH_DEADLINE_MS
+
                 // 1. Reuse active streaming UMP connection if position is sequential / nearby forward.
                 activeStream?.let { live ->
                     val nearInit = position <= maxOf(format.indexEnd + 65_536L, 262_144L)
@@ -397,8 +409,9 @@ object SabrProtocol {
                         position >= live.requestStartByte &&
                         position <= live.cursorHint + 1024L * 1024L
                     if (!live.eof && (nearInit || aheadWithinWindow)) {
+                        val reuseDeadlineMs = System.currentTimeMillis() + REUSE_READ_BUDGET_MS
                         try {
-                            while (!live.eof && !failed) {
+                            while (!live.eof && !failed && System.currentTimeMillis() < reuseDeadlineMs) {
                                 val ok = readNextUmpPart(live)
                                 tryParseSegmentsIfNeeded()
                                 if (hasCachedByte(position)) return
@@ -428,6 +441,7 @@ object SabrProtocol {
                 var lastError: IOException? = null
                 for (attempt in 0 until 3) {
                     if (failed || hasCachedByte(position)) return
+                    if (attempt > 0 && System.currentTimeMillis() >= fetchDeadlineMs) break
                     tryParseSegmentsIfNeeded()
                     val activeSegs = if (segments.isNotEmpty()) {
                         segments
@@ -498,7 +512,7 @@ object SabrProtocol {
                     try {
                         activeStream?.closeQuietly()
                         activeStream = null
-                        val response = Http.client.newCall(req).execute()
+                        val response = sabrClient.newCall(req).execute()
                         if (!response.isSuccessful) {
                             val code = response.code
                             response.close()
@@ -515,7 +529,7 @@ object SabrProtocol {
                             throw t
                         }
                         activeStream = opened
-                        while (!opened.eof && !failed) {
+                        while (!opened.eof && !failed && System.currentTimeMillis() < fetchDeadlineMs) {
                             val ok = readNextUmpPart(opened)
                             tryParseSegmentsIfNeeded()
                             if (hasCachedByte(position)) return
