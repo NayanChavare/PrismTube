@@ -842,7 +842,7 @@ fun SignInBanner(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.98f else 1f, spring(stiffness = 900f), label = "signInScale")
+    val scale by animateFloatAsState(if (pressed) 0.98f else 1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(), label = "signInScale")
     Box(
         modifier = modifier
             .fillMaxWidth()

@@ -59,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,7 +150,6 @@ fun SettingsScreen(
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
-    val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val morpheSpoofEnabled by AppSettings.morpheSpoofEnabled.collectAsStateWithLifecycle()
     val morpheSpoofClient by AppSettings.morpheSpoofClient.collectAsStateWithLifecycle()
@@ -344,15 +345,6 @@ fun SettingsScreen(
                     checked = wifiOnlyDownloads,
                     onCheckedChange = AppSettings::setWifiOnlyDownloads,
                     badge = stringResource(R.string.blocking).takeIf { wifiOnlyDownloads && metered == true },
-                )
-            }
-            val exportDownloadsTitle = stringResource(R.string.export_compatible_downloads)
-            row(exportDownloadsTitle, "music folder") {
-                SettingsSubRow(
-                    title = exportDownloadsTitle,
-                    checked = exportDownloads,
-                    onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/BitChord".takeIf { exportDownloads },
                 )
             }
         }
@@ -871,7 +863,7 @@ internal val GroupShape = RoundedCornerShape(14.dp)
 internal val ExpressiveGroupShape = RoundedCornerShape(24.dp)
 private val ExpressiveItemInnerRadius = 4.dp
 private val ExpressiveItemOuterRadius = 24.dp
-private val ExpressiveItemGap = 2.5.dp
+private val ExpressiveItemGap = 2.dp
 
 @Composable
 internal fun settingsGroupShape(): RoundedCornerShape = ExpressiveGroupShape
@@ -1159,10 +1151,28 @@ internal fun SettingsRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    val rowScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (rowPressed) 0.96f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "settingsRowScale",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null && enabled) {
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = rowScale
+                            scaleY = rowScale
+                        }
+                        .clickable(interactionSource = rowInteraction, indication = null, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
             .alpha(if (enabled) 1f else 0.45f)
             .heightIn(min = 52.dp)
             .padding(horizontal = ROW_INSET, vertical = 12.dp),
@@ -1309,7 +1319,7 @@ internal fun Badge(text: String) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )

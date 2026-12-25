@@ -285,8 +285,8 @@ private fun PillButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(stiffness = 900f), label = "pillScale")
-    val alpha by animateFloatAsState(if (enabled) 1f else 0.4f, tween(180), label = "pillAlpha")
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(), label = "pillScale")
+    val alpha by animateFloatAsState(if (enabled) 1f else 0.4f, com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(), label = "pillAlpha")
     Row(
         Modifier
             .fillMaxWidth()

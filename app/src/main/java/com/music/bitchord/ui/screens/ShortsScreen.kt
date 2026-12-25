@@ -139,7 +139,11 @@ fun ShortsScreen(
                     .background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(color = Color.White)
+                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                    size = 44.dp,
+                    color = Color.White,
+                    delayMillis = 200L,
+                )
             }
         }
         is UiState.Error -> {
@@ -406,10 +410,10 @@ fun ShortsScreen(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CircularProgressIndicator(
+                            com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                size = 20.dp,
                                 color = colorScheme.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
+                                delayMillis = 200L,
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
@@ -642,7 +646,7 @@ private fun ShortVideoPage(
             AnimatedVisibility(
                 visible = !isActive || !videoRendered,
                 enter = androidx.compose.animation.EnterTransition.None,
-                exit = fadeOut(androidx.compose.animation.core.tween(120)),
+                exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(Modifier.fillMaxSize()) {
@@ -692,10 +696,10 @@ private fun ShortVideoPage(
                                     .align(Alignment.Center)
                                     .size(48.dp),
                             ) {
-                                CircularProgressIndicator(
+                                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                    size = 28.dp,
                                     color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(24.dp),
+                                    delayMillis = 200L,
                                 )
                             }
                         }
@@ -724,8 +728,8 @@ private fun ShortVideoPage(
         CompositionLocalProvider(LocalVideoBackdrop provides if (useLiveBlur) shortsBackdrop else null) {
             AnimatedVisibility(
                 visible = isActive && holding2x,
-                enter = fadeIn(androidx.compose.animation.core.tween(120)),
-                exit = fadeOut(androidx.compose.animation.core.tween(120)),
+                enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+                exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = if (isTablet) 14.dp else 56.dp),

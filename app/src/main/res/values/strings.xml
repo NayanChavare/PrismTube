@@ -390,8 +390,8 @@
     <string name="font">Font</string>
     <string name="font_default">Default</string>
     <string name="font_legacy">Legacy</string>
-    <string name="font_default_subtitle">SF Pro Display · Apple Music weights</string>
-    <string name="font_legacy_subtitle">SF Pro Display · Original heavy weights</string>
+    <string name="font_default_subtitle">Roboto Flex · Material 3 Expressive</string>
+    <string name="font_legacy_subtitle">SF Pro Display · Legacy weights</string>
     <string name="font_footer">Legacy brings back the heavier, tighter type the app used before it was matched to Apple Music.</string>
     <string name="reduce_animation">Reduce animation</string>
     <string name="reduce_animation_subtitle">Freezes the main player\'s gradient instead of drifting</string>
@@ -586,7 +586,7 @@
     <string name="shared_link">Shared link</string>
     <string name="opened_file">Opened file</string>
     <string name="radio_started">%1$s radio started</string>
-    <string name="saved_to_bitchord_folder">Saved to Music/BitChord</string>
+    <string name="saved_to_bitchord_folder">Saved in app storage</string>
     <string name="nothing_downloading">Nothing downloading</string>
     <string name="nothing_to_explore">Nothing to explore right now</string>
     <string name="no_youtube_music_results">No results from YouTube</string>
@@ -617,8 +617,8 @@
         <item quantity="other">%1$d failed</item>
     </plurals>
     <plurals name="all_songs_downloaded">
-        <item quantity="one">All %1$d song downloaded</item>
-        <item quantity="other">All %1$d songs downloaded</item>
+        <item quantity="one">%1$d video downloaded</item>
+        <item quantity="other">All %1$d videos downloaded</item>
     </plurals>
     <string name="your_playlists">Your playlists</string>
     <string name="who_can_see_it">Who can see it</string>

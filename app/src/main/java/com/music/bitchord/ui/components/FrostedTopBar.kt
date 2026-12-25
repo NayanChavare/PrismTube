@@ -188,7 +188,7 @@ fun FrostedTopBar(
         (LocalLiquidGlassEnabled.current && isGlassSupported())
     val titleAlpha by animateFloatAsState(
         targetValue = if (scrolled() || trailingTitle != null) 1f else 0f,
-        animationSpec = tween(220),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects(),
         label = "topBarTitleAlpha",
     )
     // Every bounded bar uses the same hairline, whether its pane is blurred or
@@ -200,7 +200,7 @@ fun FrostedTopBar(
                 else -> 0.6f
             },
         ),
-        animationSpec = tween(220),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects(),
         label = "topBarDivider",
     )
 
@@ -329,10 +329,19 @@ fun FrostedTopBar(
                     leading()
                 }
             }
+            val accessoryStart = if (onBack != null) {
+                if (useFloatingChrome) {
+                    BAR_GUTTER + TOP_CONTROL_SIZE + ACCESSORY_GAP
+                } else {
+                    4.dp + 48.dp + ACCESSORY_GAP
+                }
+            } else {
+                edge
+            }
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .then(if (accessory != null) Modifier.fillMaxWidth().padding(start = edge) else Modifier)
+                    .then(if (accessory != null) Modifier.fillMaxWidth().padding(start = accessoryStart) else Modifier)
                     // The page's gutter (the navbar keeps Apple's wider one);
                     // the pill's inset below is internal padding around the
                     // icons, not extra margin.
@@ -594,7 +603,7 @@ fun TopBarAccountButton(
                         if (kotlin.math.abs(drag) < 28f) return@detectVerticalDragGestures
                         if (!onSwipeProfile.invoke(drag > 0f)) scope.launch {
                             translation.snapTo(if (drag > 0f) 9f else -9f)
-                            translation.animateTo(0f, spring())
+                            translation.animateTo(0f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
                         }
                     },
                 )
@@ -676,35 +685,31 @@ private fun RefreshPuck(refreshing: Boolean, pullFraction: () -> Float, modifier
                 }
                 .shadow(6.dp, CircleShape)
                 .size(PUCK_SIZE)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            val indicatorModifier = Modifier.size(22.dp)
             if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = indicatorModifier,
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.5.dp,
-                    strokeCap = StrokeCap.Round,
+                ExpressiveLoadingIndicator(
+                    size = 32.dp,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    contentDescription = "Refreshing",
                 )
             } else {
-                CircularProgressIndicator(
-                    progress = { (currentFraction() * 0.8f).coerceIn(0f, 0.8f) },
-                    modifier = indicatorModifier.graphicsLayer {
-                        rotationZ = currentFraction().coerceIn(0f, 2f) * 180f
+                val drag = currentFraction().coerceIn(0f, 1.2f)
+                ExpressiveLoadingIndicator(
+                    size = (18.dp + 14.dp * drag.coerceAtMost(1f)),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = (0.45f + 0.55f * drag).coerceAtMost(1f)),
+                    contentDescription = null,
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = drag * 140f
                     },
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.Transparent,
-                    strokeWidth = 2.5.dp,
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
                 )
             }
         }
     }
 }
 
-private val PUCK_SIZE = 40.dp
+private val PUCK_SIZE = 48.dp
 
 /**
  * The floating top controls' height — the back circle and the actions pill

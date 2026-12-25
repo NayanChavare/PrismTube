@@ -82,7 +82,7 @@ fun BottomFadeScrim(
         targetValue = inset + if (withMiniPlayer) FADE_HEIGHT_WITH_MINI_PLAYER else FADE_HEIGHT,
         // Matches the beat the mini player takes to appear, so the floor grows
         // with it instead of snapping ahead of it.
-        animationSpec = tween(220),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial(),
         label = "bottomScrimHeight",
     )
 

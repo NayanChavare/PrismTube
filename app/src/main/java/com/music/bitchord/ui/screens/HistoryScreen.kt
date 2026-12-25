@@ -116,7 +116,7 @@ fun HistoryScreen(
                                 .padding(vertical = 16.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            com.music.bitchord.ui.components.ExpressiveLoadingIndicator(size = 24.dp, delayMillis = 200L)
                         }
                     }
                 }

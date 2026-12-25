@@ -236,18 +236,19 @@ private fun MaterialSwitch(
             checked -> M3ThumbCheckedSize
             else -> M3ThumbUncheckedSize
         },
-        animationSpec = spring(
-            dampingRatio = if (bouncy) 0.68f else Spring.DampingRatioNoBouncy,
-            stiffness = 750f,
-        ),
+        animationSpec = if (bouncy) {
+            com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial()
+        } else {
+            com.music.bitchord.ui.theme.ExpressiveMotion.standardFastSpatial()
+        },
         label = "m3SwitchThumbSize",
     )
     val checkAlpha by animateFloatAsState(
         targetValue = if (showCheckIcon && checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
         label = "m3SwitchCheckAlpha",
     )
-    val colorSpec = spring<Color>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f)
+    val colorSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects<Color>()
 
     val checkedTrack = when {
         amoled && dark -> MonoDarkCheckedTrack

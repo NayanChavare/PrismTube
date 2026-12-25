@@ -227,7 +227,18 @@ fun FloatingTabBar(
     SharedTransitionLayout(modifier = modifier) {
         AnimatedContent(
             targetState = scrollConnection.isInline,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                (fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()) +
+                    androidx.compose.animation.scaleIn(
+                        com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial(),
+                        initialScale = 0.90f,
+                    )) togetherWith
+                    (fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()) +
+                        androidx.compose.animation.scaleOut(
+                            com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                            targetScale = 0.90f,
+                        ))
+            },
             contentAlignment = Alignment.BottomCenter
         ) { isInline ->
             if (isInline) {
@@ -940,7 +951,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                     tabs.forEach { tab ->
                         val isSelected = tab.key == selectedTabKey
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.08f else 1f,
+                            targetValue = if (isSelected) 1.14f else 1f,
                             animationSpec = selectionSpec,
                             label = "glassTabScale"
                         )

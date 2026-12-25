@@ -98,6 +98,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -389,7 +391,8 @@ fun DetailScreen(
     AnimatedContent(
         targetState = activeShelf,
         transitionSpec = {
-            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+            fadeIn(animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()) togetherWith
+                fadeOut(animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects())
         },
         label = "artist_shelf_transition",
         modifier = modifier.fillMaxSize(),
@@ -1383,9 +1386,20 @@ private fun ActionPill(
         filled -> Color.Black
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val pillInteraction = remember { MutableInteractionSource() }
+    val pillPressed by pillInteraction.collectIsPressedAsState()
+    val pillScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pillPressed) 0.88f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "actionPillScale",
+    )
     Row(
         modifier = modifier
             .height(size)
+            .graphicsLayer {
+                scaleX = pillScale
+                scaleY = pillScale
+            }
             .clip(CircleShape)
             .then(
                 when {
@@ -1400,7 +1414,7 @@ private fun ActionPill(
                         .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
                 },
             )
-            .clickable {
+            .clickable(interactionSource = pillInteraction, indication = null) {
                 haptics.play(Haptic.Resume)
                 onClick()
             }
@@ -2310,14 +2324,59 @@ private fun YouTubeChannelContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 page.subscription?.let { sub ->
+                    val subCorner by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (sub.subscribed) {
+                            com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
+                        } else {
+                            20.dp
+                        },
+                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                        label = "subCorner",
+                    )
+                    val subColor by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (sub.subscribed) palette.elevated else palette.accent,
+                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                        label = "subColor",
+                    )
+                    val subFg by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (sub.subscribed) palette.onBackground else onAccent,
+                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                        label = "subFg",
+                    )
+                    val subInteraction = remember { MutableInteractionSource() }
+                    val subPressed by subInteraction.collectIsPressedAsState()
+                    val subPop = remember { androidx.compose.animation.core.Animatable(1f) }
+                    var subSettled by remember { mutableStateOf(false) }
+                    LaunchedEffect(sub.subscribed) {
+                        if (subSettled) {
+                            subPop.snapTo(1.14f)
+                            subPop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
+                        }
+                        subSettled = true
+                    }
+                    val subScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (subPressed) 0.88f else 1f,
+                        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                        label = "subScale",
+                    )
+                    val subShape = RoundedCornerShape(subCorner)
                     Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (sub.subscribed) palette.elevated else palette.accent,
+                        shape = subShape,
+                        color = subColor,
                         border = if (sub.subscribed) BorderStroke(0.75.dp, palette.divider) else null,
                         modifier = Modifier
                             .height(40.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable(enabled = onToggleSubscription != null) {
+                            .graphicsLayer {
+                                val s = subScale * subPop.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .clip(subShape)
+                            .clickable(
+                                interactionSource = subInteraction,
+                                indication = null,
+                                enabled = onToggleSubscription != null,
+                            ) {
                                 onToggleSubscription?.invoke()
                             },
                     ) {
@@ -2328,7 +2387,7 @@ private fun YouTubeChannelContent(
                             Text(
                                 text = if (sub.subscribed) "Subscribed" else stringResource(R.string.subscribe),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (sub.subscribed) palette.onBackground else onAccent,
+                                color = subFg,
                             )
                         }
                     }

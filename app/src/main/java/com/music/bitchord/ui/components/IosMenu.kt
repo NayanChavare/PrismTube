@@ -510,11 +510,15 @@ fun <T : Any> IosMenuPopover(
                 if (reduceMotion) {
                     tween(durationMillis = 110, easing = LinearEasing)
                 } else {
-                    spring(dampingRatio = 0.86f, stiffness = 460f)
+                    com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial()
                 },
             )
         } else {
-            progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 90 else 150, easing = FastOutSlowInEasing))
+            progress.animateTo(
+                0f,
+                if (reduceMotion) tween(durationMillis = 90, easing = FastOutSlowInEasing)
+                else com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+            )
             last = null
         }
     }

@@ -144,7 +144,8 @@ internal fun tabLabelStyle(): TextStyle =
  * Stiffness 320 puts the whole movement at roughly a third of a second, quick
  * enough that the tap and the arrival feel like one event.
  */
-internal val GlassSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 320f)
+internal val GlassSpring: androidx.compose.animation.core.SpringSpec<Float> =
+    com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial()
 
 /**
  * How far the indicator elongates along its travel, at full stride.
@@ -376,7 +377,7 @@ private fun BottomBarItem(
     // The same spring the indicator rides, so the glyph arriving and the glass
     // arriving are one movement rather than two that nearly agree.
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
+        targetValue = if (selected) 1.14f else 1f,
         animationSpec = glassSpec,
         label = "tabScale",
     )
@@ -387,7 +388,7 @@ private fun BottomBarItem(
         } else {
             unselectedTint ?: MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(200),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
         label = "tabTint",
     )
 

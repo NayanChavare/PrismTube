@@ -329,7 +329,7 @@ fun DriveBackupScreen(
                     DriveBackup.Devices.Unknown, DriveBackup.Devices.Checking -> SettingsRow(
                         icon = SfIcons.Cloud,
                         title = stringResource(R.string.drive_devices_checking),
-                        trailing = { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) },
+                        trailing = { com.music.bitchord.ui.components.ExpressiveLoadingIndicator(size = 22.dp, delayMillis = 200L) },
                     )
                     is DriveBackup.Devices.Failed -> SettingsRow(
                         icon = SfIcons.ErrorOutline,
@@ -405,33 +405,15 @@ private fun ProgressBlock(progress: DriveBackup.Progress) {
     }
 }
 
-/** Drawn as Downloads draws its batch bar: thin, round-capped, no gap. */
+/** Drawn with the M3 Expressive wavy bar: 10dp height, 4dp stroke, 3dp amplitude. */
 @Composable
 internal fun DriveProgressBar(fraction: Float?) {
-    val modifier = Modifier
-        .fillMaxWidth()
-        .height(4.dp)
-    val color = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-    if (fraction != null) {
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = modifier,
-            color = color,
-            trackColor = track,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
-    } else {
-        LinearProgressIndicator(
-            modifier = modifier,
-            color = color,
-            trackColor = track,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-        )
-    }
+    com.music.bitchord.ui.components.LinearWavyProgressIndicator(
+        progress = fraction,
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.secondaryContainer,
+    )
 }
 
 private fun Int.fractionOf(total: Int): Float? =
