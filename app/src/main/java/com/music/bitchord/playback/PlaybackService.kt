@@ -2270,6 +2270,8 @@ class PlaybackService : MediaLibraryService() {
             savePlaybackState(it)
         }
         publishWidgetState(playing = false)
+        stallWatchJob?.cancel()
+        stallWatchJob = null
         cancelPrefetch()
         PlaybackTracker.onPlaybackFinished(player?.currentPosition?.div(1000) ?: lastPositionSeconds)
         scope.cancel()
@@ -2283,6 +2285,8 @@ class PlaybackService : MediaLibraryService() {
             it.release()
         }
         player = null
+        MusicVideoEngine.trimMemory(aggressive = true)
+        com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = true)
         NerdStats.forgetLastSession()
         measuredBitrateCache.clear()
         manifestMimes.clear()

@@ -18,6 +18,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /**
  * Downloads real offline video + audio streams (adaptive or progressive) and
@@ -113,11 +114,13 @@ internal object VideoDownloader {
     ) {
         if (audioUrl.isNullOrBlank()) {
             // Progressive muxed video+audio stream — write straight into app storage.
-            downloadToStream(videoStream.url, videoStream.headers, sink, onProgress)
+            downloadToStream(videoStream.url, videoStream.headers, sink, onProgress = onProgress)
             return
         }
 
+        val isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted }
         val tmpDir = File(context.cacheDir, "video_dl").apply { mkdirs() }
+        pruneStaleTempFiles(tmpDir)
         val token = "${videoId}_${System.currentTimeMillis()}"
         val videoFile = File(tmpDir, "$token.video")
         val audioFile = File(tmpDir, "$token.audio")
@@ -125,24 +128,28 @@ internal object VideoDownloader {
         try {
             var lastVideoTotal = 1L
             FileOutputStream(videoFile).use { out ->
-                downloadToStream(videoStream.url, videoStream.headers, out) { w, t ->
+                downloadToStream(videoStream.url, videoStream.headers, out, isCancelled) { w, t ->
                     if (t > 0L) lastVideoTotal = t
                     val frac = if (t > 0L) (w.toFloat() / t).coerceIn(0f, 1f) else 0f
                     onProgress((frac * 75f).toLong(), 100L)
                 }
             }
+            if (isCancelled()) throw CancellationException("Video download cancelled")
             FileOutputStream(audioFile).use { out ->
-                downloadToStream(audioUrl, videoStream.headers, out) { w, t ->
+                downloadToStream(audioUrl, videoStream.headers, out, isCancelled) { w, t ->
                     val frac = if (t > 0L) (w.toFloat() / t).coerceIn(0f, 1f) else 0f
                     onProgress(75L + (frac * 15f).toLong(), 100L)
                 }
             }
+            if (isCancelled()) throw CancellationException("Video download cancelled")
             onProgress(92L, 100L)
-            muxTracks(videoFile, audioFile, muxedFile, preferWebm)
+            muxTracks(videoFile, audioFile, muxedFile, preferWebm, isCancelled)
+            if (isCancelled()) throw CancellationException("Video download cancelled")
             onProgress(98L, 100L)
             muxedFile.inputStream().use { input ->
                 val buf = ByteArray(COPY_BUFFER_BYTES)
                 while (true) {
+                    if (isCancelled()) throw CancellationException("Video download cancelled")
                     val read = input.read(buf)
                     if (read <= 0) break
                     sink.write(buf, 0, read)
@@ -157,10 +164,20 @@ internal object VideoDownloader {
         }
     }
 
+    private fun pruneStaleTempFiles(dir: File) {
+        val cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1)
+        runCatching {
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.lastModified() < cutoff) file.delete()
+            }
+        }
+    }
+
     private fun downloadToStream(
         url: String,
         headers: Map<String, String>,
         out: OutputStream,
+        isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (written: Long, total: Long) -> Unit,
     ) {
         if (SabrProtocol.isSabrUri(url)) {
@@ -170,6 +187,7 @@ internal object VideoDownloader {
             val buf = ByteArray(SABR_READ_BYTES)
             var pos = 0L
             while (total <= 0L || pos < total) {
+                if (isCancelled()) throw CancellationException("Video download cancelled")
                 val read = handle.readRange(pos, buf.size, buf, 0)
                 if (read <= 0) {
                     if (handle.failed) throw IOException("SABR stream failed while downloading")
@@ -189,6 +207,7 @@ internal object VideoDownloader {
             var pos = 0L
             val buf = ByteArray(COPY_BUFFER_BYTES)
             while (pos < clen) {
+                if (isCancelled()) throw CancellationException("Video download cancelled")
                 val end = minOf(clen - 1L, pos + CHUNK_BYTES - 1L)
                 val reqBuilder = Request.Builder()
                     .url(url)
@@ -198,6 +217,7 @@ internal object VideoDownloader {
                     if (!resp.isSuccessful) throw IOException("Download HTTP ${resp.code}")
                     val body = resp.body.byteStream()
                     while (true) {
+                        if (isCancelled()) throw CancellationException("Video download cancelled")
                         val read = body.read(buf)
                         if (read <= 0) break
                         out.write(buf, 0, read)
@@ -218,6 +238,7 @@ internal object VideoDownloader {
             val buf = ByteArray(COPY_BUFFER_BYTES)
             var pos = 0L
             while (true) {
+                if (isCancelled()) throw CancellationException("Video download cancelled")
                 val read = body.read(buf)
                 if (read <= 0) break
                 out.write(buf, 0, read)
@@ -232,6 +253,7 @@ internal object VideoDownloader {
         audioFile: File,
         outputFile: File,
         preferWebm: Boolean,
+        isCancelled: () -> Boolean,
     ) {
         val videoExtractor = MediaExtractor()
         val audioExtractor = MediaExtractor()
@@ -251,7 +273,8 @@ internal object VideoDownloader {
             val aMime = aFormat.getString(MediaFormat.KEY_MIME).orEmpty()
             val isWebmVideo = preferWebm ||
                 vMime.contains("vp8", ignoreCase = true) ||
-                vMime.contains("vp9", ignoreCase = true)
+                vMime.contains("vp9", ignoreCase = true) ||
+                vMime.contains("av01", ignoreCase = true)
             val isWebmAudio = aMime.contains("opus", ignoreCase = true) ||
                 aMime.contains("vorbis", ignoreCase = true)
             // Never place H.264/HEVC/AV1 inside WebM (WebmWriter rejects it).
@@ -267,8 +290,8 @@ internal object VideoDownloader {
             val outAudioTrack = activeMuxer.addTrack(aFormat)
             activeMuxer.start()
 
-            copyTrackSamples(videoExtractor, activeMuxer, outVideoTrack, vFormat)
-            copyTrackSamples(audioExtractor, activeMuxer, outAudioTrack, aFormat)
+            copyTrackSamples(videoExtractor, activeMuxer, outVideoTrack, vFormat, isCancelled)
+            copyTrackSamples(audioExtractor, activeMuxer, outAudioTrack, aFormat, isCancelled)
             activeMuxer.stop()
         } finally {
             runCatching { videoExtractor.release() }
@@ -290,6 +313,7 @@ internal object VideoDownloader {
         muxer: MediaMuxer,
         outTrackIndex: Int,
         format: MediaFormat,
+        isCancelled: () -> Boolean,
     ) {
         val initialCapacity = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
             maxOf(format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE), 512 * 1024)
@@ -299,6 +323,7 @@ internal object VideoDownloader {
         var buffer = ByteBuffer.allocateDirect(initialCapacity)
         val info = MediaCodec.BufferInfo()
         while (true) {
+            if (isCancelled()) throw CancellationException("Video download cancelled")
             var sampleSize = extractor.readSampleData(buffer, 0)
             if (sampleSize < 0) break
             if (sampleSize > buffer.capacity()) {

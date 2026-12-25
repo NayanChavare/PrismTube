@@ -115,6 +115,13 @@ fun ExpressiveLoadingIndicator(
     // Lobe count & depth morphing loosely inspired by M3E's 7-shape sequence.
     val lobes = remember { floatArrayOf(4f, 6f, 8f, 12f, 5f, 3f, 7f) }
     val depths = remember { floatArrayOf(0.18f, 0.14f, 0.10f, 0.08f, 0.22f, 0.16f, 0.12f) }
+    val samples = 72
+    val angles = remember {
+        FloatArray(samples + 1) { i -> (i.toFloat() / samples) * (2f * PI.toFloat()) }
+    }
+    val unitCos = remember { FloatArray(samples + 1) { i -> cos(angles[i]) } }
+    val unitSin = remember { FloatArray(samples + 1) { i -> sin(angles[i]) } }
+    val path = remember { Path() }
 
     Canvas(
         modifier = modifier
@@ -139,15 +146,14 @@ fun ExpressiveLoadingIndicator(
         val cx = this.size.width / 2f
         val cy = this.size.height / 2f
         val baseR = this.size.minDimension * 0.44f
-        val path = Path()
-        val samples = 72
+        path.rewind()
         for (i in 0..samples) {
-            val angle = (i.toFloat() / samples) * (2f * PI.toFloat())
+            val angle = angles[i]
             val rA = baseR * (1f + depthA * cos(lobeA * angle))
             val rB = baseR * (1f + depthB * cos(lobeB * angle))
             val r = rA + (rB - rA) * s
-            val x = cx + r * cos(angle)
-            val y = cy + r * sin(angle)
+            val x = cx + r * unitCos[i]
+            val y = cy + r * unitSin[i]
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         path.close()
@@ -201,21 +207,26 @@ fun LinearWavyProgressIndicator(
     trackColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     activeWave: Boolean = true,
 ) {
-    val targetAmp = if (activeWave && (progress == null || progress in 0.01f..0.995f)) 1f else 0f
+    val waveRunning = activeWave && (progress == null || progress in 0.01f..0.995f)
     val ampFactor by animateFloatAsState(
-        targetValue = targetAmp,
+        targetValue = if (waveRunning) 1f else 0f,
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "wavyAmp",
     )
-    val phase by rememberInfiniteTransition(label = "wavyPhase").animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wavyPhaseOffset",
-    )
+    val phase = if (waveRunning || ampFactor > 0.01f) {
+        rememberInfiniteTransition(label = "wavyPhase").animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wavyPhaseOffset",
+        ).value
+    } else {
+        0f
+    }
+    val path = remember { Path() }
 
     Canvas(
         modifier = modifier
@@ -255,7 +266,7 @@ fun LinearWavyProgressIndicator(
                 )
             }
             if (endX > startX + 1f) {
-                val path = Path()
+                path.rewind()
                 var x = startX
                 val step = 3.dp.toPx()
                 var first = true
@@ -282,27 +293,37 @@ fun LinearWavyProgressIndicator(
             val wavelengthPx = 40.dp.toPx()
             val activeEnd = (halfStroke + (maxW - strokePx) * clamped).coerceIn(halfStroke, maxW - halfStroke)
             if (clamped > 0.002f) {
-                val path = Path()
-                var x = halfStroke
-                val step = 3.dp.toPx()
-                var first = true
-                while (x <= activeEnd) {
-                    val y = cy + ampPx * sin((x / wavelengthPx) * 2f * PI.toFloat() - phase)
-                    if (first) {
-                        path.moveTo(x, y)
-                        first = false
-                    } else {
-                        path.lineTo(x, y)
+                if (ampPx < 0.1f) {
+                    drawLine(
+                        color = color,
+                        start = Offset(halfStroke, cy),
+                        end = Offset(activeEnd, cy),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round,
+                    )
+                } else {
+                    path.rewind()
+                    var x = halfStroke
+                    val step = 3.dp.toPx()
+                    var first = true
+                    while (x <= activeEnd) {
+                        val y = cy + ampPx * sin((x / wavelengthPx) * 2f * PI.toFloat() - phase)
+                        if (first) {
+                            path.moveTo(x, y)
+                            first = false
+                        } else {
+                            path.lineTo(x, y)
+                        }
+                        x += step
                     }
-                    x += step
+                    val lastY = cy + ampPx * sin((activeEnd / wavelengthPx) * 2f * PI.toFloat() - phase)
+                    path.lineTo(activeEnd, lastY)
+                    drawPath(
+                        path = path,
+                        color = color,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
                 }
-                val lastY = cy + ampPx * sin((activeEnd / wavelengthPx) * 2f * PI.toFloat() - phase)
-                path.lineTo(activeEnd, lastY)
-                drawPath(
-                    path = path,
-                    color = color,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
             }
             val trackStart = if (clamped > 0.002f) activeEnd + gapPx + strokePx * 0.5f else halfStroke
             if (trackStart < maxW - halfStroke) {

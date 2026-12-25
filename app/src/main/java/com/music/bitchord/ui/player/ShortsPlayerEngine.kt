@@ -188,7 +188,7 @@ object ShortsPlayerEngine {
                             streamCache.remove(id)
                             SabrProtocol.trimMemory(aggressive = false)
                             val ctx = activeSurface?.context ?: return@launch
-                            play(ctx, id)
+                            retry(ctx, id)
                         }
                     }
                 }
@@ -236,6 +236,8 @@ object ShortsPlayerEngine {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            stallWatchJob?.cancel()
+            stallWatchJob = null
             loadedId?.let { id ->
                 streamCache.remove(id)
                 _errorVideoId.value = id

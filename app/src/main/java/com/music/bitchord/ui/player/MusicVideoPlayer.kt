@@ -71,7 +71,7 @@ object MusicVideoEngine {
     private const val SURFACE_DISABLE_GRACE_MS = 350L
 
     /** Keeps video decode warm briefly while minimized in foreground so maximizing doesn't reload. */
-    private const val MINIMIZED_VIDEO_KEEPALIVE_MS = 45_000L
+    private const val MINIMIZED_VIDEO_KEEPALIVE_MS = 12_000L
 
     private const val MIN_VIDEO_ASPECT = 0.25f
     private const val AUTO_HEIGHT = 1080
@@ -213,6 +213,13 @@ object MusicVideoEngine {
     /** Called by [com.music.bitchord.playback.PlaybackService] during teardown. */
     fun detachServicePlayer(player: ExoPlayer) {
         if (servicePlayer !== player) return
+        disableVideoJob?.cancel()
+        disableVideoJob = null
+        prewarmExpiryJob?.cancel()
+        prewarmExpiryJob = null
+        surfaceFallbackFrameJob?.cancel()
+        surfaceFallbackFrameJob = null
+        prewarmedVideoId = null
         player.removeListener(serviceListener)
         boundView?.let { old -> player.clearVideoTextureView(old) }
         boundView = null

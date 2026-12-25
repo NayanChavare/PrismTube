@@ -1796,43 +1796,47 @@ object InnertubeParser {
     /** True for YouTube channel-membership-only videos that never load for non-members. */
     private fun isMembersOnlyVideo(renderer: JsonObject?): Boolean {
         if (renderer == null) return false
-        for (badge in collectRenderers(renderer, "metadataBadgeRenderer")) {
-            val style = badge.s("style").orEmpty()
-            val label = badge.s("label").orEmpty()
-            val icon = badge.o("icon")?.s("iconType").orEmpty()
-            if (style.contains("MEMBERS_ONLY", ignoreCase = true) ||
-                style.contains("SPONSOR", ignoreCase = true) ||
-                label.contains("members only", ignoreCase = true) ||
-                label.contains("members first", ignoreCase = true) ||
-                icon.contains("MEMBERSHIP", ignoreCase = true) ||
-                icon.contains("SPONSOR", ignoreCase = true)
-            ) {
-                return true
+        fun scan(element: JsonElement?): Boolean = when (element) {
+            is JsonObject -> {
+                val meta = element.o("metadataBadgeRenderer")
+                if (meta != null) {
+                    val style = meta.s("style").orEmpty()
+                    val label = meta.s("label").orEmpty()
+                    val icon = meta.o("icon")?.s("iconType").orEmpty()
+                    if (style.contains("MEMBERS_ONLY", ignoreCase = true) ||
+                        style.contains("SPONSOR", ignoreCase = true) ||
+                        label.contains("members only", ignoreCase = true) ||
+                        label.contains("members first", ignoreCase = true) ||
+                        icon.contains("MEMBERSHIP", ignoreCase = true) ||
+                        icon.contains("SPONSOR", ignoreCase = true)
+                    ) return true
+                }
+                val thumb = element.o("thumbnailBadgeViewModel")
+                if (thumb != null) {
+                    val style = thumb.s("badgeStyle").orEmpty()
+                    val text = thumb.s("text").orEmpty()
+                    if (style.contains("MEMBERS", ignoreCase = true) ||
+                        style.contains("SPONSOR", ignoreCase = true) ||
+                        text.contains("members only", ignoreCase = true) ||
+                        text.contains("members first", ignoreCase = true)
+                    ) return true
+                }
+                val badge = element.o("badgeViewModel")
+                if (badge != null) {
+                    val style = badge.s("badgeStyle").orEmpty()
+                    val text = badge.s("badgeText").orEmpty()
+                    if (style.contains("MEMBERS", ignoreCase = true) ||
+                        style.contains("SPONSOR", ignoreCase = true) ||
+                        text.contains("members only", ignoreCase = true) ||
+                        text.contains("members first", ignoreCase = true)
+                    ) return true
+                }
+                element.values.any { scan(it) }
             }
+            is JsonArray -> element.any { scan(it) }
+            else -> false
         }
-        for (badge in collectRenderers(renderer, "thumbnailBadgeViewModel")) {
-            val style = badge.s("badgeStyle").orEmpty()
-            val text = badge.s("text").orEmpty()
-            if (style.contains("MEMBERS", ignoreCase = true) ||
-                style.contains("SPONSOR", ignoreCase = true) ||
-                text.contains("members only", ignoreCase = true) ||
-                text.contains("members first", ignoreCase = true)
-            ) {
-                return true
-            }
-        }
-        for (badge in collectRenderers(renderer, "badgeViewModel")) {
-            val style = badge.s("badgeStyle").orEmpty()
-            val text = badge.s("badgeText").orEmpty()
-            if (style.contains("MEMBERS", ignoreCase = true) ||
-                style.contains("SPONSOR", ignoreCase = true) ||
-                text.contains("members only", ignoreCase = true) ||
-                text.contains("members first", ignoreCase = true)
-            ) {
-                return true
-            }
-        }
-        return false
+        return scan(renderer)
     }
 
     private fun JsonElement?.webText(): String =
