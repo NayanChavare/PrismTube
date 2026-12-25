@@ -1460,6 +1460,9 @@ object Downloads {
      *   a mid-download refusal and has to ask for the same rung it started on.
      */
     private suspend fun routeFor(context: Context, track: Song, quality: DownloadQuality): Route {
+        if (track.videoId.isNotBlank()) {
+            VideoDownloader.resolveRoute(context, track)?.let { return it }
+        }
         val requireM4a = AppSettings.exportDownloads.value
         val stream = StreamResolver.resolveForDownload(track.videoId, quality.maxKbps, requireM4a)
         return Route(

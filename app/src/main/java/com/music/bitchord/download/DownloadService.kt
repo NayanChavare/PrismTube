@@ -208,7 +208,7 @@ class DownloadService : Service() {
 
         val song = current
         val title = when {
-            runningStates.size > 1 -> "Downloading ${runningStates.size} songs"
+            runningStates.size > 1 -> "Downloading ${runningStates.size} videos"
             else -> song?.title ?: "Downloading"
         }
         val text = when {
@@ -251,7 +251,7 @@ class DownloadService : Service() {
                 // or a heads-up every time a track finishes.
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Songs being saved to your Music folder"
+                description = "Videos saved in PrismTube for offline playback"
                 setShowBadge(false)
             },
         )

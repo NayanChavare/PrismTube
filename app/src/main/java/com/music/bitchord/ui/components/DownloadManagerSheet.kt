@@ -28,8 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -41,13 +43,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -58,12 +66,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.model.ROW_ART_PX
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.download.DownloadProgress
 import com.music.bitchord.download.DownloadSession
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import kotlinx.coroutines.launch
 
 /**
  * The download indicator in the top bar, beside the account photo.
@@ -91,7 +101,7 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     // reads as a stutter rather than as progress.
     val progress by animateFloatAsState(
         targetValue = session.fraction,
-        animationSpec = tween(300),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects(),
         label = "downloadRingProgress",
     )
     val failed = session.failed > 0
@@ -100,26 +110,24 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             failed -> MaterialTheme.colorScheme.error
             else -> MaterialTheme.colorScheme.primary
         },
-        animationSpec = tween(220),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
         label = "downloadRingTint",
     )
 
     AnimatedVisibility(
         visible = session.visible,
         modifier = modifier,
-        // Open the slot first; the glyph arrives as the pill approaches its
-        // new width. Siblings move with the expanding slot and make room rather
-        // than jumping directly to their final positions.
+        // Open the slot with M3E expressive spatial bounce; fade critically damped.
         enter = expandHorizontally(
-            animationSpec = tween(260),
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial(),
             expandFrom = Alignment.End,
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 160, delayMillis = 100),
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
         ),
         exit = fadeOut(
-            animationSpec = tween(120),
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
         ) + shrinkHorizontally(
-            animationSpec = tween(durationMillis = 220, delayMillis = 60),
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
             shrinkTowards = Alignment.End,
         ),
     ) {
@@ -199,13 +207,25 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 fun DownloadManagerPage(
     onCleared: () -> Unit,
+    onPlayVideo: (Song) -> Unit = {},
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val session by DownloadSession.state.collectAsStateWithLifecycle()
+    val savedMap by Downloads.saved.collectAsStateWithLifecycle()
+    var savedVideos by remember { mutableStateOf<List<Song>>(emptyList()) }
     // Newest ask last, the order the queue will actually reach them in.
     val items = remember(session.items) { session.items.sortedBy { it.sequence } }
+    val activeIds = remember(items) { items.map { it.videoId }.toSet() }
+    val persistedOnly = remember(savedVideos, activeIds) {
+        savedVideos.filterNot { it.videoId in activeIds }
+    }
+
+    LaunchedEffect(savedMap) {
+        savedVideos = Downloads.getDownloadedSongs(context)
+    }
 
     DisposableEffect(Unit) {
         onDispose { DownloadSession.markSeen() }
@@ -215,81 +235,207 @@ fun DownloadManagerPage(
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
-        item(key = "header") {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // The title is the bar's, in the same style as the new-playlist
-                    // form's; a second one here would only repeat it.
-                    Text(
-                        text = session.summary(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (session.failed > 0 && !session.busy) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (session.busy) {
-                        TextButton(
-                            onClick = {
-                                // Only what is still going. Cancelling a finished
-                                // row would drop it from the list, which is the
-                                // one thing this page exists to still be showing.
-                                items.filterNot { it.progress.settled }
-                                    .forEach { Downloads.cancel(it.videoId) }
-                            },
-                        ) {
-                            Text(stringResource(R.string.cancel_all))
-                        }
-                    } else {
-                        TextButton(
-                            onClick = {
-                                DownloadSession.clear()
-                                onCleared()
-                            },
-                        ) {
-                            Text(stringResource(R.string.clear))
-                        }
-                    }
-                }
-
-                // The batch's own bar, under the heading it belongs to. The
-                // per-row bars below are about one track each; this is the one
-                // that answers "how much longer", which is what someone opening
-                // this page mid-album wants.
-                if (session.busy) {
-                    LinearProgressIndicator(
-                        progress = { session.fraction },
+        if (items.isNotEmpty() || session.busy) {
+            item(key = "header") {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .height(3.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
+                            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = session.summary(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (session.failed > 0 && !session.busy) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (session.busy) {
+                            TextButton(
+                                onClick = {
+                                    items.filterNot { it.progress.settled }
+                                        .forEach { Downloads.cancel(it.videoId) }
+                                },
+                            ) {
+                                Text(stringResource(R.string.cancel_all))
+                            }
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    DownloadSession.clear()
+                                    if (savedVideos.isEmpty()) onCleared()
+                                },
+                            ) {
+                                Text(stringResource(R.string.clear))
+                            }
+                        }
+                    }
 
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                    if (session.busy) {
+                        LinearWavyProgressIndicator(
+                            progress = session.fraction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.secondaryContainer,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                }
+            }
+
+            items(items, key = { "session_${it.videoId}" }) { item ->
+                DownloadManagerRow(
+                    item = item,
+                    onPlay = {
+                        val saved = savedVideos.firstOrNull { it.videoId == item.videoId }
+                        onPlayVideo((saved ?: item.song).copy(isVideo = true))
+                    },
+                    onDelete = {
+                        scope.launch {
+                            Downloads.delete(context, item.videoId)
+                            DownloadSession.forget(item.videoId)
+                            savedVideos = savedVideos.filterNot { it.videoId == item.videoId }
+                        }
+                    },
+                    onCancel = { Downloads.cancel(item.videoId) },
+                    onRetry = { Downloads.enqueue(context, item.song, item.from) },
+                )
             }
         }
 
-        items(items, key = { it.videoId }) { item ->
-            DownloadManagerRow(
-                item = item,
-                onCancel = { Downloads.cancel(item.videoId) },
-                onRetry = { Downloads.enqueue(context, item.song, item.from) },
+        if (persistedOnly.isNotEmpty()) {
+            item(key = "saved_header") {
+                Text(
+                    text = if (persistedOnly.size == 1) {
+                        "1 saved video"
+                    } else {
+                        "${persistedOnly.size} saved videos"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+                )
+            }
+            items(persistedOnly.indices.toList(), key = { "saved_${persistedOnly[it].videoId}" }) { idx ->
+                val song = persistedOnly[idx]
+                SavedDownloadRow(
+                    song = song,
+                    shape = com.music.bitchord.ui.theme.ExpressiveShapeTokens.segmentedItemShape(
+                        index = idx,
+                        count = persistedOnly.size,
+                    ),
+                    onPlay = { onPlayVideo(song.copy(isVideo = true)) },
+                    onDelete = {
+                        scope.launch {
+                            Downloads.delete(context, song.videoId)
+                            savedVideos = savedVideos.filterNot { it.videoId == song.videoId }
+                        }
+                    },
+                )
+                if (idx < persistedOnly.lastIndex) {
+                    Spacer(Modifier.height(com.music.bitchord.ui.theme.ExpressiveSpacing.SegmentedGap))
+                }
+            }
+        } else if (items.isEmpty() && !session.busy) {
+            item(key = "empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "No downloaded videos yet",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedDownloadRow(
+    song: Song,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    onPlay: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    val rowScale by animateFloatAsState(
+        targetValue = if (rowPressed) 0.96f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "savedRowScale",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .graphicsLayer {
+                scaleX = rowScale
+                scaleY = rowScale
+            }
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(interactionSource = rowInteraction, indication = null, onClick = onPlay)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {
+            AsyncImage(
+                model = song.artworkAt(ROW_ART_PX),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(ART_SIZE)
+                    .clip(RoundedCornerShape(8.dp))
+                    .thumbnailBorder(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+            Box(
+                modifier = Modifier
+                    .size(ART_SIZE)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.35f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play video",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            ExplicitSongTitle(
+                song = song,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = listOfNotNull(
+                    song.artist.takeIf { it.isNotBlank() },
+                    song.durationText?.takeIf { it.isNotBlank() },
+                ).joinToString(" · ").ifBlank { stringResource(R.string.unknown_artist) },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.width(8.dp))
+        RowAction(Icons.Rounded.DeleteOutline, "Delete video", onDelete)
     }
 }
 
@@ -297,15 +443,19 @@ fun DownloadManagerPage(
 @Composable
 private fun DownloadManagerRow(
     item: DownloadSession.Item,
+    onPlay: () -> Unit,
+    onDelete: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val progress = item.progress
     val failed = progress as? DownloadProgress.Failed
+    val done = progress is DownloadProgress.Done
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (done) Modifier.clickable(onClick = onPlay) else Modifier)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -331,10 +481,10 @@ private fun DownloadManagerRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (failed != null) {
-                            Icons.Rounded.ErrorOutline
-                        } else {
-                            Icons.Rounded.DownloadDone
+                        imageVector = when {
+                            failed != null -> Icons.Rounded.ErrorOutline
+                            done -> Icons.Rounded.PlayArrow
+                            else -> Icons.Rounded.DownloadDone
                         },
                         contentDescription = null,
                         tint = if (failed != null) {
@@ -371,18 +521,13 @@ private fun DownloadManagerRow(
             when (progress) {
                 is DownloadProgress.Queued -> RowStatus(stringResource(R.string.queued))
                 is DownloadProgress.Running -> {
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         // Indeterminate until the first response names a
                         // length — a bar frozen at nothing reads as broken.
-                        progress = { progress.fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
+                        progress = if (progress.fraction > 0f) progress.fraction else null,
+                        modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
+                        trackColor = MaterialTheme.colorScheme.secondaryContainer,
                     )
                     Spacer(Modifier.height(3.dp))
                     RowStatus(
@@ -393,7 +538,7 @@ private fun DownloadManagerRow(
                         },
                     )
                 }
-                is DownloadProgress.Done -> RowStatus(stringResource(R.string.saved_to_bitchord_folder))
+                is DownloadProgress.Done -> Unit
                 is DownloadProgress.Failed ->
                     RowStatus(progress.reason, MaterialTheme.colorScheme.error)
             }
@@ -405,7 +550,7 @@ private fun DownloadManagerRow(
         when {
             failed != null -> RowAction(Icons.Rounded.Refresh, stringResource(R.string.retry), onRetry)
             !progress.settled -> RowAction(Icons.Rounded.Close, stringResource(R.string.cancel), onCancel)
-            else -> Spacer(Modifier.width(36.dp))
+            else -> RowAction(Icons.Rounded.DeleteOutline, "Delete video", onDelete)
         }
     }
 }
