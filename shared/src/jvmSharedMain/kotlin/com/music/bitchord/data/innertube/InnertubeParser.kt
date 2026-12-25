@@ -1504,6 +1504,13 @@ object InnertubeParser {
     private fun parseWebMixLockupItem(renderer: JsonObject?): ShelfItem? {
         if (renderer == null) return null
         val contentType = renderer.s("contentType").orEmpty()
+        val hasCollectionThumb = renderer.o("contentImage")?.o("collectionThumbnailViewModel") != null
+        val isPlaylistOrMix = contentType.contains("PLAYLIST", ignoreCase = true) ||
+            contentType.contains("MIX", ignoreCase = true) ||
+            hasCollectionThumb
+        // Regular music videos on Home often carry watchEndpoint.playlistId="RD..."
+        // (YouTube's auto-mix). Do not hijack them into Mix playlist cards.
+        if (!isPlaylistOrMix) return null
         val watchEndpoint = renderer.o("rendererContext").o("commandContext").o("onTap")
             .o("innertubeCommand").o("watchEndpoint")
         val browseEndpointId = renderer.o("rendererContext").o("commandContext").o("onTap")
@@ -1593,6 +1600,7 @@ object InnertubeParser {
     private fun parseWebVideoRenderer(renderer: JsonObject?): Song? {
         if (renderer == null) return null
         if (renderer.o("navigationEndpoint")?.o("reelWatchEndpoint") != null) return null
+        if (isMembersOnlyVideo(renderer)) return null
         val videoId = renderer.s("videoId") ?: return null
         val title = renderer.o("title").webText().takeIf { it.isNotBlank() } ?: return null
         val byline = renderer.o("ownerText").a("runs")
@@ -1636,6 +1644,7 @@ object InnertubeParser {
 
     private fun parseLockupVideo(renderer: JsonObject?): Song? {
         if (renderer == null) return null
+        if (isMembersOnlyVideo(renderer)) return null
         val videoId = renderer.s("contentId")?.takeIf { it.length == 11 }
             ?: renderer.o("rendererContext").o("commandContext").o("onTap")
                 .o("innertubeCommand").o("watchEndpoint").s("videoId")
@@ -1782,6 +1791,48 @@ object InnertubeParser {
             return "Live"
         }
         return null
+    }
+
+    /** True for YouTube channel-membership-only videos that never load for non-members. */
+    private fun isMembersOnlyVideo(renderer: JsonObject?): Boolean {
+        if (renderer == null) return false
+        for (badge in collectRenderers(renderer, "metadataBadgeRenderer")) {
+            val style = badge.s("style").orEmpty()
+            val label = badge.s("label").orEmpty()
+            val icon = badge.o("icon")?.s("iconType").orEmpty()
+            if (style.contains("MEMBERS_ONLY", ignoreCase = true) ||
+                style.contains("SPONSOR", ignoreCase = true) ||
+                label.contains("members only", ignoreCase = true) ||
+                label.contains("members first", ignoreCase = true) ||
+                icon.contains("MEMBERSHIP", ignoreCase = true) ||
+                icon.contains("SPONSOR", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        for (badge in collectRenderers(renderer, "thumbnailBadgeViewModel")) {
+            val style = badge.s("badgeStyle").orEmpty()
+            val text = badge.s("text").orEmpty()
+            if (style.contains("MEMBERS", ignoreCase = true) ||
+                style.contains("SPONSOR", ignoreCase = true) ||
+                text.contains("members only", ignoreCase = true) ||
+                text.contains("members first", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        for (badge in collectRenderers(renderer, "badgeViewModel")) {
+            val style = badge.s("badgeStyle").orEmpty()
+            val text = badge.s("badgeText").orEmpty()
+            if (style.contains("MEMBERS", ignoreCase = true) ||
+                style.contains("SPONSOR", ignoreCase = true) ||
+                text.contains("members only", ignoreCase = true) ||
+                text.contains("members first", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun JsonElement?.webText(): String =
