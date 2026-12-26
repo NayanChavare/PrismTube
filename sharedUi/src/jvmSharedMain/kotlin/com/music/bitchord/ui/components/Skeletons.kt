@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 /** How long one highlight sweep takes to cross a placeholder. */
 private const val SHIMMER_PERIOD_MS = 1400
 
-private val BlockShape = RoundedCornerShape(6.dp)
+private val BlockShape = RoundedCornerShape(8.dp)
 private val LineShape = RoundedCornerShape(4.dp)
 
 // Ragged widths, so a run of rows reads as text rather than as a barcode.
@@ -230,7 +230,7 @@ fun VideoCardSkeleton(
                 .fillMaxWidth()
                 .padding(horizontal = horizontalMargin)
                 .aspectRatio(16f / 9f),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
         )
         Spacer(Modifier.height(10.dp))
         Row(
@@ -372,7 +372,7 @@ private fun CompactSongRowSkeleton(index: Int) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ShimmerBox(Modifier.size(48.dp), RoundedCornerShape(7.dp))
+        ShimmerBox(Modifier.size(48.dp), RoundedCornerShape(8.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             SkeletonLine(fraction = TitleWidths[index % TitleWidths.size], height = 14.dp)

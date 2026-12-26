@@ -449,7 +449,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyPerformanceMode(enabled: Boolean, refreshRate: Int, composeView: View) {
         val targetRate = if (enabled) {
-            composeView.display.resolvePerformanceRefreshRate(refreshRate).toFloat()
+            composeView.display?.resolvePerformanceRefreshRate(refreshRate)?.toFloat() ?: 0f
         } else {
             0f
         }
@@ -1868,7 +1868,7 @@ private fun BitChordApp(
                 QueueBulkAction.DOWNLOAD -> {
                     val requested = songs.filter { it.localUri == null }.distinctBy { it.videoId }
                     if (requested.isEmpty()) {
-                        Toast.makeText(context, R.string.already_downloaded, Toast.LENGTH_SHORT).show()
+                        showQueueNotice(context.getString(R.string.already_downloaded))
                     } else startDownload(requested, null)
                     true
                 }
@@ -2847,7 +2847,7 @@ private fun BitChordApp(
                                 onActiveShortChanged = { short -> playShortInPlace(short) },
                                 onToggleLike = { short ->
                                     if (!signedIn) {
-                                        Toast.makeText(context, "Sign in with Google to like Shorts", Toast.LENGTH_SHORT).show()
+                                        showQueueNotice("Sign in with Google to like Shorts")
                                         webSession = WebSessionMode.SIGN_IN
                                     } else {
                                         viewModel.toggleLike(short.videoId)
@@ -3584,7 +3584,7 @@ private fun BitChordApp(
                     {
                         songActions = null
                         viewModel.removeFromHistory(token, onFailure = {
-                            Toast.makeText(context, R.string.remove_from_history_failed, Toast.LENGTH_SHORT).show()
+                            showQueueNotice(context.getString(R.string.remove_from_history_failed))
                         })
                     }
                 },
@@ -3592,7 +3592,7 @@ private fun BitChordApp(
                     {
                         songActions = null
                         viewModel.dismissHomeVideo(song)
-                        Toast.makeText(context, R.string.not_interested_feedback, Toast.LENGTH_SHORT).show()
+                        showQueueNotice(context.getString(R.string.not_interested_feedback))
                     }
                 } else {
                     null
@@ -3601,7 +3601,7 @@ private fun BitChordApp(
                     {
                         songActions = null
                         viewModel.dismissHomeChannel(song)
-                        Toast.makeText(context, R.string.dont_suggest_channel_feedback, Toast.LENGTH_SHORT).show()
+                        showQueueNotice(context.getString(R.string.dont_suggest_channel_feedback))
                     }
                 } else {
                     null
@@ -4019,6 +4019,8 @@ private fun BitChordApp(
             browseActions?.takeIf { browseRenameInSheet }?.let { target ->
                 ModalBottomSheet(
                     onDismissRequest = { browseActions = null },
+                    sheetMaxWidth = 640.dp,
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                     containerColor = MaterialTheme.colorScheme.background,
                 ) {
                     browseMenuBody(target)
@@ -5393,6 +5395,8 @@ private fun SaveVideoSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 640.dp,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = colorScheme.surfaceContainerLow,
         contentColor = colorScheme.onSurface,
     ) {
@@ -5550,6 +5554,8 @@ private fun ShortDescriptionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 640.dp,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = colorScheme.surfaceContainerLow,
         contentColor = colorScheme.onSurface,
     ) {
@@ -5661,10 +5667,10 @@ private fun ShortDescriptionSheet(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            androidx.compose.material3.CircularProgressIndicator(
+                            com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                size = 20.dp,
                                 color = colorScheme.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
+                                delayMillis = 200L,
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(

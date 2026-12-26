@@ -582,7 +582,7 @@ internal fun AndroidMusicVideo(
 
     val alpha by animateFloatAsState(
         targetValue = if (rendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects(),
         label = "musicVideoAlpha",
     )
 

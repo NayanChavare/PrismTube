@@ -2111,7 +2111,8 @@ private fun ArtistShelfGridPage(
                 .fillMaxSize()
                 .padding(horizontal = PAGE_GUTTER),
         ) {
-            items(shelf.items, key = { it.browseId ?: it.videoId ?: it.title }) { item ->
+            items(count = shelf.items.size, key = { idx -> "$idx:${shelf.items[idx].browseId ?: shelf.items[idx].videoId ?: shelf.items[idx].title}" }) { idx ->
+                val item = shelf.items[idx]
                 SectionCard(
                     item = item,
                     palette = palette,
@@ -2324,73 +2325,76 @@ private fun YouTubeChannelContent(
             ) {
                 page.subscription?.let { sub ->
                     item(key = "ch-subscribe") {
-                        val subCorner by androidx.compose.animation.core.animateDpAsState(
-                            targetValue = if (sub.subscribed) {
-                                com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
-                            } else {
-                                20.dp
-                            },
-                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                            label = "subCorner",
-                        )
-                        val subColor by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (sub.subscribed) palette.elevated else palette.accent,
-                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
-                            label = "subColor",
-                        )
-                        val subFg by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (sub.subscribed) palette.onBackground else onAccent,
-                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
-                            label = "subFg",
-                        )
-                        val subInteraction = remember { MutableInteractionSource() }
-                        val subPressed by subInteraction.collectIsPressedAsState()
-                        val subPop = remember { androidx.compose.animation.core.Animatable(1f) }
-                        var subSettled by remember { mutableStateOf(false) }
-                        LaunchedEffect(sub.subscribed) {
-                            if (subSettled) {
-                                subPop.snapTo(1.14f)
-                                subPop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
-                            }
-                            subSettled = true
-                        }
-                        val subScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (subPressed) 0.88f else 1f,
-                            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                            label = "subScale",
-                        )
-                        val subShape = RoundedCornerShape(subCorner)
-                        Surface(
-                            shape = subShape,
-                            color = subColor,
-                            border = if (sub.subscribed) BorderStroke(0.75.dp, palette.divider) else null,
-                            modifier = Modifier
-                                .height(40.dp)
-                                .graphicsLayer {
-                                    val s = subScale * subPop.value
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                .clip(subShape)
-                                .clickable(
-                                    interactionSource = subInteraction,
-                                    indication = null,
-                                    enabled = onToggleSubscription != null,
-                                ) {
-                                    onToggleSubscription?.invoke()
-                                },
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = if (sub.subscribed) "Subscribed" else stringResource(R.string.subscribe),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = subFg,
-                                    maxLines = 1,
-                                    softWrap = false,
+                        var subMenuOpen by remember { mutableStateOf(false) }
+                        if (sub.subscribed && onToggleSubscription != null) {
+                            Box {
+                                com.music.bitchord.ui.components.ExpressiveSplitButton(
+                                    label = "Subscribed",
+                                    menuExpanded = subMenuOpen,
+                                    onPrimaryClick = { subMenuOpen = true },
+                                    onMenuClick = { subMenuOpen = true },
+                                    containerColor = palette.elevated,
+                                    contentColor = palette.onBackground,
+                                    trailingContentDescription = "Subscription options",
                                 )
+                                androidx.compose.material3.DropdownMenu(
+                                    expanded = subMenuOpen,
+                                    onDismissRequest = { subMenuOpen = false },
+                                    shape = RoundedCornerShape(16.dp),
+                                ) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Unsubscribe") },
+                                        onClick = {
+                                            subMenuOpen = false
+                                            onToggleSubscription()
+                                        },
+                                    )
+                                }
+                            }
+                        } else {
+                            val subInteraction = remember { MutableInteractionSource() }
+                            val subPressed by subInteraction.collectIsPressedAsState()
+                            val subScale by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = if (subPressed) 0.88f else 1f,
+                                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                                label = "subScale",
+                            )
+                            val subCorner by androidx.compose.animation.core.animateDpAsState(
+                                targetValue = if (subPressed) com.music.bitchord.ui.theme.ExpressiveShapeTokens.Small else 20.dp,
+                                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                                label = "subCorner",
+                            )
+                            val subShape = RoundedCornerShape(subCorner.coerceAtLeast(0.dp))
+                            Surface(
+                                shape = subShape,
+                                color = palette.accent,
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .graphicsLayer {
+                                        scaleX = subScale
+                                        scaleY = subScale
+                                    }
+                                    .clip(subShape)
+                                    .clickable(
+                                        interactionSource = subInteraction,
+                                        indication = null,
+                                        enabled = onToggleSubscription != null,
+                                    ) {
+                                        onToggleSubscription?.invoke()
+                                    },
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.subscribe),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = onAccent,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -2431,21 +2435,16 @@ private fun YouTubeChannelContent(
             ) {
                 itemsIndexed(tabs) { index, tab ->
                     val selected = tab == activeTab
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) palette.accent else palette.elevated.copy(alpha = 0.85f),
-                        border = if (selected) null else BorderStroke(0.75.dp, palette.divider),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { selectedTab = index },
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (selected) onAccent else palette.onBackground,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                    }
+                    com.music.bitchord.ui.components.ExpressiveFilterChip(
+                        label = tab.label,
+                        selected = selected,
+                        onClick = { selectedTab = index },
+                        selectedContainerColor = palette.accent,
+                        selectedContentColor = onAccent,
+                        unselectedContainerColor = palette.elevated.copy(alpha = 0.85f),
+                        unselectedContentColor = palette.onBackground,
+                        outlineColor = palette.divider,
+                    )
                 }
             }
         }

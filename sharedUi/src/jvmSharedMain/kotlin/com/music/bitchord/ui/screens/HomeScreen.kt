@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import com.music.bitchord.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -474,8 +476,8 @@ fun CompactTrackRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(7.dp))
-                    .thumbnailBorder(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .thumbnailBorder(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             )
             if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -557,10 +559,21 @@ fun YouTubeVideoFeedCard(
     palette: ArtworkPalette? = null,
     modifier: Modifier = Modifier,
 ) {
+    val feedInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val feedPressed by feedInteraction.collectIsPressedAsState()
+    val feedScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (feedPressed) 0.97f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "feedCardScale",
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
+            .graphicsLayer {
+                scaleX = feedScale
+                scaleY = feedScale
+            }
+            .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress, interactionSource = feedInteraction)
             .contextClick(onLongPress),
     ) {
         Box(
@@ -568,8 +581,8 @@ fun YouTubeVideoFeedCard(
                 .fillMaxWidth()
                 .padding(horizontal = horizontalMargin)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(14.dp))
-                .thumbnailBorder(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .thumbnailBorder(RoundedCornerShape(16.dp))
                 .background(palette?.elevated ?: MaterialTheme.colorScheme.surfaceVariant),
         ) {
             AsyncImage(

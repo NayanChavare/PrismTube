@@ -1068,9 +1068,10 @@ internal fun YouTubeWatchLayout(
                                 )
                             }
                             items(
-                                items = upNext,
-                                key = { "upnext:${it.videoId}" },
-                            ) { video ->
+                                count = upNext.size,
+                                key = { idx -> "upnext:$idx:${upNext[idx].videoId}" },
+                            ) { idx ->
+                                val video = upNext[idx]
                                 val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
                                 UpNextVideoCard(
                                     video = video,
@@ -1189,9 +1190,10 @@ internal fun YouTubeWatchLayout(
                     )
                 }
                 items(
-                    items = upNext,
-                    key = { "upnext:${it.videoId}" },
-                ) { video ->
+                    count = upNext.size,
+                    key = { idx -> "upnext:$idx:${upNext[idx].videoId}" },
+                ) { idx ->
+                    val video = upNext[idx]
                     val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
                     UpNextVideoCard(
                         video = video,
@@ -1251,7 +1253,7 @@ private fun WatchActionChip(
         animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
         label = "watchChipFg",
     )
-    val shape = RoundedCornerShape(corner)
+    val shape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
     Surface(
         shape = shape,
         color = bg,
@@ -1362,7 +1364,7 @@ private fun UpNextHeader(
                 animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
                 label = "autoplayFg",
             )
-            val autoShape = RoundedCornerShape(autoCorner)
+            val autoShape = RoundedCornerShape(autoCorner.coerceAtLeast(0.dp))
             Surface(
                 shape = autoShape,
                 color = autoBg,
@@ -1419,10 +1421,21 @@ private fun UpNextVideoCard(
     onClick: () -> Unit,
     onChannelClick: (() -> Unit)? = null,
 ) {
+    val upInteraction = remember { MutableInteractionSource() }
+    val upPressed by upInteraction.collectIsPressedAsState()
+    val upScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (upPressed) 0.97f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "upNextCardScale",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .graphicsLayer {
+                scaleX = upScale
+                scaleY = upScale
+            }
+            .clickable(interactionSource = upInteraction, indication = null, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 10.dp),
     ) {
         var thumbTier by remember(video.videoId, video.thumbnailUrl) { mutableStateOf(0) }
@@ -1797,7 +1810,8 @@ fun VideoCommentsContent(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    items(items = comments, key = { "comment:${it.id}" }) { comment ->
+                    items(count = comments.size, key = { idx -> "comment:$idx:${comments[idx].id}" }) { idx ->
+                        val comment = comments[idx]
                         val isExpanded = comment.id in expandedThreads
                         val replies = threadReplies[comment.id].orEmpty()
                         val loadingReplies = comment.id in threadLoading

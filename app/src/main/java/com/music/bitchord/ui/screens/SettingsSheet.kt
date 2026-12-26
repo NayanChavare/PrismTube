@@ -682,6 +682,7 @@ fun SettingsScreen(
     if (confirmImport) {
         AlertDialog(
             onDismissRequest = { confirmImport = false },
+            shape = RoundedCornerShape(28.dp),
             title = { Text(stringResource(R.string.import_backup_title)) },
             text = {
                 Text(stringResource(R.string.import_backup_warning))

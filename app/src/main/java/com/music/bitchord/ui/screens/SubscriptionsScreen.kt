@@ -2,6 +2,7 @@ package com.music.bitchord.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,11 +34,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -194,9 +197,13 @@ fun SubscriptionsScreen(
                             }
                         } else if (videoColumns <= 1) {
                             items(
-                                items = videos,
-                                key = { (shelfTitle, item) -> "sub:$shelfTitle:${item.videoId ?: item.title}" },
-                            ) { (shelfTitle, item) ->
+                                count = videos.size,
+                                key = { idx ->
+                                    val (shelfTitle, item) = videos[idx]
+                                    "sub:$shelfTitle:$idx:${item.videoId ?: item.title}"
+                                },
+                            ) { idx ->
+                                val (shelfTitle, item) = videos[idx]
                                 val isCurrent = currentSong != null && item.videoId == currentSong.videoId
                                 YouTubeVideoFeedCard(
                                     item = item,
@@ -270,12 +277,23 @@ private fun SubscribedChannelChip(
     channel: SubscribedChannel,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "subChannelChipScale",
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(64.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(vertical = 4.dp),
     ) {
         if (!channel.thumbnailUrl.isNullOrBlank()) {

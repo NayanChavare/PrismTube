@@ -2,17 +2,17 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.R
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -71,6 +71,7 @@ fun HistoryScreen(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(com.music.bitchord.ui.theme.ExpressiveSpacing.SegmentedGap),
         contentPadding = contentPadding,
     ) {
         when (state) {
@@ -91,20 +92,28 @@ fun HistoryScreen(
                 // on it, but a list keyed on something that could repeat is one
                 // bad response away from a crash. The index makes it total.
                 itemsIndexed(songs) { index, song ->
-                    SongRow(
-                        song = song,
-                        onClick = { onSongClick(songs, index) },
-                        onLongPress = { onSongLongPress(song) },
-                        onSwipeToQueue = { onSongSwipe(song) },
-                        isCurrent = isCurrentRow(song),
-                        isPlaying = isCurrentRow(song) && isPlaying,
-                        searchPlayingStyle = true,
-                    )
-                    if (index < songs.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    val segShape = com.music.bitchord.ui.theme.ExpressiveShapeTokens.segmentedItemShape(index, songs.size)
+                    val isCurrent = isCurrentRow(song)
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .clip(segShape)
+                            .background(
+                                if (isCurrent) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                            ),
+                    ) {
+                        SongRow(
+                            song = song,
+                            onClick = { onSongClick(songs, index) },
+                            onLongPress = { onSongLongPress(song) },
+                            onSwipeToQueue = { onSongSwipe(song) },
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && isPlaying,
+                            searchPlayingStyle = true,
                         )
                     }
                 }

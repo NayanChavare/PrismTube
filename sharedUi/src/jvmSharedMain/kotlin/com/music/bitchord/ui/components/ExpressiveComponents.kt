@@ -383,8 +383,8 @@ fun ExpressiveSplitButton(
         bottomEnd = ExpressiveShapeTokens.ExtraSmall,
     )
     val trailingShape = RoundedCornerShape(
-        topStart = trailingInnerRadius,
-        bottomStart = trailingInnerRadius,
+        topStart = trailingInnerRadius.coerceAtLeast(0.dp),
+        bottomStart = trailingInnerRadius.coerceAtLeast(0.dp),
         topEnd = 20.dp,
         bottomEnd = 20.dp,
     )
@@ -457,6 +457,11 @@ fun ExpressiveFilterChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    unselectedContainerColor: Color = Color.Transparent,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    outlineColor: Color = MaterialTheme.colorScheme.outlineVariant,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -475,24 +480,16 @@ fun ExpressiveFilterChip(
         label = "chipCorner",
     )
     val bg by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            Color.Transparent
-        },
+        targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "chipBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        targetValue = if (selected) selectedContentColor else unselectedContentColor,
         animationSpec = ExpressiveMotion.fastEffects(),
         label = "chipFg",
     )
-    val shape = RoundedCornerShape(corner)
+    val shape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
     Row(
         modifier = modifier
             .height(32.dp)
@@ -504,7 +501,7 @@ fun ExpressiveFilterChip(
             .background(bg)
             .then(
                 if (!selected) {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                    Modifier.border(1.dp, outlineColor, shape)
                 } else {
                     Modifier
                 },

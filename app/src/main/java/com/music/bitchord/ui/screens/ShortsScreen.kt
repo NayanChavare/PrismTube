@@ -282,6 +282,8 @@ fun ShortsScreen(
         ModalBottomSheet(
             onDismissRequest = { commentsShort = null },
             sheetState = sheetState,
+            sheetMaxWidth = 640.dp,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = sheetContainer,
             contentColor = colorScheme.onSurface,
         ) {
@@ -337,6 +339,8 @@ fun ShortsScreen(
         ModalBottomSheet(
             onDismissRequest = { captionsShort = null },
             sheetState = captionSheetState,
+            sheetMaxWidth = 640.dp,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = sheetContainer,
             contentColor = colorScheme.onSurface,
         ) {

@@ -120,10 +120,10 @@ private fun Android12Switch(
     val interaction = remember { MutableInteractionSource() }
     val position by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 650f),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.standardFastSpatial(),
         label = "a12SwitchPos",
     )
-    val colorSpec = spring<Color>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f)
+    val colorSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects<Color>()
 
     val checkedTrack = when {
         amoled && dark -> MonoDarkCheckedTrack
@@ -224,10 +224,11 @@ private fun MaterialSwitch(
     val pressed by interaction.collectIsPressedAsState()
     val position by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = if (bouncy) 0.72f else Spring.DampingRatioNoBouncy,
-            stiffness = 650f,
-        ),
+        animationSpec = if (bouncy) {
+            com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial()
+        } else {
+            com.music.bitchord.ui.theme.ExpressiveMotion.standardFastSpatial()
+        },
         label = "m3SwitchPos",
     )
     val thumbSize by animateDpAsState(

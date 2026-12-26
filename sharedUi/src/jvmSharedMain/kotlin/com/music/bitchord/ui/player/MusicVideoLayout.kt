@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +29,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -565,8 +567,8 @@ internal fun VideoCornerControls(
                 label = "ccShape",
             )
             VideoControlBox(
-                shape = RoundedCornerShape(ccRadius),
-                cornerRadius = ccRadius,
+                shape = RoundedCornerShape(ccRadius.coerceAtLeast(0.dp)),
+                cornerRadius = ccRadius.coerceAtLeast(0.dp),
                 active = captionsActive,
                 onClick = onOpenCaptions,
                 modifier = Modifier.size(32.dp),
@@ -586,8 +588,8 @@ internal fun VideoCornerControls(
                 label = "loopShape",
             )
             VideoControlBox(
-                shape = RoundedCornerShape(loopRadius),
-                cornerRadius = loopRadius,
+                shape = RoundedCornerShape(loopRadius.coerceAtLeast(0.dp)),
+                cornerRadius = loopRadius.coerceAtLeast(0.dp),
                 active = loopEnabled,
                 onClick = onToggleLoop,
                 modifier = Modifier.size(32.dp),
@@ -923,16 +925,32 @@ private fun QualityRow(
 ) {
     val haptics = rememberHaptics()
     val scheme = MaterialTheme.colorScheme
-    val rowBg = if (active) {
-        lerp(scheme.primaryContainer, scheme.primary, 0.20f).copy(alpha = 0.88f)
-    } else {
-        scheme.surfaceContainerHighest.copy(alpha = 0.42f)
-    }
-    val rowBorder = if (active) {
-        scheme.primary.copy(alpha = 0.36f)
-    } else {
-        scheme.outlineVariant.copy(alpha = 0.16f)
-    }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val rowScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "qualityRowScale",
+    )
+    val rowShape = if (active) RoundedCornerShape(com.music.bitchord.ui.theme.ExpressiveShapeTokens.Large) else shape
+    val rowBg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) {
+            lerp(scheme.primaryContainer, scheme.primary, 0.20f).copy(alpha = 0.88f)
+        } else {
+            scheme.surfaceContainerHighest.copy(alpha = 0.42f)
+        },
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "qualityRowBg",
+    )
+    val rowBorder by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) {
+            scheme.primary.copy(alpha = 0.36f)
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.16f)
+        },
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "qualityRowBorder",
+    )
     val labelColor = if (active) scheme.onPrimaryContainer else scheme.onSurface
     val detailColor = if (active) {
         scheme.onPrimaryContainer.copy(alpha = 0.80f)
@@ -942,11 +960,15 @@ private fun QualityRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
+            .graphicsLayer {
+                scaleX = rowScale
+                scaleY = rowScale
+            }
+            .clip(rowShape)
             .background(rowBg)
-            .border(if (active) 1.dp else 0.5.dp, rowBorder, shape)
+            .border(if (active) 1.dp else 0.5.dp, rowBorder, rowShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
             ) {
                 haptics.play(Haptic.Select)

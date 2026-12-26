@@ -414,9 +414,9 @@ fun SearchScreen(
                             }
                             if (!filter.isWebYouTube && index < section.rows.lastIndex) {
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET, end = PAGE_GUTTER),
+                                    thickness = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
                                 )
                             }
                         }
@@ -517,9 +517,9 @@ private fun LazyListScope.librarySearchResults(
                 )
                 if (index < tracks.lastIndex) {
                     HorizontalDivider(
-                        modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(start = ROW_DIVIDER_INSET, end = PAGE_GUTTER),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
                     )
                 }
             }
@@ -723,8 +723,8 @@ private fun LazyListScope.searchTypeaheadDropdown(
     item(key = "typeahead:divider") {
         HorizontalDivider(
             modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
         )
     }
     items(typeaheadResults, key = { result ->

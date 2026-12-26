@@ -38,7 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -446,10 +445,7 @@ private fun ArtworkPageActions(
             // left. The surface itself therefore grows instead of jumping to
             // its new width in a single frame.
             .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial(),
             )
             // One profile target with no inset is a true circle, the back
             // button's size. Once another action exists, Apple's inset opens at
@@ -684,26 +680,34 @@ private fun RefreshPuck(refreshing: Boolean, pullFraction: () -> Float, modifier
                     alpha = (f * 3f).coerceAtMost(1f)
                 }
                 .shadow(6.dp, CircleShape)
-                .size(PUCK_SIZE)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                .size(PUCK_SIZE),
             contentAlignment = Alignment.Center,
         ) {
             if (refreshing) {
-                ExpressiveLoadingIndicator(
-                    size = 32.dp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                ContainedExpressiveLoadingIndicator(
+                    containerSize = PUCK_SIZE,
+                    indicatorSize = 32.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     contentDescription = "Refreshing",
                 )
             } else {
-                val drag = currentFraction().coerceIn(0f, 1.2f)
-                ExpressiveLoadingIndicator(
-                    size = (18.dp + 14.dp * drag.coerceAtMost(1f)),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = (0.45f + 0.55f * drag).coerceAtMost(1f)),
-                    contentDescription = null,
-                    modifier = Modifier.graphicsLayer {
-                        rotationZ = drag * 140f
-                    },
-                )
+                Box(
+                    modifier = Modifier
+                        .size(PUCK_SIZE)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val drag = currentFraction().coerceIn(0f, 1.2f)
+                    ExpressiveLoadingIndicator(
+                        size = (18.dp + 14.dp * drag.coerceAtMost(1f)),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = (0.45f + 0.55f * drag).coerceAtMost(1f)),
+                        contentDescription = null,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = drag * 140f
+                        },
+                    )
+                }
             }
         }
     }

@@ -1151,10 +1151,7 @@ private fun Pill(
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f))
             .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultSpatial(),
             ),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
