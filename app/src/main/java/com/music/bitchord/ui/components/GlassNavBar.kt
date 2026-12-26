@@ -543,19 +543,9 @@ private fun GlassNowPlaying(
         reduceMotion = reduceAnimation,
     )
     val isPressed by pressSource.collectIsPressedAsState()
-    val landingScale = remember { androidx.compose.animation.core.Animatable(1f) }
-    var wasHidden by remember { mutableStateOf(false) }
-    val pillShown = accessoryAlpha >= 0.45f
-    LaunchedEffect(pillShown) {
-        if (pillShown && wasHidden && !reduceAnimation) {
-            landingScale.snapTo(0.86f)
-            landingScale.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
-        }
-        wasHidden = !pillShown
-    }
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 1.04f else 1f,
-        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.standardFastSpatial(),
         label = "accessoryPressScale",
     )
 
@@ -598,9 +588,8 @@ private fun GlassNowPlaying(
                 },
             )
             .graphicsLayer {
-                val s = pressScale * landingScale.value
-                scaleX = s
-                scaleY = s
+                scaleX = pressScale
+                scaleY = pressScale
             }
             .then(modifier)
             .playerDockBar(dock)

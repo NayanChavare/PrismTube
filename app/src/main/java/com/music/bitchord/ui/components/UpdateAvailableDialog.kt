@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,6 +116,8 @@ fun UpdateAvailableDialog(
     ) {
         Column(
             modifier = Modifier
+                .systemBarsPadding()
+                .padding(vertical = 16.dp)
                 .width(ALERT_WIDTH)
                 .clip(shape)
                 .then(
@@ -138,6 +141,7 @@ fun UpdateAvailableDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .padding(horizontal = 16.dp, vertical = 19.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -225,6 +229,7 @@ fun UpdateAvailableDialog(
                     Box(
                         modifier = Modifier
                             .padding(top = 4.dp)
+                            .weight(1f, fill = false)
                             .heightIn(max = NOTES_MAX_HEIGHT)
                             .verticalScroll(rememberScrollState()),
                     ) {

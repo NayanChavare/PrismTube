@@ -372,16 +372,15 @@ class PlayerSheetMotion(
             targetValue = to,
             initialVelocity = velocity,
             animationSpec = spring(
-                dampingRatio = 0.56f,
-                stiffness = 220f,
+                dampingRatio = 0.90f,
+                stiffness = 195f,
                 visibilityThreshold = SLIDE_SETTLED_PX,
             ),
         ) { value, velocityNow ->
             lastVelocity = velocityNow
-            // Noticeable M3E slow-spatial spring glide (~500ms) with subtle
-            // overshoot when expanding Watch or dropping into the mini-player.
-            val cushion = travel * 0.08f
-            held = value.coerceIn(-cushion, travel + cushion)
+            // Critically damped glide with zero edge overshoot so Watch never
+            // bounces past the status bar or rebounds downward to show a black strip.
+            held = value.coerceIn(0f, travel)
         }
         lastVelocity = 0f
     }
