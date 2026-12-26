@@ -2226,6 +2226,8 @@ class PlaybackService : MediaLibraryService() {
     private fun reportProgress() {
         scope.launch {
             var saveTick = 0
+            var lastSavedMediaId: String? = null
+            var lastSavedSec = Long.MIN_VALUE
             while (isActive) {
                 val player = this@PlaybackService.player
                 if (player != null && player.isPlaying) {
@@ -2234,7 +2236,11 @@ class PlaybackService : MediaLibraryService() {
                     mediaId?.let { PlaybackTracker.onProgress(it, lastPositionSeconds) }
                     if (++saveTick >= PROGRESS_SAVE_INTERVAL_TICKS) {
                         saveTick = 0
-                        savePlaybackState(player)
+                        if (mediaId != lastSavedMediaId || lastPositionSeconds != lastSavedSec) {
+                            lastSavedMediaId = mediaId
+                            lastSavedSec = lastPositionSeconds
+                            savePlaybackState(player)
+                        }
                     }
                     val currentStats = NerdStats.current.value
                     if (AppSettings.showNerdStats.value || currentStats?.mediaId != mediaId) {
@@ -2287,6 +2293,7 @@ class PlaybackService : MediaLibraryService() {
         player = null
         MusicVideoEngine.trimMemory(aggressive = true)
         com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = true)
+        com.music.bitchord.data.innertube.LiveDashProtocol.clearAll()
         NerdStats.forgetLastSession()
         measuredBitrateCache.clear()
         manifestMimes.clear()

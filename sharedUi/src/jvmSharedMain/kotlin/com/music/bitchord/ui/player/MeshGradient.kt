@@ -61,6 +61,24 @@ private val FallbackColors = listOf(
     Color(0xFFFFAF7B),
 )
 
+private val MeshAnchors = arrayOf(
+    Offset(0.20f, 0.25f),
+    Offset(0.80f, 0.20f),
+    Offset(0.75f, 0.80f),
+    Offset(0.25f, 0.75f),
+)
+
+private val MeshSpeeds = floatArrayOf(1f, -0.7f, 0.85f, -1.15f)
+private val MeshStopPositions = FloatArray(FADE_CURVE_STOPS + 1) { it / FADE_CURVE_STOPS.toFloat() }
+private val MeshStopAlphas = FloatArray(FADE_CURVE_STOPS + 1) { i ->
+    val t = i / FADE_CURVE_STOPS.toFloat()
+    BLOB_ALPHA * (1f - smootherStep(t))
+}
+private val MeshScrimColors = listOf(
+    Color.Black.copy(alpha = 0.10f),
+    Color.Black.copy(alpha = 0.38f),
+)
+
 /** The four mesh colours, wrapped so the backdrop can skip recomposition. */
 @Immutable
 data class MeshPalette(val colors: List<Color>)
@@ -116,6 +134,12 @@ fun MeshGradientBackground(
         }
     }
 
+    // Reuse per-blob stop arrays and scrim brush across animation frames to avoid GC churn.
+    val stopBuffers = remember {
+        Array(4) { Array(FADE_CURVE_STOPS + 1) { i -> MeshStopPositions[i] to Color.Transparent } }
+    }
+    val scrimBrush = remember { Brush.verticalGradient(colors = MeshScrimColors) }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -127,29 +151,24 @@ fun MeshGradientBackground(
             .background(baseColor.value)
             .blur(blurRadius),
     ) {
-        val anchors = listOf(
-            Offset(0.20f, 0.25f),
-            Offset(0.80f, 0.20f),
-            Offset(0.75f, 0.80f),
-            Offset(0.25f, 0.75f),
-        )
-        val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
         val drift = phase.value
+        val radius = size.maxDimension * 0.62f
 
-        animatedColors.forEachIndexed { index, colorState ->
-            val color = colorState.value
-            val anchor = anchors[index]
+        for (index in 0 until animatedColors.size) {
+            val color = animatedColors[index].value
+            val anchor = MeshAnchors[index]
+            val speed = MeshSpeeds[index]
             val center = Offset(
-                x = (anchor.x + 0.16f * cos(drift * speeds[index] + index * 1.7f)) * size.width,
-                y = (anchor.y + 0.16f * sin(drift * speeds[index] * 0.9f + index * 2.3f)) * size.height,
+                x = (anchor.x + 0.16f * cos(drift * speed + index * 1.7f)) * size.width,
+                y = (anchor.y + 0.16f * sin(drift * speed * 0.9f + index * 2.3f)) * size.height,
             )
-            val radius = size.maxDimension * 0.62f
+            val stops = stopBuffers[index]
+            for (i in 0..FADE_CURVE_STOPS) {
+                stops[i] = MeshStopPositions[i] to color.copy(alpha = MeshStopAlphas[i])
+            }
             drawCircle(
                 brush = Brush.radialGradient(
-                    colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
-                        val t = i / FADE_CURVE_STOPS.toFloat()
-                        t to color.copy(alpha = BLOB_ALPHA * (1f - smootherStep(t)))
-                    },
+                    colorStops = stops,
                     center = center,
                     radius = radius,
                 ),
@@ -158,14 +177,7 @@ fun MeshGradientBackground(
             )
         }
 
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Black.copy(alpha = 0.10f),
-                    Color.Black.copy(alpha = 0.38f),
-                ),
-            ),
-        )
+        drawRect(brush = scrimBrush)
     }
 }
 

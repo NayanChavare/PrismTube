@@ -51,6 +51,7 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.SubscribedChannel
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
@@ -298,7 +299,7 @@ private fun SubscribedChannelChip(
     ) {
         if (!channel.thumbnailUrl.isNullOrBlank()) {
             AsyncImage(
-                model = channel.thumbnailUrl,
+                model = channel.thumbnailUrl.artworkAt(com.music.bitchord.data.model.ROW_ART_PX),
                 contentDescription = channel.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

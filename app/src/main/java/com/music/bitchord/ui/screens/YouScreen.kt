@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.thumbnailBorder
 
@@ -220,7 +221,7 @@ private fun YouAccountCard(
         ) {
             if (!account?.thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = account?.thumbnailUrl,
+                    model = account?.thumbnailUrl.artworkAt(com.music.bitchord.data.model.ROW_ART_PX),
                     contentDescription = account?.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

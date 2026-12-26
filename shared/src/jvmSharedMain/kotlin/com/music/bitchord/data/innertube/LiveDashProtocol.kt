@@ -25,7 +25,7 @@ object LiveDashProtocol {
     private val manifests = ConcurrentHashMap<String, ByteArray>()
 
     private val prober by lazy {
-        OkHttpClient.Builder()
+        com.music.bitchord.data.Http.client.newBuilder()
             .callTimeout(6L, TimeUnit.SECONDS)
             .build()
     }
