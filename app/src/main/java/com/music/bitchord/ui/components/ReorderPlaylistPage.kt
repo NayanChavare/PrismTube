@@ -323,8 +323,8 @@ private fun ReorderRow(
             contentDescription = null,
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .thumbnailBorder(RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .thumbnailBorder(RoundedCornerShape(8.dp))
                 .background(palette.elevated),
         )
         Spacer(Modifier.width(16.dp))

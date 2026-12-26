@@ -222,7 +222,7 @@ internal fun LiveStreamIndicator(
         Row(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(
                     if (highContrastVideo) Color(0xFFD92B2B).copy(alpha = 0.92f)
                     else Color(0xFFD92B2B).copy(alpha = 0.85f),
@@ -1409,7 +1409,7 @@ internal fun Modifier.opensPage(browseId: String?, onOpen: (String) -> Unit): Mo
  * title row above it answer a finger the same way, rather than one drawing a
  * rounded ripple and the other a square one.
  */
-private val LinkPressShape = RoundedCornerShape(6.dp)
+private val LinkPressShape = RoundedCornerShape(8.dp)
 
 /** How fast the title/artist marquee crawls — unhurried, not a ticker. */
 private const val MARQUEE_DP_PER_SEC = 26f
@@ -1904,6 +1904,19 @@ private fun ShimmerText(
     ),
     baseAlpha: Float = 0.55f,
 ) {
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val tint = Color.White.copy(alpha = if (LocalPlayerChrome.current) CHROME_FULL_ALPHA else 1f)
+    if (reduceAnimation) {
+        Text(
+            text = text,
+            style = style,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "lossless-shimmer")
     val progress = transition.animateFloat(
         initialValue = 0f,
@@ -1914,7 +1927,6 @@ private fun ShimmerText(
         ),
         label = "lossless-shimmer-progress",
     )
-    val tint = Color.White.copy(alpha = if (LocalPlayerChrome.current) CHROME_FULL_ALPHA else 1f)
     val baseColor = chromeWhite(baseAlpha)
     // The glyphs are laid out and drawn once, in the plain tint, and the moving
     // band is painted over them in the draw phase with SrcIn — which keeps the

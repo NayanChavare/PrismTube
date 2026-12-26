@@ -582,7 +582,7 @@ private fun ShortVideoPage(
         contentAlignment = Alignment.Center,
     ) {
         val isTablet = maxWidth >= 600.dp
-        val frameShape = if (isTablet) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
+        val frameShape = if (isTablet) RoundedCornerShape(28.dp) else RoundedCornerShape(0.dp)
         val stageModifier = if (isTablet) {
             val stageHeight = (maxHeight - 32.dp).coerceAtLeast(240.dp)
             val stageWidth = (stageHeight * (9f / 16f)).coerceAtMost(maxWidth - 24.dp)

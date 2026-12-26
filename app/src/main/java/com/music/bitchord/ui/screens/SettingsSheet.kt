@@ -597,7 +597,7 @@ fun SettingsScreen(
                                     },
                                     modifier = Modifier
                                         .size(68.dp)
-                                        .clip(RoundedCornerShape(22.dp)),
+                                        .clip(RoundedCornerShape(20.dp)),
                                 )
                             } else {
                                 Image(
@@ -683,6 +683,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmImport = false },
             shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.import_backup_title)) },
             text = {
                 Text(stringResource(R.string.import_backup_warning))
@@ -860,7 +861,6 @@ internal fun AccountCard(
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val GroupShape = RoundedCornerShape(14.dp)
 internal val ExpressiveGroupShape = RoundedCornerShape(24.dp)
 private val ExpressiveItemInnerRadius = 4.dp
 private val ExpressiveItemOuterRadius = 24.dp

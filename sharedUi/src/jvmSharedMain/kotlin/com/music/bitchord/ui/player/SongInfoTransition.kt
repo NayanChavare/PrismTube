@@ -1,8 +1,7 @@
 package com.music.bitchord.ui.player
 
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
+import com.music.bitchord.ui.theme.ExpressiveMotion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -21,7 +20,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val SONG_INFO_SLIDE_MS = 280
 private const val SONG_INFO_CONFIRM_MS = 1_000L
 
 /** Queue occurrences, not just recordings: the same recording can appear twice. */
@@ -160,7 +158,7 @@ internal class SongInfoTransition(private val scope: CoroutineScope) {
         job?.cancel()
         val starts = layers.map { it to it.x }
         job = scope.launch {
-            animate(0f, 1f, animationSpec = tween(SONG_INFO_SLIDE_MS, easing = LinearOutSlowInEasing)) { value, _ ->
+            animate(0f, 1f, animationSpec = ExpressiveMotion.defaultSpatial()) { value, _ ->
                 for ((layer, start) in starts) {
                     val end = if (layer.song.infoKey() == destination.infoKey()) 0f else direction
                     layer.x = start + (end - start) * value

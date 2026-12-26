@@ -811,7 +811,7 @@ fun VideoCaptionOverlay(
 ) {
     val shown = text?.takeIf { it.isNotBlank() } ?: return
     VideoControlBox(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(8.dp),
         cornerRadius = 6.dp,
         fallbackTint = Color.Black.copy(alpha = 0.74f),
         modifier = modifier,
