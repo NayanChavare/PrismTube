@@ -219,7 +219,9 @@ object ReplaySync {
             me = me.copy(deviceId = UUID.randomUUID().toString(), deviceName = name, adoptedManifestAt = null)
             forkedTo = name
         }
-        val myId = me.deviceId!!
+        val myId = me.deviceId ?: UUID.randomUUID().toString().also {
+            me = me.copy(deviceId = it)
+        }
 
         if (push) {
             onStep(Step.Uploading(0, 1))

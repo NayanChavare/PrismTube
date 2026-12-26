@@ -188,9 +188,10 @@ internal class PlayerScrub {
     /** Where the handle is drawn. */
     fun shown(positionMs: Long, durationMs: Long): Float {
         val fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f
+        val pending = pendingSeek
         return when {
             scrubbing -> value
-            pendingSeek != null -> pendingSeek!!
+            pending != null -> pending
             else -> fraction.coerceIn(0f, 1f)
         }
     }
@@ -290,7 +291,7 @@ internal fun rememberPlayerVolume(): PlayerVolume {
     // drag writes the level, which calls straight back through here.
     LaunchedEffect(systemVolume) {
         if (!volume.dragging) {
-            volume.level.animateTo(systemVolume, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            volume.level.animateTo(systemVolume, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
         }
     }
 

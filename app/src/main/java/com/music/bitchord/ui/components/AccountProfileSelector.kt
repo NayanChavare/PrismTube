@@ -71,8 +71,9 @@ fun AccountProfileSelector(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val shape = MaterialTheme.shapes.extraLarge
     val expressive = LocalMaterialExpressive.current
+    val tintOverride = LocalGlassTintOverride.current
     val surface = when {
-        LocalGlassTintOverride.current != null -> LocalGlassTintOverride.current!!.tint
+        tintOverride != null -> tintOverride.tint
         expressive -> expressiveGlassTint()
         else -> MaterialTheme.colorScheme.surface
     }

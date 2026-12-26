@@ -924,8 +924,9 @@ private fun SharedTransitionScope.ExpandedTabs(
                                 onDragEnd = {
                                     if (!holding) return@detectHorizontalDragGestures
                                     holding = false
+                                    if (tabs.isEmpty()) return@detectHorizontalDragGestures
                                     val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                        .coerceIn(0f, tabs.lastIndex.toFloat())
+                                        .coerceIn(0f, tabs.lastIndex.coerceAtLeast(0).toFloat())
                                     val newIndex = absoluteIndexFloat.roundToInt()
                                     pill.release(newIndex)
                                     if (newIndex != currentSelectedTabIndex) {
@@ -933,10 +934,10 @@ private fun SharedTransitionScope.ExpandedTabs(
                                     }
                                 },
                                 onHorizontalDrag = { _, delta ->
-                                    if (!holding) return@detectHorizontalDragGestures
+                                    if (!holding || tabs.isEmpty()) return@detectHorizontalDragGestures
                                     totalDrag += delta * direction
                                     val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                        .coerceIn(0f, tabs.lastIndex.toFloat())
+                                        .coerceIn(0f, tabs.lastIndex.coerceAtLeast(0).toFloat())
                                     pill.dragTo(absoluteIndexFloat)
 
                                     val approximateTab = absoluteIndexFloat.roundToInt()

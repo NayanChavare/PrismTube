@@ -137,9 +137,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // new build was installed. A build that really does change its keys or
         // its bytes says so through AudioCache's own cache format instead.
         if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)) {
-            SingletonImageLoader.get(this).let { loader ->
-                loader.memoryCache?.clear()
-                loader.diskCache?.clear()
+            appIoScope.launch {
+                runCatching {
+                    val loader = SingletonImageLoader.get(this@BitChordApplication)
+                    loader.memoryCache?.clear()
+                    loader.diskCache?.clear()
+                }
             }
         }
         recordInit.join()
@@ -182,7 +185,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                     chain.request().newBuilder()
                         .header(
                             "User-Agent",
-                            "BitChord/${BuildConfig.VERSION_NAME} (Android; +https://github.com/kushagrasinghx/BitChord)",
+                            "PrismTube/${BuildConfig.VERSION_NAME} (Android; +https://github.com/NayanChavare/PrismTube)",
                         )
                         .build(),
                 )

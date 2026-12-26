@@ -207,7 +207,7 @@ object BoundedContextPersistence {
             )
         }.getOrNull() ?: return null
         val usedIds = (history + current + userTail + autoplayTail)
-            .mapTo(HashSet()) { it.song.queueEntryId!! }
+            .mapNotNullTo(HashSet()) { it.song.queueEntryId }
         val retainedAnchors = (history + current)
             .mapNotNull { entry ->
                 val canonicalIndex = entry.canonicalIndex
