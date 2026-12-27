@@ -3268,6 +3268,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 clearListenerState(restoreCached = true)
                 reloadForAccount()
                 authStore.clearTransition()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 // Transition stays recorded; recovery will resume or roll back.
                 android.util.Log.e("BitChord", "account switch to $targetAccountId failed: ${e.message}")

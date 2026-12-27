@@ -211,7 +211,7 @@ private fun ReorderableSongList(
         if (target != null) {
             val from = dragged.index
             val to = target.index
-            if (from !in order.indices) return
+            if (from !in order.indices || to !in order.indices) return
             // LazyColumn holds its place by the key of the first visible row;
             // moving that row would drag the whole list along with it, so the
             // current position is pinned explicitly across the swap.
