@@ -22,15 +22,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
-import com.music.bitchord.data.settings.AppFont
 
 // Apple Music's signature red. No longer the primary accent, but kept for the
 // spots (Replay's rank badge) that want that specific red regardless of theme.
@@ -93,62 +89,8 @@ private val LightColors = lightColorScheme(
 )
 
 /**
- * Material 3 Expressive variable typeface (**Roboto Flex**), loaded once from
- * `res/font/roboto_flex.ttf` with explicit `wght` and `opsz` axes per weight
- * so every step from Regular (400) to ExtraBold (800) renders natively on API 26+.
- */
-@OptIn(ExperimentalTextApi::class)
-val RobotoFlexExpressive = FontFamily(
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W400,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(400),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(14.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W500,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(500),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(16.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W600,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(600),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(18.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W700,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(700),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(22.sp),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.W800,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(800),
-            FontVariation.width(100f),
-            FontVariation.opticalSizing(28.sp),
-        ),
-    ),
-)
-
-/**
- * Official Material 3 Expressive baseline 15-style scale (`dsdb-m3` v42.1.24)
- * set in [RobotoFlexExpressive]. Used by default across the app.
+ * Official Material 3 Expressive baseline 15-style scale using the device's
+ * system default font (e.g. ColorOS font, Google Sans, or Roboto).
  */
 private val BitChordTypography = Typography(
     displayLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.25).sp),
@@ -166,11 +108,11 @@ private val BitChordTypography = Typography(
     labelLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-).withFamily(RobotoFlexExpressive)
+).withFamily(FontFamily.Default)
 
 /**
- * Official Material 3 Expressive emphasized 15-style scale (`dsdb-m3` v42.1.24):
- * Title M/S and Label L/M/S step to Bold (700); Display/Headline/Body step to Medium (500).
+ * Official Material 3 Expressive emphasized 15-style scale using the system
+ * default font.
  */
 val ExpressiveEmphasizedTypography = Typography(
     displayLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.25).sp),
@@ -188,7 +130,7 @@ val ExpressiveEmphasizedTypography = Typography(
     labelLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.W700, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-).withFamily(RobotoFlexExpressive)
+).withFamily(FontFamily.Default)
 
 /** Applies [family] to every style in the scale, so nothing is left on system default. */
 private fun Typography.withFamily(family: FontFamily) = Typography(
@@ -318,7 +260,6 @@ private fun materialExpressiveColorScheme(context: Context, darkTheme: Boolean):
 @Composable
 fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    font: AppFont = AppFont.DEFAULT,
     amoled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -338,10 +279,7 @@ fun BitChordTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             shapes = if (useExpressive) ExpressiveShapes else MaterialTheme.shapes,
-            typography = when (font) {
-                AppFont.DEFAULT -> BitChordTypography
-                AppFont.LEGACY -> ExpressiveEmphasizedTypography
-            },
+            typography = BitChordTypography,
             content = content,
         )
     }

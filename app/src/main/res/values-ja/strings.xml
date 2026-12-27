@@ -148,12 +148,6 @@
     <string name="replay">Replay</string>
     <string name="replay_subtitle">よく聴いた曲、アーティスト、アルバム、ジャンル</string>
     <string name="work_out_genres">ジャンルを推定</string>
-    <string name="export_data">データをエクスポート</string>
-    <string name="export_data_subtitle">設定と再生履歴を1つのJSONファイルとして保存</string>
-    <string name="import_data">データをインポート</string>
-    <string name="import_data_subtitle">このデバイスの設定と履歴を置き換えます</string>
-    <string name="import_backup_title">バックアップをインポートしますか？</string>
-    <string name="choose_file">ファイルを選択</string>
     <string name="top_artists">よく聴いたアーティスト</string>
     <string name="top_albums">よく聴いたアルバム</string>
     <string name="top_genres">よく聴いたジャンル</string>
@@ -188,7 +182,6 @@
     <string name="playback">再生</string>
     <string name="appearance">外観</string>
     <string name="storage">ストレージ</string>
-    <string name="your_data">バックアップと復元</string>
     <string name="miscellaneous">その他</string>
     <string name="lossless_hq_audio">ロスレス / 高音質オーディオ</string>
     <string name="on_wifi">Wi-Fi接続時</string>
@@ -652,18 +645,9 @@
     <string name="replay_genres_disabled_subtitle">オフの間はReplayのジャンルグラフが表示されません</string>
     <string name="swipe_plays_next">曲をスワイプすると次に再生します</string>
     <string name="swipe_adds_to_queue">オフにすると、スワイプした曲は再生キューの末尾に追加されます</string>
-    <string name="import_backup_warning">これによりこのデバイスの設定と再生履歴がファイルの内容で置き換えられます。保持したい場合は先に現在のデータをエクスポートしてください。</string>
     <string name="youtube_music_account">YouTube Musicアカウント</string>
     <string name="tap_to_sign_in_google">タップしてGoogleでログイン</string>
-    <string name="export_succeeded">設定と%1$sをエクスポートしました</string>
-    <string name="export_failed">エクスポートに失敗しました：%1$s</string>
-    <string name="import_succeeded">v%2$sから%1$sをインポートしました</string>
-    <string name="import_failed">インポートに失敗しました：%1$s</string>
     <string name="unknown_error">不明なエラー</string>
-    <string name="no_listening_history">再生履歴なし</string>
-    <plurals name="listening_month_count">
-        <item quantity="other">%1$dか月の再生履歴</item>
-    </plurals>
     <string name="no_local_albums">ここにはまだアルバムやプレイリストに属するものがありません。完全なアルバムやプレイリストをダウンロードするとここに表示されます。</string>
     <string name="play_your_replay">あなたのReplayを再生</string>
     <string name="counted_on_device_with_bitchord">BitChordでこのデバイス内で集計</string>
@@ -977,14 +961,7 @@
 
     <string name="dolby_atmos_unavailable">このデバイスは Atmos を再生できないため、通常バージョンで再生されます</string>
 
-    <string name="player_theme">プレーヤーのテーマ</string>
-    <string name="player_theme_default">デフォルト</string>
-    <string name="player_theme_legacy">従来</string>
-    <string name="player_theme_simple">シンプル</string>
-    <string name="player_theme_default_subtitle">カバーの色がその下へと続きます</string>
-    <string name="player_theme_simple_subtitle">ぼかしたカバーをプレーヤー全体の背景に表示します</string>
 
-    <string name="player_theme_legacy_subtitle">v1.5 のプレーヤー背面の流れるカラー アニメーションを復元します</string>
 
     <string name="liquid_glass">リキッド グラス</string>
 
@@ -1421,10 +1398,6 @@
     <string name="download_addon_needs_lossless_output">%1$sは有線、USB、またはLDACクラスのヘッドホンが接続されているときのみ音楽を提供します。接続されるまでダウンロードでは使用されないため、曲は他のソースから保存されます。</string>
     <string name="show_listen_together_button">「一緒に聴く」ボタンを表示</string>
     <string name="show_listen_together_button_subtitle">オフにすると、プレーヤーの歌詞と再生キューの間にはオーディオ出力ボタンだけが表示されます</string>
-    <string name="font">フォント</string>
-    <string name="font_default">デフォルト</string>
-    <string name="font_legacy">従来</string>
-    <string name="font_footer">「従来」では、Apple Music に合わせる前にアプリで使われていた、太めで詰まった書体に戻します。</string>
     <string name="bit_perfect_output">ビットパーフェクト出力</string>
     <string name="bit_perfect_bypassed_footer">ビットパーフェクト出力の準備ができているため、淡色表示の設定はバイパスされ、Dolby Atmos 版はリクエストされません。DAC を取り外すかモードをオフにすると、再び機能します。</string>
     <string name="bit_perfect_sheet_warning">トラックを変更せずに DAC に送ります。イコライザー、音量の正規化、クロスフェード、オートミックス、再生速度、BitChord の音量はバイパスされます。</string>
@@ -1471,70 +1444,6 @@
     <string name="queue_selected_count">%1$d件選択</string>
     <string name="queue_playlist_added">%2$d曲中%1$d曲を追加しました</string>
     <string name="queue_playlist_partial">%1$s（非対応 %2$d、追加済み %3$d、失敗 %4$d）</string>
-    <!-- Google Drive backup (DriveBackupScreen) -->
-    <string name="drive_backup_title">Google ドライブにバックアップ</string>
-    <string name="drive_backup_unavailable">Google ドライブへのバックアップには Google Play 開発者サービスが必要ですが、このデバイスにはありません。</string>
-    <string name="drive_backup_never">なし</string>
-    <string name="drive_restore_failed">復元に失敗しました: %1$s</string>
-    <string name="drive_account_header">Google アカウント</string>
-    <string name="drive_connect_failed">接続できませんでした: %1$s</string>
-    <string name="drive_connect">Google ドライブを接続</string>
-    <string name="drive_connect_subtitle">バックアップ先にするこのスマートフォンのアカウントを選択</string>
-    <string name="drive_sign_in_again_subtitle">Google ドライブへのアクセスが削除されました。バックアップを続けるには再度ログインしてください。</string>
-    <string name="drive_sign_in_again">ログイン</string>
-    <string name="drive_restore_header">復元</string>
-    <string name="drive_backup_footer">バックアップは Google ドライブ内の非表示のアプリフォルダに保存され、ドライブの容量を使用します。パスワードやログイン情報は含まれません。削除するには、ドライブ → 設定 → アプリの管理 を開きます。</string>
-    <string name="drive_restore_connect_first">先に Google アカウントを接続してください</string>
-    <string name="drive_restore_action">復元</string>
-    <string name="drive_disconnect_confirm_title">Google ドライブの接続を解除しますか？</string>
-    <string name="drive_backup_restoring">復元中…</string>
-    <string name="drive_frequency_daily">毎日</string>
-    <string name="drive_frequency_weekly">毎週</string>
-    <string name="drive_frequency_monthly">毎月</string>
-    <!-- Google Drive sync across devices (DriveBackupScreen, DriveDevicesScreen) -->
-    <string name="drive_auto_sync_header">自動同期</string>
-    <string name="drive_auto_sync_footer">電池残量が少なくないとき、このスマートフォンはバックグラウンドで自分の再生履歴をアップロードし、他のデバイスの履歴をダウンロードします。手動の同期もスケジュールに含まれます。</string>
-    <string name="drive_choose_device">このスマートフォンのデバイスを選択</string>
-    <string name="drive_choose_device_subtitle">新しいデバイスとしてバックアップするか、ドライブにあるデバイスとして復元します</string>
-    <string name="drive_device_not_set">デバイスを選択</string>
-    <string name="drive_device_synced">%1$s に同期</string>
-    <string name="drive_devices_checking">デバイスを検索中…</string>
-    <string name="drive_devices_failed">デバイスを読み込めませんでした: %1$s</string>
-    <string name="drive_devices_footer">すべてのデバイスの再生履歴が Replay で合算されます。デバイスをタップするとそのバックアップを削除できます。</string>
-    <string name="drive_devices_header">デバイス</string>
-    <string name="drive_devices_none">このアカウントにはまだデバイスがありません</string>
-    <string name="drive_devices_none_other">このアカウントには他のデバイスがまだありません</string>
-    <string name="drive_devices_title">バックアップまたは復元</string>
-    <string name="drive_forked_notice">別のスマートフォンがこのデバイスとして復元されたため、このスマートフォンは %1$s として同期されるようになりました。</string>
-    <string name="drive_new_device">新しいデバイスとしてバックアップ</string>
-    <string name="drive_new_device_footer">このスマートフォンの再生履歴は独自のデバイスとして保持され、他のデバイスの履歴が Replay で合算されます。</string>
-    <string name="drive_remove_confirm_title">%1$s のバックアップを削除しますか？</string>
-    <string name="drive_remove_confirm_body">バックアップが Google ドライブから削除され、すべてのデバイスの Replay からその再生履歴が消えます。元に戻すことはできません。</string>
-    <string name="drive_delete_mine_body">このスマートフォンのバックアップが Google ドライブから削除され、自動同期がオフになります。このスマートフォンの Replay はすべて残り、「今すぐ同期」で新しいバックアップを開始できます。</string>
-    <string name="drive_rename">名前を変更</string>
-    <string name="drive_rename_title">このスマートフォンの名前を変更</string>
-    <string name="drive_rename_message">他のデバイスではこのスマートフォンがこの名前で表示されます。</string>
-    <string name="drive_restore_as_done">%1$s として同期中 · %2$s</string>
-    <string name="drive_restore_as_footer">このスマートフォンは選んだデバイスになり、その再生履歴と設定がこのスマートフォンのものに置き換わります。</string>
-    <string name="drive_restore_as_header">復元するデバイス</string>
-    <string name="drive_restore_as_subtitle">引き継ぐデバイスをドライブから選択</string>
-    <string name="drive_restore_as_title">別のデバイスとして復元</string>
-    <string name="drive_sync_done">たった今同期しました</string>
-    <string name="drive_sync_downloading">%1$s からダウンロード中 · %3$d 件中 %2$d 件</string>
-    <string name="drive_sync_failed">同期に失敗しました: %1$s</string>
-    <string name="drive_sync_last">前回の同期</string>
-    <string name="drive_sync_now">今すぐ同期</string>
-    <string name="drive_sync_preparing">同期を準備中…</string>
-    <string name="drive_sync_uploading">%2$d か月中 %1$d か月目をアップロード中</string>
-    <string name="drive_this_phone">このスマートフォン</string>
-    <string name="drive_this_phone_header">このスマートフォン</string>
-    <string name="drive_this_phone_subtitle">このスマートフォンのバックアップ先デバイス</string>
-    <string name="drive_restore_confirm_title">%1$s として復元しますか？</string>
-    <string name="drive_restore_confirm_body">このスマートフォンは %1$s になります。その再生履歴と設定がこのスマートフォンのものに置き換わり、今後は %1$s として同期されます。ログイン情報は含まれません。</string>
-    <string name="drive_disconnect_confirm_body">同期は停止します。ドライブにあるデータは残り、再接続するまでこのスマートフォンの Replay から他のデバイスの再生履歴が除かれます。</string>
-    <string name="drive_backup_row_subtitle">Replay をすべてのデバイスでバックアップ・同期</string>
-    <string name="drive_over_cellular">モバイルデータで同期</string>
-    <string name="drive_over_cellular_subtitle">オフの場合、自動同期は Wi-Fi 接続を待ちます</string>
     <string name="automix_art_transition">アートワークのトランジション</string>
     <string name="automix_art_transition_subtitle">AutoMix中に曲と曲の間でカバーアートを滑らかに切り替えます。</string>
     <string name="automix_mini_art_transition">ミニプレーヤーのアートトランジション</string>

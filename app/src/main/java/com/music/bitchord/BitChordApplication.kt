@@ -153,9 +153,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             AppSettings.setDownloadLikedSongs(false)
             PlaylistSync.cancel(this)
         }
-        // Before anything could run a scheduled backup: its worker reads the
-        // account and the schedule this loads.
-        com.music.bitchord.data.backup.DriveBackup.init(this)
         backgroundInit.join()
         // Offline packages no record points at are reclaimed away from the
         // startup path: a save interrupted by process death, or a re-download

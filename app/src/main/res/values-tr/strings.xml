@@ -166,12 +166,6 @@
     <string name="replay">Replay</string>
     <string name="replay_subtitle">En çok dinlediğin şarkılar, sanatçılar, albümler ve türler</string>
     <string name="work_out_genres">Türleri belirle</string>
-    <string name="export_data">Verileri dışa aktar</string>
-    <string name="export_data_subtitle">Ayarlar ve dinleme geçmişi, tek bir JSON dosyası olarak</string>
-    <string name="import_data">Verileri içe aktar</string>
-    <string name="import_data_subtitle">Bu cihazdaki ayarları ve geçmişi değiştirir</string>
-    <string name="import_backup_title">Bir yedek içe aktarılsın mı?</string>
-    <string name="choose_file">Dosya seç</string>
     <string name="top_artists">En çok dinlenen sanatçılar</string>
     <string name="top_albums">En çok dinlenen albümler</string>
     <string name="top_genres">En çok dinlenen türler</string>
@@ -206,7 +200,6 @@
     <string name="playback">Oynatma</string>
     <string name="appearance">Görünüm</string>
     <string name="storage">Depolama</string>
-    <string name="your_data">Yedekleme ve Geri Yükleme</string>
     <string name="miscellaneous">Diğer</string>
     <string name="lossless_hq_audio">Kayıpsız / Yüksek Kaliteli Ses</string>
     <string name="on_wifi">Wi-Fi\'de</string>
@@ -701,19 +694,9 @@
     <string name="replay_genres_disabled_subtitle">Bu kapalıyken Replay tür grafiği gizli kalır</string>
     <string name="swipe_plays_next">Bir şarkıyı kaydırmak onu sonraki olarak çalar</string>
     <string name="swipe_adds_to_queue">Kapalıyken kaydırmak şarkıyı sıranın sonuna ekler</string>
-    <string name="import_backup_warning">Bu, dosyanın içeriğiyle bu cihazın ayarlarını ve dinleme geçmişini değiştirir. Korumak istiyorsan önce mevcut verileri dışa aktar.</string>
     <string name="youtube_music_account">YouTube Music hesabı</string>
     <string name="tap_to_sign_in_google">Google ile giriş yapmak için dokun</string>
-    <string name="export_succeeded">Ayarlar ve %1$s dışa aktarıldı</string>
-    <string name="export_failed">Dışa aktarma başarısız: %1$s</string>
-    <string name="import_succeeded">v%2$s\'den %1$s içe aktarıldı</string>
-    <string name="import_failed">İçe aktarma başarısız: %1$s</string>
     <string name="unknown_error">bilinmeyen hata</string>
-    <string name="no_listening_history">dinleme geçmişi yok</string>
-    <plurals name="listening_month_count">
-        <item quantity="one">%1$d aylık dinleme</item>
-        <item quantity="other">%1$d aylık dinleme</item>
-    </plurals>
     <string name="no_local_albums">Burada henüz bir albüme veya çalma listesine ait bir şey yok. Tam bir albüm veya çalma listesi indir, burada görünecek.</string>
     <string name="play_your_replay">Replay\'ini çal</string>
     <string name="counted_on_device_with_bitchord">Bu cihazda BitChord ile sayıldı</string>
@@ -878,14 +861,7 @@
     <string name="playlist_sync_done_title">%1$s listesine eklendi: %2$d</string>
     <string name="playlist_updates_channel">Çalma listesi güncellemeleri</string>
 
-    <string name="player_theme">Oynatıcı teması</string>
-    <string name="player_theme_default">Varsayılan</string>
-    <string name="player_theme_legacy">Eski</string>
-    <string name="player_theme_simple">Sade</string>
-    <string name="player_theme_default_subtitle">Kapağın renkleri altında devam eder</string>
-    <string name="player_theme_simple_subtitle">Tüm oynatıcının arkasında bulanık kapak</string>
 
-    <string name="player_theme_legacy_subtitle">v1.5\'teki oynatıcı arkasındaki akıcı renk geçişlerini geri getirir</string>
 
     <string name="lyrics_debug_logs">Şarkı sözü hata ayıklama günlükleri</string>
 
@@ -1400,10 +1376,6 @@
     <string name="download_addon_needs_lossless_output">%1$s yalnızca kablolu, USB veya LDAC sınıfı kulaklık bağlıyken müzik sunar. Biri bağlanana kadar indirmeler onu atlar, bu yüzden şarkılarınız diğer kaynaklarınızdan kaydediliyor.</string>
     <string name="show_listen_together_button">Birlikte dinle düğmesini göster</string>
     <string name="show_listen_together_button_subtitle">Kapalıyken oynatıcı, şarkı sözleri ile sıra arasında yalnızca ses çıkışı düğmesini gösterir</string>
-    <string name="font">Yazı tipi</string>
-    <string name="font_default">Varsayılan</string>
-    <string name="font_legacy">Eski</string>
-    <string name="font_footer">Eski, uygulamanın Apple Music\'e uyarlanmadan önce kullandığı daha kalın ve sıkı yazı tipini geri getirir.</string>
     <string name="bit_perfect_output">Bit-perfect çıkış</string>
     <string name="bit_perfect_bypassed_footer">Bit-perfect çıkış hazır, bu nedenle soluk ayarlar atlanır ve Dolby Atmos sürümleri istenmez. DAC çıkarıldığında veya mod kapatıldığında yeniden çalışırlar.</string>
     <string name="bit_perfect_sheet_warning">Parçayı DAC\'a değiştirmeden gönderir. Ekolayzır, ses yüksekliği normalleştirme, çapraz geçiş, Automix, çalma hızı ve BitChord\'un ses düzeyi atlanır.</string>
@@ -1451,70 +1423,6 @@
     <string name="queue_selected_count">%1$d seçildi</string>
     <string name="queue_playlist_added">%2$d şarkıdan %1$d tanesi eklendi</string>
     <string name="queue_playlist_partial">%1$s (%2$d uyumsuz, %3$d zaten var, %4$d başarısız)</string>
-    <!-- Google Drive backup (DriveBackupScreen) -->
-    <string name="drive_backup_title">Google Drive yedeği</string>
-    <string name="drive_backup_unavailable">Google Drive yedeği için bu cihazda bulunmayan Google Play Hizmetleri gerekir.</string>
-    <string name="drive_backup_never">Hiç</string>
-    <string name="drive_restore_failed">Geri yükleme başarısız: %1$s</string>
-    <string name="drive_account_header">Google hesabı</string>
-    <string name="drive_connect_failed">Bağlanılamadı: %1$s</string>
-    <string name="drive_connect">Google Drive\'ı bağla</string>
-    <string name="drive_connect_subtitle">Yedekleme için bu telefondaki bir hesabı seçin</string>
-    <string name="drive_sign_in_again_subtitle">Google Drive erişimi kaldırıldı. Yedeklemeye devam etmek için tekrar oturum açın.</string>
-    <string name="drive_sign_in_again">Oturum aç</string>
-    <string name="drive_restore_header">Geri yükle</string>
-    <string name="drive_backup_footer">Yedekler Google Drive\'ınızdaki gizli bir uygulama klasöründe tutulur ve Drive depolama alanınızdan düşer. Şifreler ve oturum bilgileri asla dahil edilmez. Silmek için Drive → Ayarlar → Uygulamaları yönet\'i açın.</string>
-    <string name="drive_restore_connect_first">Önce bir Google hesabı bağlayın</string>
-    <string name="drive_restore_action">Geri yükle</string>
-    <string name="drive_disconnect_confirm_title">Google Drive bağlantısı kesilsin mi?</string>
-    <string name="drive_backup_restoring">Geri yükleniyor…</string>
-    <string name="drive_frequency_daily">Günlük</string>
-    <string name="drive_frequency_weekly">Haftalık</string>
-    <string name="drive_frequency_monthly">Aylık</string>
-    <!-- Google Drive sync across devices (DriveBackupScreen, DriveDevicesScreen) -->
-    <string name="drive_auto_sync_header">Otomatik eşitleme</string>
-    <string name="drive_auto_sync_footer">Bu telefon, pil düşük değilken arka planda kendi dinleme geçmişini yükler ve diğer cihazlarınızınkini indirir. Elle başlatılan bir eşitleme de zamanlamaya sayılır.</string>
-    <string name="drive_choose_device">Bu telefonun cihazını seçin</string>
-    <string name="drive_choose_device_subtitle">Yeni cihaz olarak yedekleyin ya da Drive\'daki bir cihaz olarak geri yükleyin</string>
-    <string name="drive_device_not_set">Cihaz seç</string>
-    <string name="drive_device_synced">%1$s tarihinde eşitlendi</string>
-    <string name="drive_devices_checking">Cihazlar aranıyor…</string>
-    <string name="drive_devices_failed">Cihazlar yüklenemedi: %1$s</string>
-    <string name="drive_devices_footer">Tüm cihazlardaki dinlemeler Replay\'de toplanır. Yedeğini silmek için bir cihaza dokunun.</string>
-    <string name="drive_devices_header">Cihazlar</string>
-    <string name="drive_devices_none">Bu hesapta henüz cihaz yok</string>
-    <string name="drive_devices_none_other">Bu hesapta henüz başka cihaz yok</string>
-    <string name="drive_devices_title">Şu cihaz olarak yedekle veya geri yükle</string>
-    <string name="drive_forked_notice">Başka bir telefon bu cihaz olarak geri yüklendi, bu yüzden bu telefon artık %1$s olarak eşitleniyor.</string>
-    <string name="drive_new_device">Yeni cihaz olarak yedekle</string>
-    <string name="drive_new_device_footer">Bu telefonun dinlemeleri kendi cihazı olarak kalır. Diğer cihazlarınızın dinlemeleri Replay\'de bunlara eklenir.</string>
-    <string name="drive_remove_confirm_title">%1$s yedeği silinsin mi?</string>
-    <string name="drive_remove_confirm_body">Yedeği Google Drive\'dan silinir ve dinlemeleri tüm cihazlarınızda Replay\'den çıkar. Bu işlem geri alınamaz.</string>
-    <string name="drive_delete_mine_body">Bu telefonun yedeği Google Drive\'dan silinir ve otomatik senkronizasyon kapatılır. Bu telefondaki Replay her şeyi korur; Şimdi eşitle yeni bir yedek başlatır.</string>
-    <string name="drive_rename">Yeniden adlandır</string>
-    <string name="drive_rename_title">Bu telefonu yeniden adlandır</string>
-    <string name="drive_rename_message">Diğer cihazlarınız bu telefonu bu adla gösterir.</string>
-    <string name="drive_restore_as_done">Artık %1$s olarak eşitleniyor · %2$s</string>
-    <string name="drive_restore_as_footer">Bu telefon seçtiğiniz cihaz olur: onun dinleme geçmişi ve ayarları bu telefonunkilerin yerini alır.</string>
-    <string name="drive_restore_as_header">Şu cihaz olarak geri yükle</string>
-    <string name="drive_restore_as_subtitle">Devam etmek için Drive\'ınızdan bir cihaz seçin</string>
-    <string name="drive_restore_as_title">Başka bir cihaz olarak geri yükle</string>
-    <string name="drive_sync_done">Az önce eşitlendi</string>
-    <string name="drive_sync_downloading">%1$s cihazından indiriliyor · %2$d / %3$d</string>
-    <string name="drive_sync_failed">Eşitleme başarısız: %1$s</string>
-    <string name="drive_sync_last">Son eşitleme</string>
-    <string name="drive_sync_now">Şimdi eşitle</string>
-    <string name="drive_sync_preparing">Eşitleme hazırlanıyor…</string>
-    <string name="drive_sync_uploading">%1$d / %2$d ay yükleniyor</string>
-    <string name="drive_this_phone">Bu telefon</string>
-    <string name="drive_this_phone_header">Bu telefon</string>
-    <string name="drive_this_phone_subtitle">Bu telefonun yedeklendiği cihaz</string>
-    <string name="drive_restore_confirm_title">%1$s olarak geri yüklensin mi?</string>
-    <string name="drive_restore_confirm_body">Bu telefon %1$s olur. Onun dinleme geçmişi ve ayarları bu telefonunkilerin yerini alır ve bundan sonra bu telefon %1$s olarak eşitlenir. Oturum bilgileri dahil değildir.</string>
-    <string name="drive_disconnect_confirm_body">Eşitleme durur. Drive\'ınızdaki her şey korunur ve yeniden bağlanana kadar diğer cihazlarınızın dinlemeleri bu telefonda Replay\'den çıkarılır.</string>
-    <string name="drive_backup_row_subtitle">Replay\'i tüm cihazlarınızda yedekleyin ve eşitleyin</string>
-    <string name="drive_over_cellular">Mobil veriyle eşitle</string>
-    <string name="drive_over_cellular_subtitle">Kapalıyken otomatik eşitlemeler Wi-Fi\'ı bekler</string>
     <string name="automix_art_transition">Kapak geçişi</string>
     <string name="automix_art_transition_subtitle">AutoMix sırasında parçalar arasında kapakları yumuşakça geçiştirir.</string>
     <string name="automix_mini_art_transition">Mini oynatıcı kapak geçişi</string>

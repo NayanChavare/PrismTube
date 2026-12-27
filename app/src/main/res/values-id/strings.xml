@@ -148,12 +148,6 @@
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Lagu, artis, album, dan genre teratas Anda</string>
     <string name="work_out_genres">Hitung genre</string>
-    <string name="export_data">Ekspor data</string>
-    <string name="export_data_subtitle">Pengaturan dan riwayat mendengarkan, sebagai satu file JSON</string>
-    <string name="import_data">Impor data</string>
-    <string name="import_data_subtitle">Mengganti pengaturan dan riwayat di perangkat ini</string>
-    <string name="import_backup_title">Impor cadangan?</string>
-    <string name="choose_file">Pilih file</string>
     <string name="top_artists">Artis teratas</string>
     <string name="top_albums">Album teratas</string>
     <string name="top_genres">Genre teratas</string>
@@ -188,7 +182,6 @@
     <string name="playback">Pemutaran</string>
     <string name="appearance">Tampilan</string>
     <string name="storage">Penyimpanan</string>
-    <string name="your_data">Cadangkan dan Pulihkan</string>
     <string name="miscellaneous">Lainnya</string>
     <string name="lossless_hq_audio">Audio Lossless / HQ</string>
     <string name="on_wifi">Saat Wi-Fi</string>
@@ -652,18 +645,9 @@
     <string name="replay_genres_disabled_subtitle">Grafik genre Replay tetap tersembunyi selama ini nonaktif</string>
     <string name="swipe_plays_next">Menggeser lagu memutarnya berikutnya</string>
     <string name="swipe_adds_to_queue">Saat dinonaktifkan, menggeser menambahkan lagu ke akhir antrean</string>
-    <string name="import_backup_warning">Ini akan mengganti pengaturan dan riwayat mendengarkan perangkat ini dengan isi file tersebut. Ekspor data saat ini terlebih dahulu jika ingin menyimpannya.</string>
     <string name="youtube_music_account">Akun YouTube Music</string>
     <string name="tap_to_sign_in_google">Ketuk untuk masuk dengan Google</string>
-    <string name="export_succeeded">Berhasil mengekspor pengaturan dan %1$s</string>
-    <string name="export_failed">Ekspor gagal: %1$s</string>
-    <string name="import_succeeded">Berhasil mengimpor %1$s dari v%2$s</string>
-    <string name="import_failed">Impor gagal: %1$s</string>
     <string name="unknown_error">kesalahan tidak diketahui</string>
-    <string name="no_listening_history">tidak ada riwayat mendengarkan</string>
-    <plurals name="listening_month_count">
-        <item quantity="other">%1$d bulan mendengarkan</item>
-    </plurals>
     <string name="no_local_albums">Belum ada yang termasuk album atau playlist di sini. Unduh album atau playlist lengkap dan akan muncul di sini.</string>
     <string name="play_your_replay">Putar Replay Anda</string>
     <string name="counted_on_device_with_bitchord">Dihitung di perangkat ini dengan BitChord</string>
@@ -861,14 +845,7 @@
     <string name="playlist_sync_done_title">Ditambahkan ke %1$s: %2$d</string>
     <string name="playlist_updates_channel">Pembaruan playlist</string>
 
-    <string name="player_theme">Tema pemutar</string>
-    <string name="player_theme_default">Default</string>
-    <string name="player_theme_legacy">Lama</string>
-    <string name="player_theme_simple">Sederhana</string>
-    <string name="player_theme_default_subtitle">Warna sampul berlanjut di bawahnya</string>
-    <string name="player_theme_simple_subtitle">Sampul buram di belakang seluruh pemutar</string>
 
-    <string name="player_theme_legacy_subtitle">Kembalikan efek warna mengalir di belakang pemutar dari v1.5</string>
 
     <string name="liquid_glass">Kaca Cair</string>
 
@@ -1420,10 +1397,6 @@
     <string name="download_addon_needs_lossless_output">%1$s hanya menyajikan musik saat headphone kabel, USB, atau kelas LDAC terhubung. Unduhan melewatinya sampai ada yang terhubung, jadi lagu Anda disimpan dari sumber Anda yang lain.</string>
     <string name="show_listen_together_button">Tampilkan tombol Dengar bersama</string>
     <string name="show_listen_together_button_subtitle">Jika nonaktif, pemutar hanya menampilkan tombol output audio di antara lirik dan antrean</string>
-    <string name="font">Font</string>
-    <string name="font_default">Default</string>
-    <string name="font_legacy">Lama</string>
-    <string name="font_footer">Lama mengembalikan huruf yang lebih tebal dan rapat yang dipakai aplikasi sebelum disamakan dengan Apple Music.</string>
     <string name="bit_perfect_output">Output bit-perfect</string>
     <string name="bit_perfect_bypassed_footer">Output bit-perfect sudah siap, jadi pengaturan yang redup dilewati dan versi Dolby Atmos tidak diminta. Semuanya berfungsi lagi saat DAC dilepas atau mode dimatikan.</string>
     <string name="bit_perfect_sheet_warning">Mengirim trek ke DAC tanpa perubahan. Equalizer, normalisasi kenyaringan, crossfade, Automix, kecepatan putar, dan volume BitChord dilewati.</string>
@@ -1470,70 +1443,6 @@
     <string name="queue_selected_count">%1$d dipilih</string>
     <string name="queue_playlist_added">%1$d dari %2$d lagu ditambahkan</string>
     <string name="queue_playlist_partial">%1$s (%2$d tidak kompatibel, %3$d sudah ada, %4$d gagal)</string>
-    <!-- Google Drive backup (DriveBackupScreen) -->
-    <string name="drive_backup_title">Cadangan Google Drive</string>
-    <string name="drive_backup_unavailable">Cadangan Google Drive memerlukan layanan Google Play, yang tidak ada di perangkat ini.</string>
-    <string name="drive_backup_never">Belum pernah</string>
-    <string name="drive_restore_failed">Pemulihan gagal: %1$s</string>
-    <string name="drive_account_header">Akun Google</string>
-    <string name="drive_connect_failed">Tidak dapat terhubung: %1$s</string>
-    <string name="drive_connect">Hubungkan Google Drive</string>
-    <string name="drive_connect_subtitle">Pilih akun di ponsel ini untuk pencadangan</string>
-    <string name="drive_sign_in_again_subtitle">Akses Google Drive telah dihapus. Masuk lagi untuk terus mencadangkan.</string>
-    <string name="drive_sign_in_again">Masuk</string>
-    <string name="drive_restore_header">Pulihkan</string>
-    <string name="drive_backup_footer">Cadangan disimpan di folder aplikasi tersembunyi di Google Drive Anda dan dihitung dalam penyimpanan Drive. Kata sandi dan info masuk tidak pernah disertakan. Untuk menghapusnya, buka Drive → Setelan → Kelola aplikasi.</string>
-    <string name="drive_restore_connect_first">Hubungkan akun Google terlebih dahulu</string>
-    <string name="drive_restore_action">Pulihkan</string>
-    <string name="drive_disconnect_confirm_title">Putuskan Google Drive?</string>
-    <string name="drive_backup_restoring">Memulihkan…</string>
-    <string name="drive_frequency_daily">Harian</string>
-    <string name="drive_frequency_weekly">Mingguan</string>
-    <string name="drive_frequency_monthly">Bulanan</string>
-    <!-- Google Drive sync across devices (DriveBackupScreen, DriveDevicesScreen) -->
-    <string name="drive_auto_sync_header">Sinkronisasi otomatis</string>
-    <string name="drive_auto_sync_footer">Ponsel ini mengunggah riwayat dengarnya dan mengunduh riwayat perangkat Anda yang lain di latar belakang saat baterai tidak lemah. Sinkronisasi manual ikut dihitung dalam jadwal.</string>
-    <string name="drive_choose_device">Pilih perangkat untuk ponsel ini</string>
-    <string name="drive_choose_device_subtitle">Cadangkan sebagai perangkat baru, atau pulihkan sebagai perangkat yang sudah ada di Drive</string>
-    <string name="drive_device_not_set">Pilih perangkat</string>
-    <string name="drive_device_synced">Disinkronkan %1$s</string>
-    <string name="drive_devices_checking">Mencari perangkat…</string>
-    <string name="drive_devices_failed">Tidak dapat memuat perangkat: %1$s</string>
-    <string name="drive_devices_footer">Riwayat dengar dari setiap perangkat dijumlahkan di Replay. Ketuk perangkat untuk menghapus cadangannya.</string>
-    <string name="drive_devices_header">Perangkat</string>
-    <string name="drive_devices_none">Belum ada perangkat di akun ini</string>
-    <string name="drive_devices_none_other">Belum ada perangkat lain di akun ini</string>
-    <string name="drive_devices_title">Cadangkan atau pulihkan sebagai</string>
-    <string name="drive_forked_notice">Ponsel lain dipulihkan sebagai perangkat ini, jadi ponsel ini sekarang disinkronkan sebagai %1$s.</string>
-    <string name="drive_new_device">Cadangkan sebagai perangkat baru</string>
-    <string name="drive_new_device_footer">Riwayat dengar ponsel ini tetap menjadi perangkatnya sendiri. Riwayat perangkat Anda yang lain ditambahkan di Replay.</string>
-    <string name="drive_remove_confirm_title">Hapus cadangan %1$s?</string>
-    <string name="drive_remove_confirm_body">Cadangannya dihapus dari Google Drive dan riwayat dengarnya hilang dari Replay di semua perangkat Anda. Tindakan ini tidak dapat diurungkan.</string>
-    <string name="drive_delete_mine_body">Cadangan ponsel ini dihapus dari Google Drive dan sinkronisasi otomatis dimatikan. Replay di ponsel ini tetap menyimpan semuanya, dan Sinkronkan sekarang memulai cadangan baru.</string>
-    <string name="drive_rename">Ganti nama</string>
-    <string name="drive_rename_title">Ganti nama ponsel ini</string>
-    <string name="drive_rename_message">Perangkat Anda yang lain akan menampilkan ponsel ini dengan nama ini.</string>
-    <string name="drive_restore_as_done">Kini disinkronkan sebagai %1$s · %2$s</string>
-    <string name="drive_restore_as_footer">Ponsel ini menjadi perangkat yang Anda pilih: riwayat dengar dan pengaturannya menggantikan milik ponsel ini.</string>
-    <string name="drive_restore_as_header">Pulihkan sebagai</string>
-    <string name="drive_restore_as_subtitle">Pilih perangkat di Drive Anda untuk dilanjutkan</string>
-    <string name="drive_restore_as_title">Pulihkan sebagai perangkat lain</string>
-    <string name="drive_sync_done">Baru saja disinkronkan</string>
-    <string name="drive_sync_downloading">Mengunduh dari %1$s · %2$d dari %3$d</string>
-    <string name="drive_sync_failed">Sinkronisasi gagal: %1$s</string>
-    <string name="drive_sync_last">Sinkronisasi terakhir</string>
-    <string name="drive_sync_now">Sinkronkan sekarang</string>
-    <string name="drive_sync_preparing">Menyiapkan sinkronisasi…</string>
-    <string name="drive_sync_uploading">Mengunggah bulan %1$d dari %2$d</string>
-    <string name="drive_this_phone">Ponsel ini</string>
-    <string name="drive_this_phone_header">Ponsel ini</string>
-    <string name="drive_this_phone_subtitle">Perangkat yang digunakan ponsel ini untuk mencadangkan</string>
-    <string name="drive_restore_confirm_title">Pulihkan sebagai %1$s?</string>
-    <string name="drive_restore_confirm_body">Ponsel ini menjadi %1$s. Riwayat dengar dan pengaturannya menggantikan milik ponsel ini, dan mulai sekarang ponsel ini disinkronkan sebagai %1$s. Info masuk tidak disertakan.</string>
-    <string name="drive_disconnect_confirm_body">Sinkronisasi berhenti. Semua yang sudah ada di Drive tetap disimpan, dan riwayat perangkat Anda yang lain dihapus dari Replay di ponsel ini sampai Anda terhubung lagi.</string>
-    <string name="drive_backup_row_subtitle">Cadangkan dan sinkronkan Replay di semua perangkat Anda</string>
-    <string name="drive_over_cellular">Sinkronkan lewat data seluler</string>
-    <string name="drive_over_cellular_subtitle">Jika nonaktif, sinkronisasi otomatis menunggu Wi-Fi</string>
     <string name="automix_art_transition">Transisi sampul</string>
     <string name="automix_art_transition_subtitle">Memadukan sampul antarlagu dengan mulus selama AutoMix.</string>
     <string name="automix_mini_art_transition">Transisi sampul di pemutar mini</string>

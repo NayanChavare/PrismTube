@@ -23,12 +23,6 @@ sealed interface AppRoute {
     data object Search : AppRoute
     data object Downloads : AppRoute
 
-    /** Settings → Backup and Restore → Google Drive backup. */
-    data object DriveBackup : AppRoute
-
-    /** Google Drive backup → which device this phone backs up or restores as. */
-    data object DriveDevices : AppRoute
-
     /** One category of Settings, opened from its row on the main Settings page. */
     data class SettingsSection(val category: SettingsCategory) : AppRoute
 

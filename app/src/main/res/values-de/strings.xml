@@ -153,12 +153,6 @@
     <string name="replay">Replay</string>
     <string name="replay_subtitle">Deine meistgehörten Songs, Künstler, Alben und Genres</string>
     <string name="work_out_genres">Genres ermitteln</string>
-    <string name="export_data">Daten exportieren</string>
-    <string name="export_data_subtitle">Einstellungen und Hörverlauf als eine JSON-Datei</string>
-    <string name="import_data">Daten importieren</string>
-    <string name="import_data_subtitle">Ersetzt die Einstellungen und den Verlauf auf diesem Gerät</string>
-    <string name="import_backup_title">Backup importieren?</string>
-    <string name="choose_file">Datei auswählen</string>
     <string name="top_artists">Meistgehörte Künstler</string>
     <string name="top_albums">Meistgehörte Alben</string>
     <string name="top_genres">Meistgehörte Genres</string>
@@ -193,7 +187,6 @@
     <string name="playback">Wiedergabe</string>
     <string name="appearance">Erscheinungsbild</string>
     <string name="storage">Speicher</string>
-    <string name="your_data">Sichern und Wiederherstellen</string>
     <string name="miscellaneous">Sonstiges</string>
     <string name="lossless_hq_audio">Verlustfrei / HQ-Audio</string>
     <string name="on_wifi">Bei WLAN</string>
@@ -671,19 +664,9 @@
     <string name="replay_genres_disabled_subtitle">Das Replay-Genre-Diagramm bleibt ausgeblendet, solange dies deaktiviert ist</string>
     <string name="swipe_plays_next">Ein gewischter Song wird als Nächstes gespielt</string>
     <string name="swipe_adds_to_queue">Wenn deaktiviert, fügt Wischen den Song ans Ende der Warteschlange hinzu</string>
-    <string name="import_backup_warning">Dies ersetzt die Einstellungen und den Hörverlauf dieses Geräts durch den Inhalt der Datei. Exportiere zuerst die aktuellen Daten, wenn du sie behalten möchtest.</string>
     <string name="youtube_music_account">YouTube-Music-Konto</string>
     <string name="tap_to_sign_in_google">Tippen, um sich mit Google anzumelden</string>
-    <string name="export_succeeded">Einstellungen und %1$s exportiert</string>
-    <string name="export_failed">Export fehlgeschlagen: %1$s</string>
-    <string name="import_succeeded">%1$s von v%2$s importiert</string>
-    <string name="import_failed">Import fehlgeschlagen: %1$s</string>
     <string name="unknown_error">unbekannter Fehler</string>
-    <string name="no_listening_history">kein Hörverlauf</string>
-    <plurals name="listening_month_count">
-        <item quantity="one">%1$d Monat Hörverlauf</item>
-        <item quantity="other">%1$d Monate Hörverlauf</item>
-    </plurals>
     <string name="no_local_albums">Hier gehört noch nichts zu einem Album oder einer Playlist. Lade ein vollständiges Album oder eine Playlist herunter, dann erscheint es hier.</string>
     <string name="play_your_replay">Dein Replay abspielen</string>
     <string name="counted_on_device_with_bitchord">Auf diesem Gerät mit BitChord gezählt</string>
@@ -882,14 +865,7 @@
     <string name="playlist_sync_done_title">Zu %1$s hinzugefügt: %2$d</string>
     <string name="playlist_updates_channel">Playlist-Updates</string>
 
-    <string name="player_theme">Player-Design</string>
-    <string name="player_theme_default">Standard</string>
-    <string name="player_theme_legacy">Klassisch</string>
-    <string name="player_theme_simple">Einfach</string>
-    <string name="player_theme_default_subtitle">Die Farben des Covers setzen sich darunter fort</string>
-    <string name="player_theme_simple_subtitle">Ein weich gezeichnetes Cover hinter dem gesamten Player</string>
 
-    <string name="player_theme_legacy_subtitle">Bringt die sanft fließenden Farbflecken aus v1.5 zurück</string>
 
     <string name="liquid_glass">Flüssiges Glas</string>
 
@@ -1443,10 +1419,6 @@
     <string name="download_addon_needs_lossless_output">%1$s liefert Musik nur, solange kabelgebundene, USB- oder LDAC-Kopfhörer verbunden sind. Downloads überspringen es, bis welche verbunden sind, deshalb werden deine Songs aus deinen anderen Quellen gespeichert.</string>
     <string name="show_listen_together_button">Schaltfläche „Gemeinsam hören“ anzeigen</string>
     <string name="show_listen_together_button_subtitle">Wenn aus, zeigt der Player zwischen Liedtexten und Warteschlange nur die Schaltfläche für die Audioausgabe</string>
-    <string name="font">Schriftart</string>
-    <string name="font_default">Standard</string>
-    <string name="font_legacy">Klassisch</string>
-    <string name="font_footer">„Klassisch“ bringt die kräftigere, engere Schrift zurück, die die App verwendete, bevor sie an Apple Music angepasst wurde.</string>
     <string name="bit_perfect_output">Bit-perfekte Ausgabe</string>
     <string name="bit_perfect_bypassed_footer">Die bit-perfekte Ausgabe ist bereit, daher werden die ausgegrauten Einstellungen umgangen und keine Dolby-Atmos-Versionen angefordert. Sie funktionieren wieder, wenn der DAC getrennt oder der Modus ausgeschaltet wird.</string>
     <string name="bit_perfect_sheet_warning">Sendet den Titel unverändert an den DAC. Equalizer, Lautstärkenormalisierung, Überblendung, Automix, Wiedergabegeschwindigkeit und die Lautstärke von BitChord werden umgangen.</string>
@@ -1494,70 +1466,6 @@
     <string name="queue_selected_count">%1$d ausgewählt</string>
     <string name="queue_playlist_added">%1$d von %2$d Songs hinzugefügt</string>
     <string name="queue_playlist_partial">%1$s (%2$d nicht kompatibel, %3$d bereits vorhanden, %4$d fehlgeschlagen)</string>
-    <!-- Google Drive backup (DriveBackupScreen) -->
-    <string name="drive_backup_title">Google Drive-Sicherung</string>
-    <string name="drive_backup_unavailable">Die Google Drive-Sicherung benötigt Google Play-Dienste, die auf diesem Gerät fehlen.</string>
-    <string name="drive_backup_never">Nie</string>
-    <string name="drive_restore_failed">Wiederherstellung fehlgeschlagen: %1$s</string>
-    <string name="drive_account_header">Google-Konto</string>
-    <string name="drive_connect_failed">Verbindung fehlgeschlagen: %1$s</string>
-    <string name="drive_connect">Google Drive verbinden</string>
-    <string name="drive_connect_subtitle">Wähle ein Konto auf diesem Telefon für die Sicherung</string>
-    <string name="drive_sign_in_again_subtitle">Der Zugriff auf Google Drive wurde entfernt. Melde dich erneut an, um weiter zu sichern.</string>
-    <string name="drive_sign_in_again">Anmelden</string>
-    <string name="drive_restore_header">Wiederherstellen</string>
-    <string name="drive_backup_footer">Sicherungen liegen in einem versteckten App-Ordner in deinem Google Drive und zählen zu deinem Drive-Speicher. Passwörter und Anmeldungen sind nie enthalten. Zum Löschen öffne Drive → Einstellungen → Apps verwalten.</string>
-    <string name="drive_restore_connect_first">Verbinde zuerst ein Google-Konto</string>
-    <string name="drive_restore_action">Wiederherstellen</string>
-    <string name="drive_disconnect_confirm_title">Google Drive trennen?</string>
-    <string name="drive_backup_restoring">Wird wiederhergestellt…</string>
-    <string name="drive_frequency_daily">Täglich</string>
-    <string name="drive_frequency_weekly">Wöchentlich</string>
-    <string name="drive_frequency_monthly">Monatlich</string>
-    <!-- Google Drive sync across devices (DriveBackupScreen, DriveDevicesScreen) -->
-    <string name="drive_auto_sync_header">Automatische Synchronisierung</string>
-    <string name="drive_auto_sync_footer">Dieses Telefon lädt seinen Hörverlauf hoch und den deiner anderen Geräte herunter – im Hintergrund, solange der Akku nicht schwach ist. Eine manuelle Synchronisierung zählt für den Zeitplan mit.</string>
-    <string name="drive_choose_device">Gerät für dieses Telefon wählen</string>
-    <string name="drive_choose_device_subtitle">Als neues Gerät sichern oder als ein Gerät aus Drive wiederherstellen</string>
-    <string name="drive_device_not_set">Gerät wählen</string>
-    <string name="drive_device_synced">Synchronisiert: %1$s</string>
-    <string name="drive_devices_checking">Suche nach Geräten…</string>
-    <string name="drive_devices_failed">Geräte konnten nicht geladen werden: %1$s</string>
-    <string name="drive_devices_footer">Der Hörverlauf aller Geräte wird in Replay zusammengezählt. Tippe auf ein Gerät, um seine Sicherung zu löschen.</string>
-    <string name="drive_devices_header">Geräte</string>
-    <string name="drive_devices_none">Noch keine Geräte in diesem Konto</string>
-    <string name="drive_devices_none_other">Noch keine anderen Geräte in diesem Konto</string>
-    <string name="drive_devices_title">Sichern oder wiederherstellen als</string>
-    <string name="drive_forked_notice">Ein anderes Telefon wurde als dieses Gerät wiederhergestellt, daher synchronisiert dieses Telefon jetzt als %1$s.</string>
-    <string name="drive_new_device">Als neues Gerät sichern</string>
-    <string name="drive_new_device_footer">Der Hörverlauf dieses Telefons bleibt ein eigenes Gerät. Der Hörverlauf deiner anderen Geräte wird in Replay dazugezählt.</string>
-    <string name="drive_remove_confirm_title">Sicherung von %1$s löschen?</string>
-    <string name="drive_remove_confirm_body">Die Sicherung wird aus Google Drive gelöscht und der Hörverlauf verschwindet auf all deinen Geräten aus Replay. Das kann nicht rückgängig gemacht werden.</string>
-    <string name="drive_delete_mine_body">Die Sicherung dieses Telefons wird aus Google Drive gelöscht und die automatische Synchronisierung ausgeschaltet. Replay auf diesem Telefon behält alles, und „Jetzt synchronisieren“ startet eine neue Sicherung.</string>
-    <string name="drive_rename">Umbenennen</string>
-    <string name="drive_rename_title">Dieses Telefon umbenennen</string>
-    <string name="drive_rename_message">Deine anderen Geräte zeigen dieses Telefon unter diesem Namen.</string>
-    <string name="drive_restore_as_done">Synchronisiert jetzt als %1$s · %2$s</string>
-    <string name="drive_restore_as_footer">Dieses Telefon wird zum gewählten Gerät: Dessen Hörverlauf und Einstellungen ersetzen die dieses Telefons.</string>
-    <string name="drive_restore_as_header">Wiederherstellen als</string>
-    <string name="drive_restore_as_subtitle">Wähle ein Gerät aus deinem Drive, als das du weitermachst</string>
-    <string name="drive_restore_as_title">Als anderes Gerät wiederherstellen</string>
-    <string name="drive_sync_done">Gerade synchronisiert</string>
-    <string name="drive_sync_downloading">Wird von %1$s heruntergeladen · %2$d von %3$d</string>
-    <string name="drive_sync_failed">Synchronisierung fehlgeschlagen: %1$s</string>
-    <string name="drive_sync_last">Letzte Synchronisierung</string>
-    <string name="drive_sync_now">Jetzt synchronisieren</string>
-    <string name="drive_sync_preparing">Synchronisierung wird vorbereitet…</string>
-    <string name="drive_sync_uploading">Monat %1$d von %2$d wird hochgeladen</string>
-    <string name="drive_this_phone">Dieses Telefon</string>
-    <string name="drive_this_phone_header">Dieses Telefon</string>
-    <string name="drive_this_phone_subtitle">Das Gerät, als das dieses Telefon sichert</string>
-    <string name="drive_restore_confirm_title">Als %1$s wiederherstellen?</string>
-    <string name="drive_restore_confirm_body">Dieses Telefon wird zu %1$s. Dessen Hörverlauf und Einstellungen ersetzen die dieses Telefons, und ab jetzt synchronisiert es als %1$s. Anmeldungen sind nicht enthalten.</string>
-    <string name="drive_disconnect_confirm_body">Die Synchronisierung stoppt. Alles in deinem Drive bleibt erhalten, und der Hörverlauf deiner anderen Geräte wird auf diesem Telefon aus Replay entfernt, bis du dich erneut verbindest.</string>
-    <string name="drive_backup_row_subtitle">Replay auf all deinen Geräten sichern und synchronisieren</string>
-    <string name="drive_over_cellular">Über mobile Daten synchronisieren</string>
-    <string name="drive_over_cellular_subtitle">Wenn aus, warten automatische Synchronisierungen auf WLAN</string>
     <string name="automix_art_transition">Cover-Übergang</string>
     <string name="automix_art_transition_subtitle">Blendet Cover während AutoMix sanft zwischen Titeln über.</string>
     <string name="automix_mini_art_transition">Cover-Übergang im Mini-Player</string>

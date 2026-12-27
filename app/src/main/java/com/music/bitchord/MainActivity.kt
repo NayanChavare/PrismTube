@@ -178,10 +178,6 @@ import com.music.bitchord.ui.components.LocalPlayingBarsMotion
 import com.music.bitchord.ui.navigation.AppDestination
 import com.music.bitchord.ui.navigation.AppRoute
 import com.music.bitchord.ui.screens.SettingsChoicePage
-import com.music.bitchord.ui.screens.DriveBackupScreen
-import com.music.bitchord.ui.screens.DriveDevicesScreen
-import com.music.bitchord.ui.screens.DriveBackupAlerts
-import com.music.bitchord.ui.screens.DriveBackupAlertsHost
 import com.music.bitchord.ui.screens.AccountScreen
 import com.music.bitchord.ui.screens.HistoryScreen
 import com.music.bitchord.ui.screens.SettingsScreen
@@ -379,7 +375,6 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val amoledTheme by AppSettings.amoledTheme.collectAsStateWithLifecycle()
-            val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
@@ -393,7 +388,7 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            BitChordTheme(darkTheme = darkTheme, font = appFont, amoled = amoledTheme) {
+            BitChordTheme(darkTheme = darkTheme, amoled = amoledTheme) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for BitChord, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -617,8 +612,6 @@ private fun BitChordApp(
      * signing in, or picking a channel in YouTube Music's own Accounts list.
      */
     var webSession by remember { mutableStateOf<WebSessionMode?>(null) }
-    // Google Drive backup's questions, asked in the frosted alert like the rest.
-    val driveAlerts = remember { DriveBackupAlerts() }
     var showAppLanguage by remember { mutableStateOf(false) }
     var showAccountSelector by remember { mutableStateOf(false) }
     var songActions by remember { mutableStateOf<Song?>(null) }
@@ -2342,11 +2335,7 @@ private fun BitChordApp(
                 queueNotice != null ||
                 showAccountSelector ||
                 showAppLanguage ||
-                (showUpdateDialog && onboardingComplete && updateNotice != null) ||
-                driveAlerts.disconnect ||
-                driveAlerts.remove != null ||
-                driveAlerts.restore != null ||
-                driveAlerts.renaming != null
+                (showUpdateDialog && onboardingComplete && updateNotice != null)
             )
         var rootHazeActive by remember { mutableStateOf(rootHazeNeeded) }
         LaunchedEffect(rootHazeNeeded) {
@@ -2612,20 +2601,6 @@ private fun BitChordApp(
                                 },
                                 contentPadding = listPadding,
                             )
-                        } else if (pageRoute == AppRoute.DriveBackup) {
-                            DriveBackupScreen(
-                                contentPadding = listPadding,
-                                onOpenDevices = { navigator.push(AppRoute.DriveDevices) },
-                                onConfirmDisconnect = { driveAlerts.disconnect = true },
-                                onConfirmRemove = { driveAlerts.remove = it },
-                                onRename = { driveAlerts.renaming = it },
-                            )
-                        } else if (pageRoute == AppRoute.DriveDevices) {
-                            DriveDevicesScreen(
-                                contentPadding = listPadding,
-                                onConfirmRestore = { driveAlerts.restore = it },
-                                onDone = { navigator.pop() },
-                            )
                         } else if (pageRoute is AppRoute.SettingsChoice) {
                             SettingsChoicePage(
                                 choice = pageRoute.choice,
@@ -2642,7 +2617,6 @@ private fun BitChordApp(
                                     webSession = WebSessionMode.SIGN_IN
                                 },
                                 onOpenAccount = { navigator.push(AppRoute.Account) },
-                                onDriveBackup = { navigator.push(AppRoute.DriveBackup) },
                                 onAppLanguage = { showAppLanguage = true },
                                 contentPadding = listPadding,
                                 section = (pageRoute as? AppRoute.SettingsSection)?.category,
@@ -3089,8 +3063,6 @@ private fun BitChordApp(
                         AppRoute.LikedVideos -> "Liked videos"
                         AppRoute.Search -> stringResource(R.string.search)
                         AppRoute.Account -> "Account"
-                        AppRoute.DriveBackup -> stringResource(R.string.drive_backup_title)
-                        AppRoute.DriveDevices -> stringResource(R.string.drive_devices_title)
                         AppRoute.Settings -> stringResource(R.string.settings)
                         is AppRoute.SettingsSection -> stringResource(route.category.title)
                         is AppRoute.SettingsChoice -> stringResource(route.choice.title)
@@ -4227,9 +4199,6 @@ private fun BitChordApp(
         }
 
         AlertOverlays(
-            hazeState = hazeState,
-            driveAlerts = driveAlerts,
-            onRestoreStarted = { if (navigator.visibleRoute() == AppRoute.DriveDevices) navigator.pop() },
             inPip = inPip,
             pipVideoId = player.song?.videoId,
         )
@@ -5361,18 +5330,9 @@ private fun NowPlayingModalSheet(
 
 @Composable
 private fun AlertOverlays(
-    hazeState: HazeState,
-    driveAlerts: DriveBackupAlerts,
-    onRestoreStarted: () -> Unit,
     inPip: Boolean,
     pipVideoId: String?,
 ) {
-    DriveBackupAlertsHost(
-        alerts = driveAlerts,
-        hazeState = hazeState,
-        onRestoreStarted = onRestoreStarted,
-    )
-
     if (inPip && pipVideoId != null) {
         Box(
             modifier = Modifier

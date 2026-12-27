@@ -148,12 +148,6 @@
     <string name="replay">Replay</string>
     <string name="replay_subtitle">你的熱門歌曲、藝人、專輯和流派</string>
     <string name="work_out_genres">推算流派</string>
-    <string name="export_data">匯出資料</string>
-    <string name="export_data_subtitle">將設定和收聽記錄匯出為一個 JSON 檔案</string>
-    <string name="import_data">匯入資料</string>
-    <string name="import_data_subtitle">替換此裝置上的設定和記錄</string>
-    <string name="import_backup_title">要匯入備份嗎？</string>
-    <string name="choose_file">選擇檔案</string>
     <string name="top_artists">熱門藝人</string>
     <string name="top_albums">熱門專輯</string>
     <string name="top_genres">熱門流派</string>
@@ -188,7 +182,6 @@
     <string name="playback">播放</string>
     <string name="appearance">外觀</string>
     <string name="storage">儲存空間</string>
-    <string name="your_data">備份與還原</string>
     <string name="miscellaneous">其他</string>
     <string name="lossless_hq_audio">無損 / 高品質音訊</string>
     <string name="on_wifi">使用 Wi-Fi 時</string>
@@ -652,18 +645,9 @@
     <string name="replay_genres_disabled_subtitle">關閉此項時，Replay 的流派圖表將保持隱藏</string>
     <string name="swipe_plays_next">滑動歌曲後將其設為下一首播放</string>
     <string name="swipe_adds_to_queue">關閉後，滑動會將歌曲新增到播放佇列末尾</string>
-    <string name="import_backup_warning">這將用檔案中的內容替換此裝置上的設定和收聽記錄。如果想保留當前資料，請先將其匯出。</string>
     <string name="youtube_music_account">YouTube Music 賬號</string>
     <string name="tap_to_sign_in_google">點按以使用 Google 登入</string>
-    <string name="export_succeeded">已匯出設定和%1$s</string>
-    <string name="export_failed">匯出失敗：%1$s</string>
-    <string name="import_succeeded">已從 v%2$s 匯入%1$s</string>
-    <string name="import_failed">匯入失敗：%1$s</string>
     <string name="unknown_error">未知錯誤</string>
-    <string name="no_listening_history">無收聽記錄</string>
-    <plurals name="listening_month_count">
-        <item quantity="other">%1$d 個月的收聽記錄</item>
-    </plurals>
     <string name="no_local_albums">這裡還沒有任何屬於專輯或播放列表的內容。下載完整的專輯或播放列表後，它們會顯示在這裡。</string>
     <string name="play_your_replay">播放你的 Replay</string>
     <string name="counted_on_device_with_bitchord">由 BitChord 在此裝置上統計</string>
@@ -861,14 +845,7 @@
     <string name="playlist_sync_done_title">已新增至 %1$s：%2$d</string>
     <string name="playlist_updates_channel">播放清單更新</string>
 
-    <string name="player_theme">播放器主題</string>
-    <string name="player_theme_default">預設</string>
-    <string name="player_theme_legacy">舊版</string>
-    <string name="player_theme_simple">簡潔</string>
-    <string name="player_theme_default_subtitle">封面的色彩向下延伸</string>
-    <string name="player_theme_simple_subtitle">在整個播放器背後顯示模糊的封面</string>
 
-    <string name="player_theme_legacy_subtitle">恢復 v1.5 中播放器背後的流動色塊效果</string>
 
     <string name="liquid_glass">液態玻璃 （Liquid Glass）</string>
 
@@ -1413,10 +1390,6 @@
     <string name="find_your_mood">尋找你的心情</string>
     <string name="show_listen_together_button">顯示「一起聽」按鈕</string>
     <string name="show_listen_together_button_subtitle">關閉後，播放器在歌詞和播放佇列之間只顯示音訊輸出按鈕</string>
-    <string name="font">字型</string>
-    <string name="font_default">預設</string>
-    <string name="font_legacy">舊版</string>
-    <string name="font_footer">舊版會恢復應用程式在配合 Apple Music 之前使用的較粗、較緊湊的字型。</string>
     <string name="bit_perfect_output">位元完美輸出</string>
     <string name="bit_perfect_bypassed_footer">位元完美輸出已就緒，因此變灰的設定會被略過，也不會要求 Dolby Atmos 版本。中斷 DAC 連線或關閉此模式後，它們會恢復運作。</string>
     <string name="bit_perfect_sheet_warning">將曲目原樣傳送到 DAC。均衡器、響度標準化、交叉淡入淡出、Automix、播放速度和 BitChord 的音量都會被略過。</string>
@@ -1470,70 +1443,6 @@
     <string name="queue_selected_count">已選擇 %1$d 項</string>
     <string name="queue_playlist_added">已新增 %1$d/%2$d 首歌曲</string>
     <string name="queue_playlist_partial">%1$s（%2$d 首不相容，%3$d 首已存在，%4$d 首失敗）</string>
-    <!-- Google Drive backup (DriveBackupScreen) -->
-    <string name="drive_backup_title">Google 雲端硬碟備份</string>
-    <string name="drive_backup_unavailable">Google 雲端硬碟備份需要 Google Play 服務，但這部裝置沒有。</string>
-    <string name="drive_backup_never">從未</string>
-    <string name="drive_restore_failed">還原失敗：%1$s</string>
-    <string name="drive_account_header">Google 帳戶</string>
-    <string name="drive_connect_failed">無法連線：%1$s</string>
-    <string name="drive_connect">連結 Google 雲端硬碟</string>
-    <string name="drive_connect_subtitle">選擇這支手機上的帳戶來備份</string>
-    <string name="drive_sign_in_again_subtitle">Google 雲端硬碟的存取權已遭移除。請重新登入以繼續備份。</string>
-    <string name="drive_sign_in_again">登入</string>
-    <string name="drive_restore_header">還原</string>
-    <string name="drive_backup_footer">備份會存放在你 Google 雲端硬碟中的隱藏應用程式資料夾，並佔用雲端硬碟儲存空間。絕不包含密碼和登入資訊。如要刪除，請開啟雲端硬碟 → 設定 → 管理應用程式。</string>
-    <string name="drive_restore_connect_first">請先連結 Google 帳戶</string>
-    <string name="drive_restore_action">還原</string>
-    <string name="drive_disconnect_confirm_title">要中斷 Google 雲端硬碟連結嗎？</string>
-    <string name="drive_backup_restoring">正在還原…</string>
-    <string name="drive_frequency_daily">每天</string>
-    <string name="drive_frequency_weekly">每週</string>
-    <string name="drive_frequency_monthly">每月</string>
-    <!-- Google Drive sync across devices (DriveBackupScreen, DriveDevicesScreen) -->
-    <string name="drive_auto_sync_header">自動同步</string>
-    <string name="drive_auto_sync_footer">在電量不低時，這支手機會在背景上傳自己的收聽記錄，並下載你其他裝置的記錄。手動同步也會計入排程。</string>
-    <string name="drive_choose_device">選擇這支手機的裝置</string>
-    <string name="drive_choose_device_subtitle">以新裝置身分備份，或還原為雲端硬碟中已有的裝置</string>
-    <string name="drive_device_not_set">選擇裝置</string>
-    <string name="drive_device_synced">同步於 %1$s</string>
-    <string name="drive_devices_checking">正在尋找裝置…</string>
-    <string name="drive_devices_failed">無法載入裝置：%1$s</string>
-    <string name="drive_devices_footer">所有裝置的收聽記錄會在 Replay 中加總。輕觸裝置即可刪除其備份。</string>
-    <string name="drive_devices_header">裝置</string>
-    <string name="drive_devices_none">這個帳戶還沒有裝置</string>
-    <string name="drive_devices_none_other">這個帳戶還沒有其他裝置</string>
-    <string name="drive_devices_title">備份或還原為</string>
-    <string name="drive_forked_notice">另一支手機已還原為這個裝置，因此這支手機現在以 %1$s 的身分同步。</string>
-    <string name="drive_new_device">以新裝置身分備份</string>
-    <string name="drive_new_device_footer">這支手機的收聽記錄會保留為獨立裝置，你其他裝置的收聽記錄會在 Replay 中一併加總。</string>
-    <string name="drive_remove_confirm_title">要刪除 %1$s 的備份嗎？</string>
-    <string name="drive_remove_confirm_body">它的備份會從 Google 雲端硬碟刪除，其收聽記錄也會從你所有裝置的 Replay 中移除。此動作無法復原。</string>
-    <string name="drive_delete_mine_body">這支手機的備份會從 Google 雲端硬碟刪除，並關閉自動同步。這支手機上的 Replay 會保留所有記錄，輕觸「立即同步」即可建立新的備份。</string>
-    <string name="drive_rename">重新命名</string>
-    <string name="drive_rename_title">重新命名這支手機</string>
-    <string name="drive_rename_message">你的其他裝置會以這個名稱顯示這支手機。</string>
-    <string name="drive_restore_as_done">現以 %1$s 的身分同步 · %2$s</string>
-    <string name="drive_restore_as_footer">這支手機會成為你選擇的裝置：該裝置的收聽記錄和設定會取代這支手機上的。</string>
-    <string name="drive_restore_as_header">還原為</string>
-    <string name="drive_restore_as_subtitle">選擇雲端硬碟中的裝置以繼續使用</string>
-    <string name="drive_restore_as_title">還原為其他裝置</string>
-    <string name="drive_sync_done">剛剛已同步</string>
-    <string name="drive_sync_downloading">正在從 %1$s 下載 · 第 %2$d 個，共 %3$d 個</string>
-    <string name="drive_sync_failed">同步失敗：%1$s</string>
-    <string name="drive_sync_last">上次同步</string>
-    <string name="drive_sync_now">立即同步</string>
-    <string name="drive_sync_preparing">正在準備同步…</string>
-    <string name="drive_sync_uploading">正在上傳第 %1$d 個月，共 %2$d 個月</string>
-    <string name="drive_this_phone">這支手機</string>
-    <string name="drive_this_phone_header">這支手機</string>
-    <string name="drive_this_phone_subtitle">這支手機備份所用的裝置</string>
-    <string name="drive_restore_confirm_title">要還原為 %1$s 嗎？</string>
-    <string name="drive_restore_confirm_body">這支手機會成為 %1$s。該裝置的收聽記錄和設定會取代這支手機上的，之後這支手機將以 %1$s 的身分同步。不包含登入資訊。</string>
-    <string name="drive_disconnect_confirm_body">同步會停止。雲端硬碟中的內容會保留，在重新連結之前，這支手機的 Replay 將不再包含你其他裝置的收聽記錄。</string>
-    <string name="drive_backup_row_subtitle">在你的所有裝置間備份並同步 Replay</string>
-    <string name="drive_over_cellular">使用行動數據同步</string>
-    <string name="drive_over_cellular_subtitle">關閉時，自動同步會等待 Wi-Fi</string>
     <string name="automix_art_transition">封面轉場</string>
     <string name="automix_art_transition_subtitle">AutoMix 期間在曲目之間平順轉換封面。</string>
     <string name="automix_mini_art_transition">迷你播放器封面轉場</string>

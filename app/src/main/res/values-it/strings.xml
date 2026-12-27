@@ -184,12 +184,6 @@
     <string name="replay">Replay</string>
     <string name="replay_subtitle">I tuoi brani, artisti, album e generi più ascoltati</string>
     <string name="work_out_genres">Rileva i generi</string>
-    <string name="export_data">Esporta dati</string>
-    <string name="export_data_subtitle">Impostazioni e cronologia di ascolto, in un unico file JSON</string>
-    <string name="import_data">Importa dati</string>
-    <string name="import_data_subtitle">Sostituisce impostazioni e cronologia su questo dispositivo</string>
-    <string name="import_backup_title">Importare un backup?</string>
-    <string name="choose_file">Scegli file</string>
     <string name="top_artists">Artisti più ascoltati</string>
     <string name="top_albums">Album più ascoltati</string>
     <string name="top_genres">Generi più ascoltati</string>
@@ -224,7 +218,6 @@
     <string name="playback">Riproduzione</string>
     <string name="appearance">Aspetto</string>
     <string name="storage">Archiviazione</string>
-    <string name="your_data">Backup e ripristino</string>
     <string name="miscellaneous">Varie</string>
     <string name="lossless_hq_audio">Audio lossless / HQ</string>
     <string name="on_wifi">Via Wi-Fi</string>
@@ -719,19 +712,9 @@
     <string name="replay_genres_disabled_subtitle">Il grafico dei generi del Replay resta nascosto finché questa opzione è disattivata</string>
     <string name="swipe_plays_next">Scorrere un brano lo riproduce come successivo</string>
     <string name="swipe_adds_to_queue">Quando disattivato, scorrere aggiunge il brano alla fine della coda</string>
-    <string name="import_backup_warning">Questo sostituisce le impostazioni e la cronologia di ascolto di questo dispositivo con il contenuto del file. Esporta prima i dati attuali se vuoi conservarli.</string>
     <string name="youtube_music_account">Account YouTube Music</string>
     <string name="tap_to_sign_in_google">Tocca per accedere con Google</string>
-    <string name="export_succeeded">Impostazioni e %1$s esportati</string>
-    <string name="export_failed">Esportazione non riuscita: %1$s</string>
-    <string name="import_succeeded">%1$s importati da v%2$s</string>
-    <string name="import_failed">Importazione non riuscita: %1$s</string>
     <string name="unknown_error">errore sconosciuto</string>
-    <string name="no_listening_history">nessuna cronologia di ascolto</string>
-    <plurals name="listening_month_count">
-        <item quantity="one">%1$d mese di ascolto</item>
-        <item quantity="other">%1$d mesi di ascolto</item>
-    </plurals>
     <string name="no_local_albums">Niente qui appartiene ancora a un album o playlist. Scarica un album o una playlist completa e apparirà qui.</string>
     <string name="play_your_replay">Riproduci il tuo Replay</string>
     <string name="counted_on_device_with_bitchord">Conteggiato su questo dispositivo con BitChord</string>
@@ -896,14 +879,7 @@
     <string name="playlist_sync_done_title">Aggiunti a %1$s: %2$d</string>
     <string name="playlist_updates_channel">Aggiornamenti playlist</string>
 
-    <string name="player_theme">Tema del lettore</string>
-    <string name="player_theme_default">Predefinito</string>
-    <string name="player_theme_legacy">Classico</string>
-    <string name="player_theme_simple">Semplice</string>
-    <string name="player_theme_default_subtitle">I colori della copertina proseguono sotto di essa</string>
-    <string name="player_theme_simple_subtitle">La copertina sfocata dietro tutto il lettore</string>
 
-    <string name="player_theme_legacy_subtitle">Ripristina le sfumature di colore animate dietro il lettore della v1.5</string>
 
     <string name="lyrics_debug_logs">Log di debug dei testi</string>
 
@@ -1382,10 +1358,6 @@
     <string name="download_addon_needs_lossless_output">%1$s fornisce musica solo con cuffie cablate, USB o di classe LDAC collegate. I download lo saltano finché non ne colleghi una, quindi i tuoi brani vengono salvati dalle altre fonti.</string>
     <string name="show_listen_together_button">Mostra il pulsante Ascoltare insieme</string>
     <string name="show_listen_together_button_subtitle">Se disattivato, il lettore mostra solo il pulsante dell\'uscita audio tra il testo e la coda</string>
-    <string name="font">Carattere</string>
-    <string name="font_default">Predefinito</string>
-    <string name="font_legacy">Classico</string>
-    <string name="font_footer">Classico riporta il carattere più marcato e compatto che l\'app usava prima di essere allineata ad Apple Music.</string>
     <string name="bit_perfect_output">Uscita bit-perfect</string>
     <string name="bit_perfect_bypassed_footer">L\'uscita bit-perfect è pronta, quindi le impostazioni in grigio vengono ignorate e le versioni Dolby Atmos non vengono richieste. Tornano a funzionare quando il DAC viene scollegato o la modalità è disattivata.</string>
     <string name="bit_perfect_sheet_warning">Invia il brano al DAC senza modifiche. Equalizzatore, normalizzazione del volume, dissolvenza incrociata, Automix, velocità di riproduzione e volume di BitChord vengono ignorati.</string>
@@ -1433,70 +1405,6 @@
     <string name="queue_selected_count">Selezionati: %1$d</string>
     <string name="queue_playlist_added">Aggiunti %1$d brani su %2$d</string>
     <string name="queue_playlist_partial">%1$s (%2$d incompatibili, %3$d già presenti, %4$d non riusciti)</string>
-    <!-- Google Drive backup (DriveBackupScreen) -->
-    <string name="drive_backup_title">Backup su Google Drive</string>
-    <string name="drive_backup_unavailable">Il backup su Google Drive richiede i servizi Google Play, non presenti su questo dispositivo.</string>
-    <string name="drive_backup_never">Mai</string>
-    <string name="drive_restore_failed">Ripristino non riuscito: %1$s</string>
-    <string name="drive_account_header">Account Google</string>
-    <string name="drive_connect_failed">Impossibile connettersi: %1$s</string>
-    <string name="drive_connect">Collega Google Drive</string>
-    <string name="drive_connect_subtitle">Scegli un account di questo telefono per il backup</string>
-    <string name="drive_sign_in_again_subtitle">L\'accesso a Google Drive è stato rimosso. Accedi di nuovo per continuare i backup.</string>
-    <string name="drive_sign_in_again">Accedi</string>
-    <string name="drive_restore_header">Ripristina</string>
-    <string name="drive_backup_footer">I backup sono conservati in una cartella dell\'app nascosta nel tuo Google Drive e occupano spazio di archiviazione. Password e accessi non sono mai inclusi. Per eliminarlo, apri Drive → Impostazioni → Gestisci app.</string>
-    <string name="drive_restore_connect_first">Collega prima un account Google</string>
-    <string name="drive_restore_action">Ripristina</string>
-    <string name="drive_disconnect_confirm_title">Scollegare Google Drive?</string>
-    <string name="drive_backup_restoring">Ripristino…</string>
-    <string name="drive_frequency_daily">Giornaliero</string>
-    <string name="drive_frequency_weekly">Settimanale</string>
-    <string name="drive_frequency_monthly">Mensile</string>
-    <!-- Google Drive sync across devices (DriveBackupScreen, DriveDevicesScreen) -->
-    <string name="drive_auto_sync_header">Sincronizzazione automatica</string>
-    <string name="drive_auto_sync_footer">Questo telefono carica la sua cronologia di ascolto e scarica quella degli altri tuoi dispositivi in background quando la batteria non è scarica. Una sincronizzazione manuale conta per la pianificazione.</string>
-    <string name="drive_choose_device">Scegli il dispositivo di questo telefono</string>
-    <string name="drive_choose_device_subtitle">Esegui il backup come nuovo dispositivo o ripristina come uno già presente su Drive</string>
-    <string name="drive_device_not_set">Scegli dispositivo</string>
-    <string name="drive_device_synced">Sincronizzato il %1$s</string>
-    <string name="drive_devices_checking">Ricerca dei dispositivi…</string>
-    <string name="drive_devices_failed">Impossibile caricare i dispositivi: %1$s</string>
-    <string name="drive_devices_footer">L\'ascolto di tutti i dispositivi si somma in Replay. Tocca un dispositivo per eliminarne il backup.</string>
-    <string name="drive_devices_header">Dispositivi</string>
-    <string name="drive_devices_none">Ancora nessun dispositivo in questo account</string>
-    <string name="drive_devices_none_other">Ancora nessun altro dispositivo in questo account</string>
-    <string name="drive_devices_title">Backup o ripristino come</string>
-    <string name="drive_forked_notice">Un altro telefono è stato ripristinato come questo dispositivo, quindi questo telefono ora si sincronizza come %1$s.</string>
-    <string name="drive_new_device">Backup come nuovo dispositivo</string>
-    <string name="drive_new_device_footer">L\'ascolto di questo telefono resta un dispositivo a sé. Quello degli altri tuoi dispositivi si aggiunge in Replay.</string>
-    <string name="drive_remove_confirm_title">Eliminare il backup di %1$s?</string>
-    <string name="drive_remove_confirm_body">Il suo backup viene eliminato da Google Drive e il suo ascolto esce da Replay su tutti i tuoi dispositivi. Non si può annullare.</string>
-    <string name="drive_delete_mine_body">Il backup di questo telefono viene eliminato da Google Drive e la sincronizzazione automatica viene disattivata. Replay su questo telefono conserva tutto, e Sincronizza ora avvia un nuovo backup.</string>
-    <string name="drive_rename">Rinomina</string>
-    <string name="drive_rename_title">Rinomina questo telefono</string>
-    <string name="drive_rename_message">Gli altri tuoi dispositivi mostreranno questo telefono con questo nome.</string>
-    <string name="drive_restore_as_done">Ora sincronizzato come %1$s · %2$s</string>
-    <string name="drive_restore_as_footer">Questo telefono diventa il dispositivo scelto: la sua cronologia di ascolto e le sue impostazioni sostituiscono quelle di questo telefono.</string>
-    <string name="drive_restore_as_header">Ripristina come</string>
-    <string name="drive_restore_as_subtitle">Scegli un dispositivo su Drive da cui continuare</string>
-    <string name="drive_restore_as_title">Ripristina come un altro dispositivo</string>
-    <string name="drive_sync_done">Sincronizzato ora</string>
-    <string name="drive_sync_downloading">Download da %1$s · %2$d di %3$d</string>
-    <string name="drive_sync_failed">Sincronizzazione non riuscita: %1$s</string>
-    <string name="drive_sync_last">Ultima sincronizzazione</string>
-    <string name="drive_sync_now">Sincronizza ora</string>
-    <string name="drive_sync_preparing">Preparazione della sincronizzazione…</string>
-    <string name="drive_sync_uploading">Caricamento del mese %1$d di %2$d</string>
-    <string name="drive_this_phone">Questo telefono</string>
-    <string name="drive_this_phone_header">Questo telefono</string>
-    <string name="drive_this_phone_subtitle">Il dispositivo con cui questo telefono esegue il backup</string>
-    <string name="drive_restore_confirm_title">Ripristinare come %1$s?</string>
-    <string name="drive_restore_confirm_body">Questo telefono diventa %1$s. La sua cronologia di ascolto e le sue impostazioni sostituiscono quelle di questo telefono, che da ora si sincronizza come %1$s. Gli accessi non sono inclusi.</string>
-    <string name="drive_disconnect_confirm_body">La sincronizzazione si ferma. Tutto ciò che è su Drive viene mantenuto e l\'ascolto degli altri dispositivi viene rimosso da Replay su questo telefono finché non ti ricolleghi.</string>
-    <string name="drive_backup_row_subtitle">Backup e sincronizzazione di Replay tra i tuoi dispositivi</string>
-    <string name="drive_over_cellular">Sincronizza con dati mobili</string>
-    <string name="drive_over_cellular_subtitle">Se disattivato, le sincronizzazioni automatiche attendono il Wi-Fi</string>
     <string name="automix_art_transition">Transizione copertina</string>
     <string name="automix_art_transition_subtitle">Sfuma le copertine tra i brani durante AutoMix.</string>
     <string name="automix_mini_art_transition">Transizione copertina nel mini player</string>

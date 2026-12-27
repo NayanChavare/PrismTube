@@ -30,8 +30,6 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"), LIGHT("Light"), DARK("Dark")
 }
 
-enum class AppFont { DEFAULT, LEGACY }
-
 enum class SongSort {
     DEFAULT,
     TRACK_NUMBER,
@@ -75,7 +73,6 @@ object AppSettings {
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val amoledTheme = MutableStateFlow(false)
-    val appFont = MutableStateFlow(AppFont.DEFAULT)
 
     val autoplay = MutableStateFlow(true)
     val shuffleEnabled = MutableStateFlow(false)
@@ -108,7 +105,6 @@ object AppSettings {
     val fullBleedDetailArtwork = MutableStateFlow(false)
     val showTotalDuration = MutableStateFlow(true)
 
-    val playerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
     val audioCacheLimitBytes = MutableStateFlow(UNLIMITED_CACHE_LIMIT_BYTES)
     val detailSongSorts = MutableStateFlow<Map<String, SongSort>>(emptyMap())
@@ -166,9 +162,6 @@ object AppSettings {
         } else {
             false
         }
-        appFont.value = runCatching {
-            AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
-        }.getOrDefault(AppFont.DEFAULT)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
@@ -200,9 +193,6 @@ object AppSettings {
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, true)
-        playerTheme.value = runCatching {
-            PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
-        }.getOrElse { PlayerTheme.DEFAULT }
         lastPlayerScreen.value = runCatching {
             LastPlayerScreen.valueOf(
                 prefs.getString(KEY_LAST_PLAYER_SCREEN, null) ?: LastPlayerScreen.MAIN.name,
@@ -365,11 +355,6 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_AMOLED_THEME, value).apply()
     }
 
-    fun setAppFont(value: AppFont) {
-        appFont.value = value
-        prefs.edit().putString(KEY_APP_FONT, value.name).apply()
-    }
-
     fun setReduceAnimation(value: Boolean) {
         reduceAnimation.value = value
         prefs.edit().putBoolean(KEY_REDUCE_ANIMATION, value).apply()
@@ -471,11 +456,6 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SHOW_TOTAL_DURATION, value).apply()
     }
 
-    fun setPlayerTheme(value: PlayerTheme) {
-        playerTheme.value = value
-        prefs.edit().putString(KEY_PLAYER_THEME, value.name).apply()
-    }
-
     fun setLastPlayerScreen(value: LastPlayerScreen) {
         lastPlayerScreen.value = value
         prefs.edit().putString(KEY_LAST_PLAYER_SCREEN, value.name).apply()
@@ -520,40 +500,6 @@ object AppSettings {
             ?.toMap()
             ?: emptyMap()
 
-    fun exportPrefs(): Map<String, Any?> {
-        if (!this::prefs.isInitialized) return emptyMap()
-        return prefs.all.filterKeys { it !in DEVICE_LOCAL }
-    }
-
-    fun importPrefs(values: Map<String, Any?>) {
-        if (!this::prefs.isInitialized) return
-        val kept = prefs.all.filterKeys { it in DEVICE_LOCAL }
-        prefs.edit().apply {
-            clear()
-            val incoming = values.filterKeys { it !in DEVICE_LOCAL }
-            (kept + incoming).forEach { (key, value) ->
-                when (value) {
-                    is Boolean -> putBoolean(key, value)
-                    is Int -> putInt(key, value)
-                    is Long -> putLong(key, value)
-                    is Float -> putFloat(key, value)
-                    is String -> putString(key, value)
-                    is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
-                    else -> Unit
-                }
-            }
-        }.apply()
-        reload()
-    }
-
-    private val DEVICE_LOCAL = setOf(
-        "downloaded_tracks",
-        "downloaded_tracks_metadata",
-        "downloaded_collections",
-        KEY_LAST_VERSION_CODE,
-        KEY_ONBOARDING_COMPLETE,
-    )
-
     const val DEFAULT_CACHE_LIMIT_BYTES = 512L * 1024 * 1024
     const val MAX_CACHE_LIMIT_BYTES = 10L * 1024 * 1024 * 1024
     const val UNLIMITED_CACHE_LIMIT_BYTES = Long.MAX_VALUE
@@ -579,7 +525,6 @@ object AppSettings {
     private const val KEY_THEME = "theme_mode"
     private const val KEY_AMOLED_THEME = "amoled_theme"
     private const val KEY_MATERIAL_EXPRESSIVE_LEGACY = "material_expressive"
-    private const val KEY_APP_FONT = "app_font"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
     private const val KEY_REPEAT_MODE = "repeat_mode"
@@ -605,7 +550,6 @@ object AppSettings {
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
-    private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
     private const val KEY_DETAIL_SONG_SORTS = "detail_song_sorts"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"

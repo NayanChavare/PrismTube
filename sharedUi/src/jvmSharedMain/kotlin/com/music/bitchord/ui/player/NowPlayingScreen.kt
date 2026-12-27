@@ -82,7 +82,6 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.VideoCaptionCue
 import com.music.bitchord.data.model.VideoCaptionTrack
 import com.music.bitchord.data.model.isMixPlayback
-import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.playback.BACK_RESTARTS_AFTER_MS
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.sharedui.resources.Res
@@ -454,7 +453,6 @@ fun NowPlayingScreen(
         },
     )
 
-    val playerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val frostOff by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = if (frostOff) null else PlayerPlatform.host.rememberPlayerFrost()
@@ -463,7 +461,7 @@ fun NowPlayingScreen(
     FrostedPlayerFrame(
         modifier = modifier,
         chrome = !disableBlendEffects && !videoFullscreen && !videoMode,
-        softened = playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY,
+        softened = true,
         frost = frost,
         live = false,
         overlayOpen = { overlayOpen.value && !currentMenuOpen() },
