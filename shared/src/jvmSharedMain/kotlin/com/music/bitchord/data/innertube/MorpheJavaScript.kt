@@ -19,6 +19,12 @@ object MorpheJavaScript {
 
     private const val TAG = "MorpheJS"
     private const val IFRAME_API_URL = "https://www.youtube.com/iframe_api"
+    private const val YOUTUBE_HOST = "://www.youtube.com/"
+    // Mirror Morphe 8e82b99f: fallback hosts when a network blocks www.youtube.com.
+    private val YOUTUBE_FALLBACK_HOSTS = arrayOf(
+        "://youtube.googleapis.com/",
+        "://m.youtube.com/",
+    )
     private const val BASE_JS_URL_FORMAT =
         "https://www.youtube.com/s/player/%s/player_ias.vflset/en_US/base.js"
     private const val CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
@@ -208,7 +214,7 @@ object MorpheJavaScript {
     }
 
     private fun fetchOrLoadPlayerJs(): PlayerJsBundle? {
-        val iframeText = httpGetText(IFRAME_API_URL)
+        val iframeText = httpGetYouTubeText(IFRAME_API_URL)
         val liveHash = iframeText?.let { PLAYER_HASH_REGEX.find(it)?.groupValues?.get(1) }
 
         val dir = cacheDir
@@ -238,7 +244,7 @@ object MorpheJavaScript {
         }
 
         val playerUrl = BASE_JS_URL_FORMAT.format(targetHash)
-        val code = httpGetText(playerUrl) ?: return null
+        val code = httpGetYouTubeText(playerUrl) ?: return null
         val sts = STS_REGEX.find(code)?.groupValues?.get(1)?.toIntOrNull()
         if (dir != null) {
             runCatching {
@@ -275,6 +281,15 @@ object MorpheJavaScript {
         runCatching {
             File(dir, "player_sts.txt").writeText("$sts:${System.currentTimeMillis()}")
         }
+    }
+
+    private fun httpGetYouTubeText(url: String): String? {
+        httpGetText(url)?.takeIf { it.isNotBlank() }?.let { return it }
+        if (!url.contains(YOUTUBE_HOST)) return null
+        for (host in YOUTUBE_FALLBACK_HOSTS) {
+            httpGetText(url.replace(YOUTUBE_HOST, host))?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return null
     }
 
     private fun httpGetText(url: String): String? = runCatching {

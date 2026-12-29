@@ -104,6 +104,9 @@ object SabrProtocol {
         var backoffMs: Long = 0L
 
         @Volatile
+        private var consecutiveBackoffOnlyResponses: Int = 0
+
+        @Volatile
         var failed = false
 
         @Volatile
@@ -529,11 +532,26 @@ object SabrProtocol {
                             throw t
                         }
                         activeStream = opened
+                        val sawMediaBefore = opened.cursorHint
                         while (!opened.eof && !failed && System.currentTimeMillis() < fetchDeadlineMs) {
                             val ok = readNextUmpPart(opened)
                             tryParseSegmentsIfNeeded()
-                            if (hasCachedByte(position)) return
+                            if (hasCachedByte(position)) {
+                                consecutiveBackoffOnlyResponses = 0
+                                return
+                            }
                             if (!ok) break
+                        }
+                        val receivedMedia = opened.cursorHint > sawMediaBefore || opened.activeHeaders.isNotEmpty()
+                        if (receivedMedia) {
+                            consecutiveBackoffOnlyResponses = 0
+                        } else if (backoffMs > 0L) {
+                            // Mirror Morphe SabrStallDetector: fail fast instead of spinning when
+                            // YouTube sends consecutive backoff-only responses with no media.
+                            if (++consecutiveBackoffOnlyResponses >= MAX_CONSECUTIVE_BACKOFF_ONLY_RESPONSES) {
+                                TrackLog.w(TAG, "SABR stalled after $consecutiveBackoffOnlyResponses backoff-only responses for $videoId itag=${format.itag}")
+                                failed = true
+                            }
                         }
                         val skippedDeclaredIndex = inDeclaredIndex && opened.cursorHint > format.indexEnd &&
                             !hasCachedByte(position)
@@ -734,8 +752,9 @@ object SabrProtocol {
                     val r = ProtoReader(payload)
                     while (r.nextTag()) {
                         when (r.field) {
+                            4 -> backoffMs = maxOf(backoffMs, r.readVarint())
                             7 -> playbackCookie = r.readBytes()
-                            8 -> backoffMs = r.readVarint()
+                            8 -> backoffMs = maxOf(backoffMs, r.readVarint())
                             else -> r.skip()
                         }
                     }
@@ -812,6 +831,7 @@ object SabrProtocol {
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private const val MAX_CACHE_BYTES = 6L * 1024 * 1024
+    private const val MAX_CONSECUTIVE_BACKOFF_ONLY_RESPONSES = 5
     private const val MAX_GLOBAL_CACHE_BYTES = 24L * 1024 * 1024
     private const val MAX_HANDLES = 12
 
