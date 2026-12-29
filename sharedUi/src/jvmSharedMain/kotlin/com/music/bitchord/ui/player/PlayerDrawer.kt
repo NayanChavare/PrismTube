@@ -203,7 +203,7 @@ fun PlayerDrawer(
         val frostFill = expressivePlayerFrostFill(colorScheme)
         val frostRim = expressivePlayerFrostRim(colorScheme)
         val effectiveShape = if (bottomPadding > 0.dp) RoundedCornerShape(28.dp) else DRAWER_SHAPE
-        val effectiveMaxHeight = if (bottomPadding > 0.dp) minOf(maxHeight, 520.dp) else maxHeight
+        val effectiveMaxHeight = if (bottomPadding > 0.dp) minOf(maxHeight, 560.dp) else maxHeight
         Column(
             modifier = Modifier
                 .padding(bottom = bottomPadding)
@@ -219,11 +219,11 @@ fun PlayerDrawer(
                 .onSizeChanged { height = it.height }
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .clip(effectiveShape)
-                // Material 3 Expressive frosted blur matching Android 17 QPR2 glass surfaces.
+                // Neutral frosted blur matching PT Music's menuFrost slab.
                 .playerMenuSurface(
                     shape = effectiveShape,
                     hazeState = hazeState,
-                    slabAlpha = if (isLight) 0.72f else 0.56f,
+                    slabAlpha = if (isLight) 0.73f else 0.80f,
                     fillColor = frostFill,
                     rimColor = frostRim,
                 )

@@ -400,7 +400,10 @@ fun NowPlayingScreen(
         val drawerBottomPadding = if (videoFullscreen) {
             0.dp
         } else {
-            maxOf(bottomInset + 10.dp, navBarBottom.coerceAtLeast(15.dp) + 74.dp)
+            // Only the bottom nav bar pill is visible over Watch (no mini-player),
+            // so anchor directly above the nav bar rather than `bottomInset` (which
+            // can include the hidden mini-player's height).
+            navBarBottom.coerceAtLeast(15.dp) + 76.dp
         }
         if (showVideoQuality) {
             VideoQualitySheet(
@@ -481,6 +484,7 @@ fun NowPlayingScreen(
         softened = true,
         frost = frost,
         live = false,
+        hazeState = playerHaze.takeIf { !frostOff },
         overlayOpen = { overlayOpen.value && !currentMenuOpen() },
         overlays = playerOverlays,
     ) {

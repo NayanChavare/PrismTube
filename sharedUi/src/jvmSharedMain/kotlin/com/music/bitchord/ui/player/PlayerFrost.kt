@@ -25,6 +25,7 @@ import com.music.bitchord.ui.components.MENU_FROST_ALPHA
 import com.music.bitchord.ui.components.MenuFrostDark
 import com.music.bitchord.ui.components.liveMenuFrost
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -87,6 +88,8 @@ internal fun FrostedPlayerFrame(
     softened: Boolean = false,
     frost: PlayerFrost?,
     live: Boolean,
+    /** Haze source attached to the player content while any drawer overlay is open. */
+    hazeState: HazeState? = null,
     /** Read off composition, so a panel opening recomposes nothing here. */
     overlayOpen: () -> Boolean,
     overlays: @Composable () -> Unit,
@@ -108,7 +111,8 @@ internal fun FrostedPlayerFrame(
     }
     Box(modifier.fillMaxSize()) {
         val source = if (frost != null) with(frost) { Modifier.frostSource() } else Modifier
-        Box(Modifier.fillMaxSize().then(source)) {
+        val hazeSourceMod = if (hazeState != null && overlayOpen()) Modifier.hazeSource(hazeState) else Modifier
+        Box(Modifier.fillMaxSize().then(source).then(hazeSourceMod)) {
             CompositionLocalProvider(
                 LocalPlayerChrome provides chrome,
                 LocalChromeSoftened provides softened,
@@ -171,7 +175,7 @@ fun Modifier.playerMenuSurface(
             },
         )
         .then(
-            if (rimColor != null) Modifier.border(0.75.dp, rimColor, shape) else Modifier,
+            if (rimColor != null) Modifier.border(0.5.dp, rimColor, shape) else Modifier,
         )
 }
 

@@ -186,7 +186,9 @@ object MusicVideoEngine {
             val width = videoSize.width * videoSize.pixelWidthHeightRatio
             if (width > 0f && videoSize.height > 0) {
                 _aspect.value = width / videoSize.height
-                _quality.value = _quality.value.copy(activeHeight = videoSize.height)
+                _quality.value = _quality.value.copy(
+                    activeHeight = MorpheStreamResolver.standardVideoQualityHeight(videoSize.width, videoSize.height),
+                )
             }
         }
     }

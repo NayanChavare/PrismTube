@@ -113,6 +113,26 @@ object MorpheStreamResolver {
         fun putString(key: String, value: String)
     }
 
+    /** Maps raw encoded dimensions to standard YouTube quality tiers (e.g. 256x128 -> 144, 426x214 -> 240, 1920x960 -> 1080). */
+    fun standardVideoQualityHeight(width: Int, height: Int): Int {
+        if (width <= 0 || height <= 0) return height
+        val short = minOf(width, height)
+        val long = maxOf(width, height)
+        val tierFromLong = when {
+            long >= 7600 -> 4320
+            long >= 3800 -> 2160
+            long >= 2540 -> 1440
+            long >= 1900 -> 1080
+            long >= 1270 -> 720
+            long >= 848 -> 480
+            long >= 632 -> 360
+            long >= 420 -> 240
+            long >= 250 -> 144
+            else -> 0
+        }
+        return maxOf(short, tierFromLong)
+    }
+
     data class MorpheFormat(
         val itag: Int,
         val url: String,
@@ -137,8 +157,8 @@ object MorpheStreamResolver {
     ) {
         val isAudio: Boolean get() = mimeType.startsWith("audio/", ignoreCase = true)
         val isVideo: Boolean get() = mimeType.startsWith("video/", ignoreCase = true)
-        /** Effective video quality rung (short side so vertical 1080x1920 Shorts match 1080p). */
-        val qualityHeight: Int get() = if (width > 0 && height > 0) minOf(width, height) else height
+        /** Effective standard YouTube video quality rung (handles vertical Shorts and wide 2:1 / 2.39:1 videos). */
+        val qualityHeight: Int get() = standardVideoQualityHeight(width, height)
         val isOriginalAudio: Boolean
             get() = audioTrackId?.endsWith(".4") == true ||
                 audioTrackName?.contains("original", ignoreCase = true) == true ||
