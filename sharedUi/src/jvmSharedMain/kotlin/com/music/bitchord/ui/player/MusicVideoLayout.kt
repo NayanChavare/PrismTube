@@ -214,7 +214,9 @@ internal fun FullscreenVideoPlayer(
             // Show the video thumbnail until the fullscreen TextureView delivers its frame
             // so entering/exiting fullscreen never flashes pure black.
             if (!rendered) {
-                val thumbModel = song.thumbnailUrl?.takeIf { it.isNotBlank() } ?: artRequest
+                val thumbModel = remember(song.videoId, song.thumbnailUrl, song.isVideo) {
+                    upgradeVideoPreviewThumb(song.videoId, song.thumbnailUrl, song.isVideo)
+                } ?: artRequest
                 AsyncImage(
                     model = thumbModel,
                     contentDescription = song.title,

@@ -30,7 +30,6 @@ import com.music.bitchord.ui.player.PlayerPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.pow
-import kotlin.math.sqrt
 
 /**
  * The colours an album, playlist or artist page paints itself in.
@@ -102,17 +101,23 @@ fun rememberArtworkPalette(
      */
     artPx: Int = CARD_ART_PX,
     keyColors: ArtworkKeyColors? = null,
+    /** Optional secondary artwork (e.g. a YouTube channel banner) used when [imageUrl] is monochrome. */
+    fallbackImageUrl: String? = null,
 ): ArtworkPalette {
     val scheme = MaterialTheme.colorScheme
     val reduceAnimation by PlayerPlatform.host.settings.reduceAnimation.collectAsStateWithLifecycle()
     // Always asked, so the composable call is unconditional; handed nothing to
     // read when the colours are already in hand.
-    val decoded = rememberArtworkSeed(if (keyColors == null) imageUrl else null, artPx)
+    val decoded = rememberArtworkSeed(
+        imageUrl = if (keyColors == null) imageUrl else null,
+        artPx = artPx,
+        fallbackImageUrl = if (keyColors == null) fallbackImageUrl else null,
+    )
     val seed = keyColors?.toSeed() ?: decoded
     // Whether the colours were there from the first frame. If they were, there
     // is nothing to crossfade *from* and animating would only put a delay in
     // front of a surface that could already be right.
-    val knownUpFront = remember(imageUrl) { decoded != null }
+    val knownUpFront = remember(imageUrl, fallbackImageUrl) { decoded != null }
 
     val target = seed?.toPalette(dark) ?: ArtworkPalette(
         background = scheme.background,
@@ -153,24 +158,58 @@ fun rememberArtworkTopBandLuminance(
 ): Float? = rememberArtworkSeed(imageUrl, artPx)?.topBandLuminance
 
 @Composable
-private fun rememberArtworkSeed(imageUrl: String?, artPx: Int): Seed? {
+private fun rememberArtworkSeed(
+    imageUrl: String?,
+    artPx: Int,
+    fallbackImageUrl: String? = null,
+): Seed? {
     val context = LocalPlatformContext.current
-    var seed by remember(imageUrl) { mutableStateOf(imageUrl?.let(seedCache::get)) }
+    var seed by remember(imageUrl, fallbackImageUrl) {
+        val primary = imageUrl?.let(seedCache::get)
+        val initial = if (primary != null && isSeedNeutral(primary) && fallbackImageUrl != null) {
+            seedCache[fallbackImageUrl]?.takeUnless(::isSeedNeutral) ?: primary
+        } else {
+            primary
+        }
+        mutableStateOf(initial)
+    }
 
-    LaunchedEffect(imageUrl, artPx) {
-        if (imageUrl == null || seed != null) return@LaunchedEffect
-        val request = ImageRequest.Builder(context)
-            .data(imageUrl.artworkAt(artPx))
-            .size(PALETTE_PX)
-            .forPixelAccess()
-            .build()
-        val result = SingletonImageLoader.get(context).execute(request)
-        val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
-        val found = withContext(Dispatchers.Default) { seedOf(bitmap) } ?: return@LaunchedEffect
-        seedCache[imageUrl] = found
-        seed = found
+    LaunchedEffect(imageUrl, fallbackImageUrl, artPx) {
+        if (imageUrl == null) return@LaunchedEffect
+        val primary = loadArtworkSeed(context, imageUrl, artPx) ?: run {
+            if (fallbackImageUrl != null) {
+                loadArtworkSeed(context, fallbackImageUrl, artPx)?.let { seed = it }
+            }
+            return@LaunchedEffect
+        }
+        if (isSeedNeutral(primary) && fallbackImageUrl != null && fallbackImageUrl != imageUrl) {
+            val fallback = loadArtworkSeed(context, fallbackImageUrl, artPx)
+            if (fallback != null && !isSeedNeutral(fallback)) {
+                seed = fallback
+                return@LaunchedEffect
+            }
+        }
+        seed = primary
     }
     return seed
+}
+
+private suspend fun loadArtworkSeed(
+    context: coil3.PlatformContext,
+    imageUrl: String,
+    artPx: Int,
+): Seed? {
+    seedCache[imageUrl]?.let { return it }
+    val request = ImageRequest.Builder(context)
+        .data(imageUrl.artworkAt(artPx))
+        .size(PALETTE_PX)
+        .forPixelAccess()
+        .build()
+    val result = SingletonImageLoader.get(context).execute(request)
+    val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return null
+    val found = withContext(Dispatchers.Default) { seedOf(bitmap) } ?: return null
+    seedCache[imageUrl] = found
+    return found
 }
 
 /**
@@ -219,20 +258,59 @@ private fun seedOf(bitmap: ImageBitmap): Seed? {
     val accentCandidates = swatches(clearFilters = false).ifEmpty { all }
 
     val dominant = all.maxBy { it.population }
-    // The accent has to earn its place twice over: a colour nobody sees enough
-    // of reads as arbitrary, and a grey one isn't an accent at all. Scoring on
-    // saturation against the *square root* of population is what stops a sleeve
-    // that is four-fifths black sky from accenting in black.
-    val vibrant = accentCandidates.maxBy { swatch ->
-        val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
-        hsl[1] * sqrt(swatch.population.toFloat())
-    }
+    val vibrant = Color(pickAccentRgb(accentCandidates, all))
     return Seed(
         dominant = Color(dominant.rgb),
-        vibrant = Color(vibrant.rgb),
+        vibrant = vibrant,
         edge = bitmap.bottomEdgeColor(),
         topBandLuminance = bitmap.topBandRelativeLuminance(),
     )
+}
+
+/**
+ * Picks the strongest brand/accent swatch while ignoring tiny saturated fringes
+ * and near-black/near-white HSL noise (where saturation mathematically spikes to 1.0).
+ */
+internal fun pickAccentRgb(
+    filtered: List<com.music.bitchord.ui.graphics.Swatch>,
+    all: List<com.music.bitchord.ui.graphics.Swatch>,
+): Int {
+    val totalPop = all.sumOf { it.population }.coerceAtLeast(1).toFloat()
+    val minUsefulPop = totalPop * ACCENT_MIN_POP_FRACTION
+    val pool = filtered.ifEmpty { all }
+    val meaningful = pool.filter { it.population >= minUsefulPop }.ifEmpty { pool }
+    val best = meaningful.maxBy { swatch ->
+        accentScore(swatch.rgb, swatch.population)
+    }
+    return best.rgb
+}
+
+private fun accentScore(argb: Int, population: Int): Float {
+    val hsl = FloatArray(3).also { ColorUtils.colorToHSL(argb, it) }
+    val sat = hsl[1]
+    val light = hsl[2]
+    val chroma = rgbChroma(argb)
+    // Taper sharply near pure black/white where HSL saturation is noisy and unreadable.
+    val lightWeight = when {
+        light <= 0.08f || light >= 0.92f -> 0.05f
+        light < 0.25f -> 0.25f + (light - 0.08f) / 0.17f * 0.75f
+        light > 0.78f -> 0.25f + (0.92f - light) / 0.14f * 0.75f
+        else -> 1f
+    }
+    return (sat * 0.4f + chroma * 0.6f) * population.toFloat().pow(ACCENT_POP_EXPONENT) * lightWeight
+}
+
+private const val ACCENT_MIN_POP_FRACTION = 0.015f
+private const val ACCENT_POP_EXPONENT = 0.60f
+
+private fun isSeedNeutral(seed: Seed): Boolean {
+    val domHsl = FloatArray(3).also { ColorUtils.colorToHSL(seed.dominant.toArgb(), it) }
+    val vibHsl = FloatArray(3).also { ColorUtils.colorToHSL(seed.vibrant.toArgb(), it) }
+    val domNeutral = domHsl[1] < CHROMATIC_SATURATION_THRESHOLD ||
+        rgbChroma(seed.dominant.toArgb()) < DOMINANT_MIN_CHROMA
+    val vibNeutral = vibHsl[1] < SURFACE_FALLBACK_VIBRANT_SAT ||
+        rgbChroma(seed.vibrant.toArgb()) < VIBRANT_MIN_CHROMA
+    return domNeutral && vibNeutral
 }
 
 /**
@@ -264,16 +342,26 @@ private fun ImageBitmap.bottomEdgeColor(): Color {
     var red = 0L
     var green = 0L
     var blue = 0L
+    var opaqueCount = 0
     pixels.forEach { pixel ->
+        if (((pixel ushr 24) and 0xFF) < 128) return@forEach
         red += (pixel shr 16) and 0xFF
         green += (pixel shr 8) and 0xFF
         blue += pixel and 0xFF
+        opaqueCount++
     }
-    val count = pixels.size.coerceAtLeast(1)
+    if (opaqueCount == 0) {
+        pixels.forEach { pixel ->
+            red += (pixel shr 16) and 0xFF
+            green += (pixel shr 8) and 0xFF
+            blue += pixel and 0xFF
+        }
+        opaqueCount = pixels.size.coerceAtLeast(1)
+    }
     return Color(
-        red = (red / count).toInt(),
-        green = (green / count).toInt(),
-        blue = (blue / count).toInt(),
+        red = (red / opaqueCount).toInt(),
+        green = (green / opaqueCount).toInt(),
+        blue = (blue / opaqueCount).toInt(),
     )
 }
 
@@ -398,17 +486,42 @@ private fun Seed.toPalette(dark: Boolean): ArtworkPalette {
  * [SURFACE_FALLBACK_VIBRANT_SAT].
  */
 internal fun resolveSurfaceSeed(dominant: Color, vibrant: Color): Color {
-    val dominantHsl = FloatArray(3).also { ColorUtils.colorToHSL(dominant.toArgb(), it) }
-    val vibrantHsl = FloatArray(3).also { ColorUtils.colorToHSL(vibrant.toArgb(), it) }
-    return if (dominantHsl[1] < CHROMATIC_SATURATION_THRESHOLD && vibrantHsl[1] >= SURFACE_FALLBACK_VIBRANT_SAT) {
-        vibrant
-    } else {
-        dominant
-    }
+    val dominantArgb = dominant.toArgb()
+    val vibrantArgb = vibrant.toArgb()
+    val dominantHsl = FloatArray(3).also { ColorUtils.colorToHSL(dominantArgb, it) }
+    val vibrantHsl = FloatArray(3).also { ColorUtils.colorToHSL(vibrantArgb, it) }
+    val dominantChroma = rgbChroma(dominantArgb)
+    val vibrantChroma = rgbChroma(vibrantArgb)
+    // Near-white studio walls (e.g. #E8F0F8) and near-black shadows have tiny RGB chroma
+    // yet inflated HSL saturation. Falling back to vibrant keeps the page background and
+    // accent buttons in the same hue instead of tinting the whole page blue against red.
+    val dominantIsWeak =
+        dominantHsl[1] < CHROMATIC_SATURATION_THRESHOLD ||
+            dominantChroma < DOMINANT_MIN_CHROMA ||
+            ((dominantHsl[2] < 0.12f || dominantHsl[2] > 0.85f) && dominantChroma < EXTREME_LIGHTNESS_MIN_CHROMA)
+    val vibrantIsStrong = vibrantHsl[1] >= SURFACE_FALLBACK_VIBRANT_SAT && vibrantChroma >= VIBRANT_MIN_CHROMA
+    return if (dominantIsWeak && vibrantIsStrong) vibrant else dominant
 }
 
+/** True RGB chroma (`max - min` in `0..1`), unaffected by HSL's near-white/black blow-up. */
+internal fun rgbChroma(argb: Int): Float {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    return maxOf(r, g, b) - minOf(r, g, b)
+}
+
+/** Minimum RGB chroma for a dominant swatch to tint page surfaces on its own. */
+private const val DOMINANT_MIN_CHROMA = 0.14f
+
+/** Minimum RGB chroma for a very dark/bright dominant swatch (e.g. tinted white studio backdrop). */
+private const val EXTREME_LIGHTNESS_MIN_CHROMA = 0.22f
+
+/** Minimum RGB chroma for [vibrant] to replace a neutral or weak [dominant] surface seed. */
+private const val VIBRANT_MIN_CHROMA = 0.18f
+
 /** Minimum saturation required for [vibrant] to stand in for a neutral [dominant] surface seed. */
-private const val SURFACE_FALLBACK_VIBRANT_SAT = 0.35f
+private const val SURFACE_FALLBACK_VIBRANT_SAT = 0.30f
 
 /**
  * Keeps neutral artwork neutral instead of inventing a hue for it.

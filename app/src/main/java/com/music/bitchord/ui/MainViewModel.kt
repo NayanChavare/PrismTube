@@ -410,6 +410,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val searchCache = LruCache<String, SearchCacheEntry>(SEARCH_CACHE_ENTRIES)
     private var searchSession: SearchSession? = null
+    private var searchLoadMoreJob: kotlinx.coroutines.Job? = null
 
     private val _account = MutableStateFlow<Account?>(null)
     val account: StateFlow<Account?> = _account.asStateFlow()
@@ -2327,22 +2328,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMoreSearchResults() {
         val session = searchSession ?: return
         val token = session.continuation ?: return
-        if (_searchLoadingMore.value) return
+        if (_searchLoadingMore.value || searchLoadMoreJob?.isActive == true) return
         _searchLoadingMore.value = true
-        viewModelScope.launch {
-            val next = YtMusicRepository.searchContinuation(token, session.filter)
-            val stillCurrent = searchSession == session && session.requestId == newestRequestId.get()
-            if (stillCurrent) {
-                next.onSuccess { page ->
-                    val current = (_results.value as? UiState.Success)?.data.orEmpty()
-                    val merged = (current + page.rows).distinctBy(::searchResultKey)
-                    searchCache.put(session.key, SearchCacheEntry(merged, page.continuation))
-                    searchSession = session.copy(continuation = page.continuation)
-                    _results.value = UiState.Success(merged)
+        val job = viewModelScope.launch {
+            try {
+                val next = YtMusicRepository.searchContinuation(token, session.filter)
+                val stillCurrent = searchSession == session && session.requestId == newestRequestId.get()
+                if (stillCurrent) {
+                    next.onSuccess { page ->
+                        val current = (_results.value as? UiState.Success)?.data.orEmpty()
+                        val merged = (current + page.rows).distinctBy(::searchResultKey)
+                        val stalled = merged.size == current.size &&
+                            (page.continuation == null || page.continuation == token)
+                        val nextToken = if (stalled) null else page.continuation
+                        searchCache.put(session.key, SearchCacheEntry(merged, nextToken))
+                        searchSession = session.copy(continuation = nextToken)
+                        if (merged.size != current.size) {
+                            _results.value = UiState.Success(merged)
+                        }
+                    }
                 }
-                _searchLoadingMore.value = false
+            } finally {
+                if (searchLoadMoreJob === coroutineContext[kotlinx.coroutines.Job]) {
+                    searchLoadMoreJob = null
+                    _searchLoadingMore.value = false
+                }
             }
         }
+        searchLoadMoreJob = job
     }
 
     /**
@@ -2434,6 +2447,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun searchResultKey(row: SearchResult): String = when (row) {
         is SearchResult.TopTrack -> "v:${row.song.videoId}"
         is SearchResult.Track -> "v:${row.song.videoId}"
+        is SearchResult.Short -> "s:${row.short.videoId}"
         is SearchResult.Browse -> "b:${row.item.browseId}"
     }
 

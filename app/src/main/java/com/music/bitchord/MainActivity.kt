@@ -539,7 +539,9 @@ private fun BitChordApp(
     // and the page is a sibling of the bar rather than a child.
     val navBarScroll = rememberFloatingTabBarScrollConnection()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var shortsReturnState by remember { mutableStateOf<Pair<Int, List<AppRoute>>?>(null) }
     LaunchedEffect(selectedTab) {
+        if (selectedTab != TAB_SHORTS) shortsReturnState = null
         when (selectedTab) {
             TAB_SHORTS -> viewModel.onShortsShown()
             TAB_SUBSCRIPTIONS -> viewModel.onSubscriptionsShown()
@@ -1895,8 +1897,16 @@ private fun BitChordApp(
     // An artist page is coloured from Apple's art when it has some, so this has
     // to read the same source the page does or the bars stay the YouTube photo's
     // colour while the page beneath them has moved on.
+    val isTopDetailYouTubeChannel = topDetail != null &&
+        topDetail.type == BrowseType.ARTIST && (
+            topDetail.browseId.startsWith("UC") ||
+                topDetail.bannerUrl != null ||
+                topDetail.channelHandle != null ||
+                (topDetail.songs as? UiState.Success)?.data?.any { it.isVideo } == true
+            )
     val detailPalette = rememberArtworkPalette(
         imageUrl = topDetail?.thumbnailUrl,
+        fallbackImageUrl = if (isTopDetailYouTubeChannel) topDetail?.bannerUrl else null,
     )
 
     // ---- The track in the player ----
@@ -2254,7 +2264,14 @@ private fun BitChordApp(
     // so they can never disagree about what is on top.
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() || selectedTab != TAB_HOME
     val goBack: () -> Unit = {
-        if (!navigator.pop()) selectedTab = TAB_HOME
+        val returnState = shortsReturnState
+        if (selectedTab == TAB_SHORTS && returnState != null && navigator.entries.isEmpty()) {
+            shortsReturnState = null
+            selectedTab = returnState.first
+            returnState.second.forEach(navigator::push)
+        } else if (!navigator.pop()) {
+            selectedTab = TAB_HOME
+        }
     }
 
     Box(
@@ -2560,6 +2577,12 @@ private fun BitChordApp(
                                     viewModel.loadPlaylists()
                                     playlistTarget = it
                                 },
+                                onShortClick = { shortList, idx ->
+                                    shortsReturnState = selectedTab to navigator.entries.map { it.route }
+                                    viewModel.openChannelShort(shortList, idx)
+                                    navigator.clear()
+                                    selectedTab = TAB_SHORTS
+                                },
                             )
                         } else if (pageRoute == AppRoute.Account) {
                             AccountScreen(
@@ -2739,6 +2762,7 @@ private fun BitChordApp(
                                     null
                                 },
                                 onShortClick = { shortList, idx ->
+                                    shortsReturnState = selectedTab to navigator.entries.map { it.route }
                                     viewModel.openChannelShort(shortList, idx)
                                     navigator.clear()
                                     selectedTab = TAB_SHORTS
@@ -4507,6 +4531,7 @@ private fun AppSearchRoutePage(
     openBrowseMenu: (BrowseTarget) -> Unit,
     downloadIdFor: (String?) -> String?,
     onSetPlaylistTarget: (com.music.bitchord.data.model.Song) -> Unit,
+    onShortClick: (List<ShortVideo>, Int) -> Unit = { _, _ -> },
 ) {
     SearchScreen(
         query = query,
@@ -4522,6 +4547,7 @@ private fun AppSearchRoutePage(
         scrollResetTrigger = searchScrollReset,
         focusRequested = searchFocusRequested,
         onFocusHandled = onFocusHandled,
+        onShortClick = onShortClick,
         onSongClick = { songs, index ->
             songs.getOrNull(index)?.let { song ->
                 viewModel.recordEntity(SearchHistoryEntity(

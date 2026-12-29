@@ -455,6 +455,7 @@ sealed interface SearchResult {
     /** The promoted card returned only at the head of an unfiltered search. */
     data class TopTrack(val song: Song) : SearchResult
     data class Track(val song: Song) : SearchResult
+    data class Short(val short: ShortVideo) : SearchResult
     data class Browse(val item: BrowseItem) : SearchResult
 }
 

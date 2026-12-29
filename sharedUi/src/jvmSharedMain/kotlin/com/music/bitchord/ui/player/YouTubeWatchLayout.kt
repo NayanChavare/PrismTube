@@ -508,7 +508,9 @@ internal fun YouTubeWatchLayout(
             val compactPhoneVideo = !twoColumnLayout && (windowWidth < 600.dp)
             if (renderVideoSurface) {
                 if (!rendered) {
-                    val thumbUrl = song.thumbnailUrl
+                    val thumbUrl = remember(song.videoId, song.thumbnailUrl, song.isVideo) {
+                        upgradeVideoPreviewThumb(song.videoId, song.thumbnailUrl, song.isVideo)
+                    }
                     if (!thumbUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = thumbUrl,
@@ -552,7 +554,7 @@ internal fun YouTubeWatchLayout(
                 VideoControlBox(
                     shape = CircleShape,
                     cornerRadius = (-1).dp,
-                    fallbackTint = Color.Black.copy(alpha = 0.55f),
+                    fallbackTint = Color.Unspecified,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(60.dp),

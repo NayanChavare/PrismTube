@@ -162,6 +162,7 @@ object MusicVideoEngine {
                 prewarmedVideoId = prewarmedVideoId?.takeIf { it == newId }
                 _shownVideoId.value = null
                 _frameOn.value = null
+                _aspect.value = 16f / 9f
                 _quality.value = _quality.value.copy(heights = emptyList(), activeHeight = null)
             }
             val exo = servicePlayer ?: return

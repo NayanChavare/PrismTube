@@ -103,6 +103,7 @@ object InnertubeParser {
                         if (seen.add("b:${result.item.browseId}")) add(result)
                     }
                     is SearchResult.Track -> Unit
+                    is SearchResult.Short -> Unit
                 }
             }
             rows.forEach { renderer ->
@@ -190,14 +191,13 @@ object InnertubeParser {
                 ?: renderer.o("thumbnailViewModel").o("thumbnailViewModel").o("image").a("sources").best()
                 ?: endpoint.o("thumbnail").a("thumbnails").best()
                 ?: "https://i.ytimg.com/vi/$videoId/frame0.jpg"
-            if (seen.add("v:$videoId")) {
-                rows += SearchResult.Track(
-                    Song(
+            if (seen.add("s:$videoId")) {
+                rows += SearchResult.Short(
+                    ShortVideo(
                         videoId = videoId,
                         title = title,
-                        artist = secondary.ifBlank { "Shorts" },
+                        channelName = secondary.ifBlank { "Shorts" },
                         thumbnailUrl = thumb,
-                        isVideo = true,
                     ),
                 )
             }
@@ -212,14 +212,13 @@ object InnertubeParser {
             val thumb = renderer.o("thumbnail").a("thumbnails").best()
                 ?: renderer.o("avatar").a("thumbnails").best()
                 ?: "https://i.ytimg.com/vi/$videoId/frame0.jpg"
-            if (seen.add("v:$videoId")) {
-                rows += SearchResult.Track(
-                    Song(
+            if (seen.add("s:$videoId")) {
+                rows += SearchResult.Short(
+                    ShortVideo(
                         videoId = videoId,
                         title = title,
-                        artist = views.ifBlank { "Shorts" },
+                        channelName = views.ifBlank { "Shorts" },
                         thumbnailUrl = thumb,
-                        isVideo = true,
                     ),
                 )
             }
@@ -249,6 +248,28 @@ object InnertubeParser {
                     }
                     element["channelRenderer"]?.let { it as? JsonObject }?.let { parseChannel(it); return }
                     element["videoRenderer"]?.let { it as? JsonObject }?.let { r ->
+                        val reelId = r.o("navigationEndpoint").o("reelWatchEndpoint").s("videoId")
+                        if (reelId != null) {
+                            val title = r.o("title").webText().ifBlank { "Short" }
+                            val channel = r.o("ownerText").webText().ifBlank {
+                                r.o("shortBylineText").webText().ifBlank { "Shorts" }
+                            }
+                            val views = r.o("shortViewCountText").webText()
+                                .ifBlank { r.o("viewCountText").webText() }
+                            val thumb = r.o("thumbnail").a("thumbnails").best()
+                                ?: "https://i.ytimg.com/vi/$reelId/frame0.jpg"
+                            if (seen.add("s:$reelId")) {
+                                rows += SearchResult.Short(
+                                    ShortVideo(
+                                        videoId = reelId,
+                                        title = title,
+                                        channelName = views.ifBlank { channel },
+                                        thumbnailUrl = thumb,
+                                    ),
+                                )
+                            }
+                            return
+                        }
                         parseWebVideoRenderer(r)?.let { raw ->
                             val song = if (raw.channelAvatarUrl == null && raw.artistId != null) {
                                 knownAvatars[raw.artistId]?.let { raw.copy(channelAvatarUrl = it) } ?: raw
@@ -293,7 +314,15 @@ object InnertubeParser {
         }
 
         walk(response)
-        return SearchPage(rows, continuationToken(response))
+        val nextToken = collectRenderers(response, "continuationItemRenderer").lastOrNull()
+            ?.o("continuationEndpoint")
+            ?.let { endpoint ->
+                (endpoint.o("continuationCommand")
+                    ?: endpoint.o("commandExecutorCommand").a("commands")
+                        ?.firstNotNullOfOrNull { it.o("continuationCommand") })
+                    .s("token")
+            } ?: continuationToken(response)
+        return SearchPage(rows, nextToken)
     }
 
     /** A parsed entry from a `reel_watch_sequence` response. */
@@ -691,8 +720,7 @@ object InnertubeParser {
                 val title = r.o("title").webText().takeIf { it.isNotBlank() } ?: continue
                 val channel = r.o("shortBylineText").webText()
                 val duration = extractWebDurationOrLive(r)
-                val thumb = r.o("thumbnail").a("thumbnails").best()
-                    ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                val thumb = upgradeVideoThumb(videoId, r.o("thumbnail").a("thumbnails").best())
                 add(
                     Song(
                         videoId = videoId,

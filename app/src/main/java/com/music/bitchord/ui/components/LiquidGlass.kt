@@ -42,10 +42,7 @@ import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.drawBackdrop
 import com.music.bitchord.ui.components.backdrop.effects.blur
 import com.music.bitchord.ui.components.backdrop.effects.colorControls
-import com.music.bitchord.ui.components.backdrop.effects.lens
 import com.music.bitchord.ui.components.backdrop.highlight.Highlight
-import com.music.bitchord.ui.components.backdrop.highlight.HighlightElement
-import com.music.bitchord.ui.components.backdrop.internal.ShapeProvider
 import com.music.bitchord.ui.components.backdrop.shadow.Shadow
 import androidx.compose.ui.unit.dp
 
@@ -200,16 +197,11 @@ internal val LocalGlassExport = compositionLocalOf<LayerBackdrop?> { null }
  */
 fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= Build.VERSION_CODES.S
 
-/** Apple-matched defaults paired with Android 17 QPR2 creamy high-radius blur. */
+/** Android 17 QPR2 gaussian blur defaults (no liquid-glass lens refraction or specular rim). */
 private const val VIBRANCY = 1f
 private const val EXPRESSIVE_VIBRANCY = 1.25f
 private const val BLUR_RADIUS_DP = 34f
-private const val LENS_HEIGHT = 0.5f
-private const val LENS_AMOUNT = 0.5f
-private const val EXPRESSIVE_LENS_HEIGHT = 0.22f
-private const val EXPRESSIVE_LENS_AMOUNT = 0.22f
-private const val LENS_MAX_DP = 48f
-private const val SURFACE_OPACITY = 0.42f
+private const val SURFACE_OPACITY = 0.56f
 private const val EXPRESSIVE_SURFACE_OPACITY_DARK = 0.56f
 private const val EXPRESSIVE_SURFACE_OPACITY_LIGHT = 0.72f
 
@@ -336,49 +328,17 @@ fun Modifier.lightweightLiquidGlass(
         else -> GLASS_EDGE_COLOR
     }
     val opacity = if (expressive || override != null) expressiveGlassOpacity(isLight) else SURFACE_OPACITY
-    val shapeProvider = remember(shape) { ShapeProvider { shape } }
 
     return clip(shape)
         .background(
             color = if (useGlass) glassTint.copy(alpha = opacity) else fallbackColor,
             shape = shape,
         )
-        .then(
-            if (useGlass && !expressive) {
-                HighlightElement(
-                    shapeProvider = shapeProvider,
-                    highlight = { Highlight.Default },
-                )
-            } else {
-                Modifier
-            },
-        )
         .border(GLASS_EDGE_WIDTH, edgeColor, shape)
 }
 
 /**
- * Just the rim of liquid glass — the directional [Highlight] that catches the
- * light along a glass edge — for a control that keeps its own fill.
- *
- * Over a flat, stable page the blur and lens of [liquidGlass] would sample a
- * single colour and change nothing a reader could see; the rim is the part
- * that reads as glass. No backdrop capture, so it costs a stroke. Nothing at
- * all while Liquid Glass is off or unsupported.
- */
-@Composable
-fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier {
-    if (!LocalLiquidGlassEnabled.current || !isGlassSupported()) return this
-    val shapeProvider = remember(shape) { ShapeProvider { shape } }
-    return then(
-        HighlightElement(
-            shapeProvider = shapeProvider,
-            highlight = { Highlight.Default },
-        ),
-    )
-}
-
-/**
- * Renders this composable as a liquid glass surface sampling [LocalAppBackdrop]:
+ * Renders this composable as a clean Android 17 QPR2 gaussian blur surface
  * vibrancy, blur and lens refraction, then a theme-adaptive surface tint (light
  * glass on light theme, dark on dark). Returns the receiver unchanged on devices
  * without RenderEffect support — callers should still gate on [isGlassSupported]
@@ -422,13 +382,9 @@ fun Modifier.liquidGlass(
     val exportedBackdrop = LocalGlassExport.current
     val density = LocalDensity.current
     val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
-    // Unified Android 17 QPR2 blur radius regardless of Expressive vs Original theme.
+    // Unified Android 17 QPR2 gaussian blur (34.dp), with no liquid-glass lens refraction or rim.
     val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
     val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
-    val lensHeightFraction = if (expressive) EXPRESSIVE_LENS_HEIGHT else LENS_HEIGHT
-    val lensAmountFraction = if (expressive) EXPRESSIVE_LENS_AMOUNT else LENS_AMOUNT
-    val lensHeightPx = with(density) { (lensHeightFraction * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val lensAmountPx = with(density) { (lensAmountFraction * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val vibrancy = if (expressive) EXPRESSIVE_VIBRANCY else VIBRANCY
     val themeTint = when {
         override != null -> override.tint
@@ -439,28 +395,20 @@ fun Modifier.liquidGlass(
     val surfaceTintColor = surfaceTint ?: themeTint.copy(
         alpha = if (expressive || override != null) expressiveGlassOpacity(isLight) else SURFACE_OPACITY,
     )
-    val expressiveEdge = if (override != null) {
-        override.edge
-    } else {
-        lerp(
+    val edgeColor = when {
+        override != null -> override.edge
+        expressive -> lerp(
             MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.10f),
             MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
             0.45f,
         )
+        else -> GLASS_EDGE_COLOR
     }
     val shapeProvider: () -> Shape = remember(shape) { { shape } }
-    val effectsBlock: BackdropEffectScope.() -> Unit = remember(blurPx, lensHeightPx, lensAmountPx, glassPerformance, vibrancy, expressive) {
+    val effectsBlock: BackdropEffectScope.() -> Unit = remember(blurPx, vibrancy) {
         {
             colorControls(saturation = 1f + 0.5f * vibrancy)
             blur(blurPx)
-            if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                lens(
-                    refractionHeight = lensHeightPx,
-                    refractionAmount = lensAmountPx,
-                    depthEffect = !expressive,
-                    chromaticAberration = !expressive,
-                )
-            }
         }
     }
 
@@ -474,16 +422,13 @@ fun Modifier.liquidGlass(
         backdrop = backdrop,
         shape = shapeProvider,
         effects = effectsBlock,
-        highlight = if (expressive) NoGlassHighlight else DefaultGlassHighlight,
+        highlight = NoGlassHighlight,
         shadow = DefaultGlassShadow,
         onDrawSurface = drawSurfaceBlock,
         exportedBackdrop = exportedBackdrop,
         backdropScale = resolutionScale,
-    ).then(
-        if (expressive) Modifier.border(GLASS_EDGE_WIDTH, expressiveEdge, shape) else Modifier,
-    )
+    ).border(GLASS_EDGE_WIDTH, edgeColor, shape)
 }
 
-private val DefaultGlassHighlight: () -> Highlight? = { Highlight.Default }
 private val NoGlassHighlight: () -> Highlight? = { null }
 private val DefaultGlassShadow: () -> Shadow? = { Shadow.Default }

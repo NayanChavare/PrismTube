@@ -93,6 +93,8 @@ import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.languageDisplayNameRes
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.data.model.Account
+import com.music.bitchord.data.model.ROW_ART_PX
+import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AudioQuality
@@ -202,7 +204,7 @@ fun SettingsScreen(
                         iconContent = avatarUrl?.let { url ->
                             {
                                 AsyncImage(
-                                    model = url,
+                                    model = url.artworkAt(ROW_ART_PX),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(ICON_SIZE).clip(CircleShape),
@@ -647,7 +649,7 @@ internal fun AccountCard(
     ) {
         if (account?.thumbnailUrl != null) {
             AsyncImage(
-                model = account.thumbnailUrl,
+                model = account.thumbnailUrl.artworkAt(ROW_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(52.dp).clip(CircleShape).thumbnailBorder(CircleShape),

@@ -82,7 +82,7 @@ object LocalWatchHistory {
             title = song.title.ifBlank { "YouTube Video" },
             artist = song.artist,
             thumbnailUrl = song.thumbnailUrl?.takeIf { it.isNotBlank() }
-                ?: "https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg",
+                ?: "https://i.ytimg.com/vi/${song.videoId}/hq720.jpg",
             durationText = song.durationText,
             artistId = song.artistId,
             isVideo = song.isVideo,

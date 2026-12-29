@@ -137,6 +137,23 @@ private fun tabletSizedPlayer(windowWidth: Dp): Boolean =
 fun landscapePlayerAvailable(windowWidth: Dp, windowHeight: Dp): Boolean =
     windowWidth > windowHeight && windowWidth >= LANDSCAPE_PLAYER_MIN_WIDTH
 
+internal fun upgradeVideoPreviewThumb(videoId: String, raw: String?, isVideo: Boolean = true): String? {
+    val clean = raw?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("//")) "https:$it" else it }
+    if (videoId.length != 11) return clean
+    val isLowYtImg = clean == null ||
+        (clean.contains("ytimg.com/") && (
+            clean.contains("/hqdefault.") ||
+                clean.contains("/mqdefault.") ||
+                clean.contains("/sddefault.") ||
+                clean.contains("/default.") ||
+                clean.contains("/frame0.") ||
+                clean.contains("/vi_webp/") ||
+                clean.contains("sqp=")
+            )) ||
+        (isVideo && clean.contains("googleusercontent.com"))
+    return if (isLowYtImg) "https://i.ytimg.com/vi/$videoId/hq720.jpg" else clean
+}
+
 private fun videoFullscreenInPlace(windowWidth: Dp, windowHeight: Dp): Boolean =
     minOf(windowWidth, windowHeight) >= IN_PLACE_VIDEO_FULLSCREEN_MIN_SIDE
 
@@ -633,6 +650,33 @@ fun NowPlayingScreen(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val thumbModel = remember(song.videoId, song.thumbnailUrl, song.isVideo) {
+                        upgradeVideoPreviewThumb(song.videoId, song.thumbnailUrl, song.isVideo)
+                    } ?: art.request
+                    // While loading in Watch mode, fill the Watch hero slot directly so a stale
+                    // or ultra-wide videoAspect never letterboxes or clips the preview thumbnail.
+                    if (!videoRendered && !videoFullscreen && hasWatchRect) {
+                        AsyncImage(
+                            model = thumbModel,
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .layout { measurable, _ ->
+                                    val w = startW.roundToInt().coerceAtLeast(1)
+                                    val h = startH.roundToInt().coerceAtLeast(1)
+                                    val placeable = measurable.measure(Constraints.fixed(w, h))
+                                    layout(w, h) { placeable.place(0, 0) }
+                                }
+                                .graphicsLayer {
+                                    translationX = startRect.left
+                                    translationY = startRect.top
+                                    clip = watchCornerPx > 0.5f
+                                    if (watchCornerPx > 0.5f) shape = RoundedCornerShape(watchCornerPx)
+                                }
+                                .background(Color.Black),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .layout { measurable, _ ->
@@ -646,7 +690,11 @@ fun NowPlayingScreen(
                                 scaleY = scale
                                 translationX = restTx * (1f - raw)
                                 translationY = restTy * (1f - raw)
-                                alpha = if (!videoFullscreen && !hasWatchRect) 0f else 1f
+                                alpha = when {
+                                    !videoFullscreen && !hasWatchRect -> 0f
+                                    !videoFullscreen && !videoRendered -> 0f
+                                    else -> 1f
+                                }
                                 val corner = (watchCornerPx * (1f - raw)) / scale.coerceAtLeast(0.05f)
                                 if (corner > 0.5f) {
                                     clip = true
@@ -657,12 +705,11 @@ fun NowPlayingScreen(
                             }
                             .background(Color.Black),
                     ) {
-                        if (!videoRendered) {
-                            val thumbModel = song.thumbnailUrl?.takeIf { it.isNotBlank() } ?: art.request
+                        if (!videoRendered && (videoFullscreen || !hasWatchRect)) {
                             AsyncImage(
                                 model = thumbModel,
                                 contentDescription = song.title,
-                                contentScale = ContentScale.Fit,
+                                contentScale = if (videoFullscreen) ContentScale.Fit else ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

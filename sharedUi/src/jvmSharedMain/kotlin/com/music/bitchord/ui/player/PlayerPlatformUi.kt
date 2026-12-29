@@ -93,9 +93,9 @@ fun VideoControlBox(
         },
     )
     val resolvedFallbackTint = if (fallbackTint == Color.Unspecified) {
-        m3eBaseTint.copy(alpha = if (active) 0.84f else 0.66f)
+        m3eBaseTint.copy(alpha = 1f)
     } else {
-        fallbackTint
+        fallbackTint.copy(alpha = 1f)
     }
     val resolvedRimColor = rimColor ?: if (active) {
         scheme.primary.copy(alpha = 0.55f)

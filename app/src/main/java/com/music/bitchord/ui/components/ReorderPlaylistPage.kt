@@ -125,6 +125,7 @@ fun ReorderPlaylistPage(
             Button(
                 onClick = { onSave(order.toList()) },
                 enabled = changed && !saving,
+                shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
                     contentColor = Color.Black,

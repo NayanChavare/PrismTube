@@ -833,6 +833,7 @@ object YtMusicRepository {
                         }
                     }
                 }
+                is SearchResult.Short -> Unit
                 is SearchResult.TopTrack -> rememberChannelAvatar(row.song.artistId, row.song.channelAvatarUrl)
                 is SearchResult.Browse -> if (row.item.type == BrowseType.ARTIST) {
                     rememberChannelAvatar(row.item.browseId, row.item.thumbnailUrl)
@@ -884,6 +885,7 @@ object YtMusicRepository {
     private fun SearchResult.identityKey(): String = when (this) {
         is SearchResult.TopTrack -> "v:${song.videoId}"
         is SearchResult.Track -> "v:${song.videoId}"
+        is SearchResult.Short -> "s:${short.videoId}"
         is SearchResult.Browse -> "b:${item.browseId}"
     }
 
@@ -1105,7 +1107,7 @@ object YtMusicRepository {
                     videoId = videoId,
                     title = watchInfo.title ?: "YouTube Video",
                     artist = watchInfo.channelName ?: "YouTube",
-                    thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                    thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hq720.jpg",
                     artistId = watchInfo.channelId,
                     isVideo = true,
                 )

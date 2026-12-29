@@ -38,8 +38,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.graphics.Brush
+import com.music.bitchord.data.model.ShortVideo
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -123,6 +126,7 @@ fun SearchScreen(
      * without a trip through its page.
      */
     onBrowseLongPress: ((BrowseItem) -> Unit)? = null,
+    onShortClick: (List<ShortVideo>, Int) -> Unit = { _, _ -> },
     history: List<SearchHistoryEntity>,
     suggestions: List<String>,
     typeaheadResults: List<SearchResult>,
@@ -211,7 +215,7 @@ fun SearchScreen(
             val layout = listState.layoutInfo
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
         }.collect { (lastVisible, total) ->
-            if (!loadingMore && total > 0 && lastVisible >= total - 4) onLoadMore()
+            if (!loadingMore && total > 0 && lastVisible >= total - 5) onLoadMore()
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
@@ -335,8 +339,12 @@ fun SearchScreen(
                         .mapNotNull { row -> when (row) {
                             is SearchResult.TopTrack -> row.song
                             is SearchResult.Track -> row.song
+                            is SearchResult.Short -> null
                             is SearchResult.Browse -> null
                         } }
+                    val shorts = results.data
+                        .filterIsInstance<SearchResult.Short>()
+                        .map { it.short }
                     val isCurrentRow = playingRowMatcher(tracks, currentSong)
                     val topResult = results.data.filterIsInstance<SearchResult.TopTrack>().firstOrNull()
                     if (filter == SearchFilter.ALL && topResult != null) {
@@ -354,47 +362,38 @@ fun SearchScreen(
                             }
                         }
                     }
-                    searchSections(results.data, filter).forEach { section ->
-                        section.title?.let { title ->
-                            item(key = "search-section:$title") {
-                                Text(
-                                    text = title,
-                                    modifier = Modifier.padding(
-                                        start = PAGE_GUTTER,
-                                        end = PAGE_GUTTER,
-                                        top = 16.dp,
-                                        bottom = 6.dp,
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                        itemsIndexed(
-                            items = section.rows,
-                            key = { index, row ->
-                                when (row) {
-                                    is SearchResult.TopTrack -> "top_${row.song.videoId}_$index"
-                                    is SearchResult.Track -> "track_${row.song.videoId}_$index"
-                                    is SearchResult.Browse -> "browse_${row.item.browseId}_$index"
-                                }
-                            },
-                        ) { index, row ->
-                            when (row) {
-                                is SearchResult.TopTrack -> Unit
-                                is SearchResult.Track -> if (row.song.isVideo) {
-                                    YouTubeSearchVideoRow(
-                                        song = row.song,
-                                        isCurrent = isCurrentRow(row.song),
-                                        isPlaying = isPlaying && isCurrentRow(row.song),
-                                        onClick = {
-                                            onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
-                                        },
-                                        onLongPress = { onSongLongPress(row.song) },
-                                        onSwipeToQueue = { onSongSwipe(row.song) },
+                    if (filter == SearchFilter.ALL) {
+                        searchSections(results.data, filter).forEach { section ->
+                            section.title?.let { title ->
+                                item(key = "search-section:$title") {
+                                    Text(
+                                        text = title,
+                                        modifier = Modifier.padding(
+                                            start = PAGE_GUTTER,
+                                            end = PAGE_GUTTER,
+                                            top = 16.dp,
+                                            bottom = 6.dp,
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                } else {
-                                    SongRow(
+                                }
+                            }
+                            itemsIndexed(
+                                items = section.rows,
+                                key = { index, row ->
+                                    when (row) {
+                                        is SearchResult.TopTrack -> "top_${row.song.videoId}_$index"
+                                        is SearchResult.Track -> "track_${row.song.videoId}_$index"
+                                        is SearchResult.Short -> "short_${row.short.videoId}_$index"
+                                        is SearchResult.Browse -> "browse_${row.item.browseId}_$index"
+                                    }
+                                },
+                            ) { index, row ->
+                                when (row) {
+                                    is SearchResult.TopTrack -> Unit
+                                    is SearchResult.Short -> Unit
+                                    is SearchResult.Track -> SongRow(
                                         song = row.song,
                                         onClick = {
                                             onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
@@ -405,19 +404,89 @@ fun SearchScreen(
                                         isPlaying = isPlaying && isCurrentRow(row.song),
                                         searchPlayingStyle = true,
                                     )
+                                    is SearchResult.Browse -> BrowseRow(
+                                        item = row.item,
+                                        onClick = { onBrowseClick(row.item) },
+                                        onLongPress = onBrowseLongPress?.let { { it(row.item) } },
+                                    )
                                 }
-                                is SearchResult.Browse -> BrowseRow(
-                                    item = row.item,
-                                    onClick = { onBrowseClick(row.item) },
-                                    onLongPress = onBrowseLongPress?.let { { it(row.item) } },
-                                )
+                                if (index < section.rows.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = ROW_DIVIDER_INSET, end = PAGE_GUTTER),
+                                        thickness = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+                                    )
+                                }
                             }
-                            if (!filter.isWebYouTube && index < section.rows.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET, end = PAGE_GUTTER),
-                                    thickness = 1.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+                        }
+                    } else {
+                        val groupedItems = groupSearchRows(results.data, filter)
+                        itemsIndexed(
+                            items = groupedItems,
+                            key = { index, entry ->
+                                when (entry) {
+                                    is MixedSearchItem.ShortsShelf -> "shorts_shelf_${index}_${entry.shorts.first().videoId}"
+                                    is MixedSearchItem.Single -> when (val row = entry.result) {
+                                        is SearchResult.TopTrack -> "top_${row.song.videoId}_$index"
+                                        is SearchResult.Track -> "track_${row.song.videoId}_$index"
+                                        is SearchResult.Short -> "short_${row.short.videoId}_$index"
+                                        is SearchResult.Browse -> "browse_${row.item.browseId}_$index"
+                                    }
+                                }
+                            },
+                        ) { index, entry ->
+                            when (entry) {
+                                is MixedSearchItem.ShortsShelf -> SearchShortsRow(
+                                    shorts = entry.shorts,
+                                    showHeader = entry.showHeader,
+                                    loadingMore = loadingMore && filter == SearchFilter.SHORTS,
+                                    onLoadMore = if (filter == SearchFilter.SHORTS) onLoadMore else null,
+                                    onShortClick = { _, localIdx ->
+                                        onShortClick(shorts, entry.startIndex + localIdx)
+                                    },
                                 )
+                                is MixedSearchItem.Single -> {
+                                    when (val row = entry.result) {
+                                        is SearchResult.TopTrack -> Unit
+                                        is SearchResult.Short -> Unit
+                                        is SearchResult.Track -> if (row.song.isVideo) {
+                                            YouTubeSearchVideoRow(
+                                                song = row.song,
+                                                isCurrent = isCurrentRow(row.song),
+                                                isPlaying = isPlaying && isCurrentRow(row.song),
+                                                onClick = {
+                                                    onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
+                                                },
+                                                onLongPress = { onSongLongPress(row.song) },
+                                                onSwipeToQueue = { onSongSwipe(row.song) },
+                                            )
+                                        } else {
+                                            SongRow(
+                                                song = row.song,
+                                                onClick = {
+                                                    onSongClick(tracks, tracks.indexOf(row.song).coerceAtLeast(0))
+                                                },
+                                                onLongPress = { onSongLongPress(row.song) },
+                                                onSwipeToQueue = { onSongSwipe(row.song) },
+                                                isCurrent = isCurrentRow(row.song),
+                                                isPlaying = isPlaying && isCurrentRow(row.song),
+                                                searchPlayingStyle = true,
+                                            )
+                                        }
+                                        is SearchResult.Browse -> BrowseRow(
+                                            item = row.item,
+                                            onClick = { onBrowseClick(row.item) },
+                                            onLongPress = onBrowseLongPress?.let { { it(row.item) } },
+                                        )
+                                    }
+                                    if (!filter.isWebYouTube && index < groupedItems.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET, end = PAGE_GUTTER),
+                                            thickness = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -436,15 +505,158 @@ fun SearchScreen(
 
 private data class SearchSection(val title: String?, val rows: List<SearchResult>)
 
+private sealed interface MixedSearchItem {
+    data class Single(val result: SearchResult) : MixedSearchItem
+    data class ShortsShelf(val shorts: List<ShortVideo>, val startIndex: Int, val showHeader: Boolean) : MixedSearchItem
+}
+
+/**
+ * Keeps consecutive Shorts grouped into horizontal shelves at the point in the
+ * search feed where YouTube returned them, so later pagination pages that carry
+ * mostly Shorts appear right where the user scrolled instead of silently
+ * appending off-screen at the top of the list.
+ */
+private fun groupSearchRows(rows: List<SearchResult>, filter: SearchFilter): List<MixedSearchItem> {
+    if (filter == SearchFilter.SHORTS) {
+        val shorts = rows.filterIsInstance<SearchResult.Short>().map { it.short }
+        return if (shorts.isEmpty()) emptyList() else listOf(MixedSearchItem.ShortsShelf(shorts, 0, showHeader = false))
+    }
+    val out = mutableListOf<MixedSearchItem>()
+    val pendingShorts = mutableListOf<ShortVideo>()
+    var shortOffset = 0
+    fun flushShorts() {
+        if (pendingShorts.isEmpty()) return
+        out += MixedSearchItem.ShortsShelf(
+            shorts = pendingShorts.toList(),
+            startIndex = shortOffset,
+            showHeader = true,
+        )
+        shortOffset += pendingShorts.size
+        pendingShorts.clear()
+    }
+    rows.forEach { row ->
+        when (row) {
+            is SearchResult.Short -> pendingShorts += row.short
+            is SearchResult.TopTrack -> Unit
+            else -> {
+                flushShorts()
+                out += MixedSearchItem.Single(row)
+            }
+        }
+    }
+    flushShorts()
+    return out
+}
+
 /** The unfiltered page is useful only when its mixed result types are readable at a glance. */
 private fun searchSections(rows: List<SearchResult>, filter: SearchFilter): List<SearchSection> {
-    if (filter != SearchFilter.ALL) return listOf(SearchSection(null, rows))
+    if (filter == SearchFilter.SHORTS) return emptyList()
+    if (filter != SearchFilter.ALL) return listOf(SearchSection(null, rows.filterNot { it is SearchResult.Short }))
     return listOf(
         SearchSection("Videos", rows.filterIsInstance<SearchResult.Track>()),
         SearchSection("Channels", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.ARTIST }),
         SearchSection("Playlists", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type == BrowseType.PLAYLIST }),
         SearchSection("More", rows.filterIsInstance<SearchResult.Browse>().filter { it.item.type != BrowseType.ARTIST && it.item.type != BrowseType.PLAYLIST }),
     ).filter { it.rows.isNotEmpty() }
+}
+
+@Composable
+private fun SearchShortsRow(
+    shorts: List<ShortVideo>,
+    showHeader: Boolean,
+    loadingMore: Boolean = false,
+    onLoadMore: (() -> Unit)? = null,
+    onShortClick: (List<ShortVideo>, Int) -> Unit,
+) {
+    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    if (onLoadMore != null) {
+        LaunchedEffect(rowState, shorts.size, loadingMore) {
+            snapshotFlow {
+                val layout = rowState.layoutInfo
+                (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
+            }.collect { (lastVisible, total) ->
+                if (!loadingMore && total > 0 && lastVisible >= total - 4) onLoadMore()
+            }
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (showHeader) {
+            Text(
+                text = "Shorts",
+                modifier = Modifier.padding(
+                    start = PAGE_GUTTER,
+                    end = PAGE_GUTTER,
+                    top = 12.dp,
+                    bottom = 8.dp,
+                ),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        LazyRow(
+            state = rowState,
+            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+        ) {
+            itemsIndexed(
+                items = shorts,
+                key = { index, short -> "search-short:${short.videoId}:$index" },
+            ) { index, short ->
+                Box(
+                    modifier = Modifier
+                        .width(146.dp)
+                        .aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { onShortClick(shorts, index) },
+                ) {
+                    AsyncImage(
+                        model = short.thumbnailUrl,
+                        contentDescription = short.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.45f to Color.Transparent,
+                                    1f to Color.Black.copy(alpha = 0.80f),
+                                ),
+                            ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            text = short.title,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val meta = short.channelName.takeIf { it.isNotBlank() && it != "Shorts" }
+                        if (meta != null) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -730,6 +942,7 @@ private fun LazyListScope.searchTypeaheadDropdown(
     items(typeaheadResults, key = { result ->
         when (result) {
             is SearchResult.Track -> "ta:track:${result.song.videoId}"
+            is SearchResult.Short -> "ta:short:${result.short.videoId}"
             is SearchResult.Browse -> "ta:browse:${result.item.browseId}"
             is SearchResult.TopTrack -> "ta:top:${result.song.videoId}"
         }
@@ -742,6 +955,14 @@ private fun LazyListScope.searchTypeaheadDropdown(
                 onSwipeToQueue = { onSongSwipe(result.song) },
                 isCurrent = isCurrentRow(result.song),
                 isPlaying = isPlaying && isCurrentRow(result.song),
+            )
+            is SearchResult.Short -> TypeaheadSongRow(
+                song = result.short.toSong(),
+                onClick = { onSongClick(result.short.toSong()) },
+                onLongPress = onSongLongPress?.let { { it(result.short.toSong()) } },
+                onSwipeToQueue = { onSongSwipe(result.short.toSong()) },
+                isCurrent = false,
+                isPlaying = false,
             )
             is SearchResult.Browse -> BrowseRow(
                 item = result.item,
