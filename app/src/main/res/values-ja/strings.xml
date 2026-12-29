@@ -1506,4 +1506,13 @@
     <string name="morphe_spoof_client_footer">TV (SABR) が推奨されます。動画がメインクライアントを拒否した場合は自動的にフォールバックします。</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Wi-Fi接続時のストリーミング解像度</string>
+    <string name="video_quality_cellular_subtitle">モバイルデータ通信時の解像度</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi接続時のストリーミング音質</string>
+    <string name="audio_quality_cellular_subtitle">モバイルデータ通信時の音質</string>
+    <string name="settings_downloads_subtitle">品質とWi-Fi限定ダウンロード</string>
+    <string name="settings_playback_subtitle">自動再生と無音スキップ</string>
+    <string name="settings_appearance_subtitle">テーマ、AMOLED、モーション、ぼかし</string>
+    <string name="settings_misc_subtitle">再生クライアント、バックグラウンド停止、アイコン</string>
+    <string name="settings_language_subtitle">アプリの表示言語</string>
 </resources>

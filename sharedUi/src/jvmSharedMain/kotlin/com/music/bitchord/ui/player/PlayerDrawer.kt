@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -206,7 +207,8 @@ fun PlayerDrawer(
         val effectiveMaxHeight = if (bottomPadding > 0.dp) minOf(maxHeight, 560.dp) else maxHeight
         Column(
             modifier = Modifier
-                .padding(bottom = bottomPadding)
+                .statusBarsPadding()
+                .padding(top = 12.dp, bottom = bottomPadding)
                 .padding(horizontal = if (bottomPadding > 0.dp) 12.dp else 0.dp)
                 // Capped so a phone full of rows scrolls inside the drawer
                 // rather than growing one into a full-screen page.

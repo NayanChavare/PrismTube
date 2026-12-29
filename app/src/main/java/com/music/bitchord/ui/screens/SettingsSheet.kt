@@ -229,20 +229,22 @@ fun SettingsScreen(
 
             SearchableSettingsGroup(search, header = stringResource(R.string.video_quality_settings)) {
                 val onWifiVideoTitle = stringResource(R.string.on_wifi)
-                row(onWifiVideoTitle, "wi-fi", "video quality", "resolution", "1080p", "4k") {
+                row(onWifiVideoTitle, "wi-fi", "wifi", "video quality", "streaming", "resolution", "1080p", "4k") {
                     SettingsRow(
                         icon = SfIcons.Wifi,
                         title = onWifiVideoTitle,
+                        subtitle = stringResource(R.string.video_quality_wifi_subtitle),
                         badge = stringResource(R.string.in_use).takeIf { metered == false },
                         value = videoWifiQuality.label,
                         onClick = { onOpenChoice(SettingsChoiceKind.VIDEO_QUALITY_WIFI) },
                     )
                 }
                 val onMobileVideoTitle = stringResource(R.string.on_mobile_data)
-                row(onMobileVideoTitle, "cellular", "video quality", "resolution", "1080p", "4k") {
+                row(onMobileVideoTitle, "cellular", "mobile", "data", "video quality", "streaming", "resolution", "1080p", "4k") {
                     SettingsRow(
                         icon = SfIcons.SignalCellularAlt,
                         title = onMobileVideoTitle,
+                        subtitle = stringResource(R.string.video_quality_cellular_subtitle),
                         badge = stringResource(R.string.in_use).takeIf { metered == true },
                         value = videoCellularQuality.label,
                         onClick = { onOpenChoice(SettingsChoiceKind.VIDEO_QUALITY_CELLULAR) },
@@ -252,20 +254,22 @@ fun SettingsScreen(
 
             SearchableSettingsGroup(search, header = stringResource(R.string.audio_quality)) {
                 val onWifiTitle = stringResource(R.string.on_wifi)
-                row(onWifiTitle, "wi-fi", "streaming quality", "audio") {
+                row(onWifiTitle, "wi-fi", "wifi", "streaming quality", "audio") {
                     SettingsRow(
                         icon = SfIcons.Wifi,
                         title = onWifiTitle,
+                        subtitle = stringResource(R.string.audio_quality_wifi_subtitle),
                         badge = stringResource(R.string.in_use).takeIf { metered == false },
                         value = wifiQuality.localizedLabel(),
                         onClick = { onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_WIFI) },
                     )
                 }
                 val onMobileDataTitle = stringResource(R.string.on_mobile_data)
-                row(onMobileDataTitle, "cellular", "streaming quality", "audio") {
+                row(onMobileDataTitle, "cellular", "mobile", "data", "streaming quality", "audio") {
                     SettingsRow(
                         icon = SfIcons.SignalCellularAlt,
                         title = onMobileDataTitle,
+                        subtitle = stringResource(R.string.audio_quality_cellular_subtitle),
                         badge = stringResource(R.string.in_use).takeIf { metered == true },
                         value = cellularQuality.localizedLabel(),
                         onClick = { onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_CELLULAR) },
@@ -700,9 +704,12 @@ internal fun AccountCard(
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val ExpressiveGroupShape = RoundedCornerShape(24.dp)
+// Matches PixelOS-AOSP/android_frameworks_base@seventeen-qpr2 SettingsLib/Spa
+// (SettingsRadius.extraSmall2 = 4.dp, SettingsShape.CornerLarge2 = 20.dp,
+//  SettingsSpace.extraSmall1 = 2.dp, SettingsDimension.preferenceMinHeight = 72.dp).
+internal val ExpressiveGroupShape = RoundedCornerShape(20.dp)
 private val ExpressiveItemInnerRadius = 4.dp
-private val ExpressiveItemOuterRadius = 24.dp
+private val ExpressiveItemOuterRadius = 20.dp
 private val ExpressiveItemGap = 2.dp
 
 @Composable
@@ -724,8 +731,8 @@ private fun settingsSegmentShape(index: Int, count: Int): RoundedCornerShape {
 private fun settingsCardColor(): Color = MaterialTheme.colorScheme.surfaceVariant
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
-internal val ICON_SIZE = 22.dp
-internal val ICON_GAP = 14.dp
+internal val ICON_SIZE = 24.dp
+internal val ICON_GAP = 16.dp
 
 /** Where a row's text starts — dividers are inset to match, as on iOS. */
 internal val TEXT_INSET = ROW_INSET + ICON_SIZE + ICON_GAP
@@ -884,8 +891,8 @@ private fun SettingsSectionHeader(header: String?, topSpacing: Dp) {
             modifier = Modifier.padding(
                 start = GROUP_INSET + 8.dp,
                 end = GROUP_INSET,
-                top = 24.dp,
-                bottom = 10.dp,
+                top = 20.dp,
+                bottom = 8.dp,
             ),
         )
     } else {
@@ -1014,7 +1021,7 @@ internal fun SettingsRow(
                 },
             )
             .alpha(if (enabled) 1f else 0.45f)
-            .heightIn(min = 52.dp)
+            .heightIn(min = 72.dp)
             .padding(horizontal = ROW_INSET, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1220,12 +1227,15 @@ internal fun SegmentedControl(
  * page lists them. Account, Listen Together and Audio quality aren't here:
  * they stay on the main page, where they always were.
  */
-enum class SettingsCategory(@param:StringRes val title: Int) {
-    DOWNLOADS(R.string.downloads),
-    PLAYBACK(R.string.playback),
-    APPEARANCE(R.string.appearance),
-    MISCELLANEOUS(R.string.miscellaneous),
-    LANGUAGE(R.string.language),
+enum class SettingsCategory(
+    @param:StringRes val title: Int,
+    @param:StringRes val subtitle: Int,
+) {
+    DOWNLOADS(R.string.downloads, R.string.settings_downloads_subtitle),
+    PLAYBACK(R.string.playback, R.string.settings_playback_subtitle),
+    APPEARANCE(R.string.appearance, R.string.settings_appearance_subtitle),
+    MISCELLANEOUS(R.string.miscellaneous, R.string.settings_misc_subtitle),
+    LANGUAGE(R.string.language, R.string.settings_language_subtitle),
     ;
 
     val icon: ImageVector
@@ -1269,6 +1279,7 @@ private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
                 SettingsRow(
                     icon = category.icon,
                     title = stringResource(category.title),
+                    subtitle = stringResource(category.subtitle),
                     onClick = { onOpen(category) },
                 )
             }
@@ -1419,7 +1430,7 @@ internal fun <T> ChoiceGroup(
                         onSelect(option)
                     }
                     .alpha(if (available) 1f else 0.45f)
-                    .heightIn(min = 52.dp)
+                    .heightIn(min = if (detail != null) 72.dp else 64.dp)
                     .padding(horizontal = ROW_INSET, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

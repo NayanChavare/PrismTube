@@ -1533,4 +1533,13 @@
     <string name="morphe_spoof_client_footer">TV (SABR) अनुशंसित है और यदि कोई वीडियो मुख्य क्लाइंट को अस्वीकार करता है तो अपने आप फ़ॉलबैक पर जाता है।</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Wi-Fi पर स्ट्रीमिंग रिज़ॉल्यूशन</string>
+    <string name="video_quality_cellular_subtitle">मोबाइल डेटा पर स्ट्रीमिंग रिज़ॉल्यूशन</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi पर स्ट्रीमिंग गुणवत्ता</string>
+    <string name="audio_quality_cellular_subtitle">मोबाइल डेटा पर स्ट्रीमिंग गुणवत्ता</string>
+    <string name="settings_downloads_subtitle">क्वालिटी और केवल Wi-Fi डाउनलोड</string>
+    <string name="settings_playback_subtitle">ऑटोप्ले और चुप्पी छोड़ना</string>
+    <string name="settings_appearance_subtitle">थीम, AMOLED, एनिमेशन और ब्लर</string>
+    <string name="settings_misc_subtitle">प्लेबैक क्लाइंट, बैकग्राउंड स्टॉप और आइकन</string>
+    <string name="settings_language_subtitle">ऐप प्रदर्शन भाषा</string>
 </resources>

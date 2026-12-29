@@ -96,7 +96,7 @@ fun SubscriptionsScreen(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                 tonalElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth(),

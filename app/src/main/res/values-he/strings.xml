@@ -1543,4 +1543,13 @@
     <string name="morphe_spoof_client_footer">TV (SABR) מומלץ ועובר אוטומטית לחלופה אם סרטון דוחה את הלקוח הראשי.</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">רזולוציית הזרמה ב-Wi-Fi</string>
+    <string name="video_quality_cellular_subtitle">רזולוציית הזרמה בנתונים סלולריים</string>
+    <string name="audio_quality_wifi_subtitle">איכות הזרמה ב-Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">איכות הזרמה בנתונים סלולריים</string>
+    <string name="settings_downloads_subtitle">איכות והורדה ב-Wi-Fi בלבד</string>
+    <string name="settings_playback_subtitle">הפעלה אוטומטית ודילוג על שתיקה</string>
+    <string name="settings_appearance_subtitle">ערכת נושא, AMOLED, הנפשה וטשטוש</string>
+    <string name="settings_misc_subtitle">לקוח ניגון, עצירה ברקע וסמל</string>
+    <string name="settings_language_subtitle">שפת תצוגת האפליקציה</string>
 </resources>

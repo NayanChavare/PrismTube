@@ -1505,4 +1505,13 @@
     <string name="morphe_spoof_client_footer">TV (SABR) direkomendasikan dan otomatis beralih ke cadangan jika video menolak klien utama.</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Resolusi streaming di Wi-Fi</string>
+    <string name="video_quality_cellular_subtitle">Resolusi streaming di data seluler</string>
+    <string name="audio_quality_wifi_subtitle">Kualitas streaming di Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">Kualitas streaming di data seluler</string>
+    <string name="settings_downloads_subtitle">Kualitas dan unduhan khusus Wi-Fi</string>
+    <string name="settings_playback_subtitle">Putar otomatis dan lewati jeda hening</string>
+    <string name="settings_appearance_subtitle">Tema, AMOLED, animasi, dan blur</string>
+    <string name="settings_misc_subtitle">Klien pemutaran, berhenti latar, dan ikon</string>
+    <string name="settings_language_subtitle">Bahasa tampilan aplikasi</string>
 </resources>

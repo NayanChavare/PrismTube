@@ -1445,4 +1445,13 @@
     <string name="morphe_spoof_client_footer">Khuyên dùng TV (SABR) và tự động chuyển dự phòng nếu video từ chối ứng dụng khách chính.</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Độ phân giải phát qua Wi-Fi</string>
+    <string name="video_quality_cellular_subtitle">Độ phân giải phát qua dữ liệu di động</string>
+    <string name="audio_quality_wifi_subtitle">Chất lượng phát qua Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">Chất lượng phát qua dữ liệu di động</string>
+    <string name="settings_downloads_subtitle">Chất lượng và tải xuống chỉ qua Wi-Fi</string>
+    <string name="settings_playback_subtitle">Tự động phát và bỏ qua khoảng lặng</string>
+    <string name="settings_appearance_subtitle">Giao diện, AMOLED, chuyển động và làm mờ</string>
+    <string name="settings_misc_subtitle">Trình phát, dừng chạy nền và biểu tượng</string>
+    <string name="settings_language_subtitle">Ngôn ngữ hiển thị ứng dụng</string>
 </resources>

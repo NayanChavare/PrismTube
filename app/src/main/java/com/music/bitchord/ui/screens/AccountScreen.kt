@@ -69,7 +69,7 @@ internal fun AccountScreen(
                     if (index > 0) RowDivider()
                     val active = session.accountId == activeAccountId
                     SettingsRow(
-                        title = session.name ?: session.email ?: session.accountId,
+                        title = session.name.ifBlank { session.email.ifBlank { session.accountId } },
                         subtitle = session.email,
                         value = if (active) stringResource(R.string.selected) else null,
                         onClick = { if (!active) onSelectAccount(session.accountId) },

@@ -1505,4 +1505,13 @@
     <string name="morphe_spoof_client_footer">推荐使用 TV (SABR)，若视频拒绝主客户端将自动回退到备用客户端。</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Wi-Fi 下串流分辨率</string>
+    <string name="video_quality_cellular_subtitle">移动数据下串流分辨率</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi 下串流音质</string>
+    <string name="audio_quality_cellular_subtitle">移动数据下串流音质</string>
+    <string name="settings_downloads_subtitle">质量与仅限 Wi-Fi 下载</string>
+    <string name="settings_playback_subtitle">自动播放与跳过静音</string>
+    <string name="settings_appearance_subtitle">主题、AMOLED、动画与模糊</string>
+    <string name="settings_misc_subtitle">播放客户端、后台停止与图标</string>
+    <string name="settings_language_subtitle">应用显示语言</string>
 </resources>

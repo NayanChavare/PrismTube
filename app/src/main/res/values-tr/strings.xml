@@ -1490,4 +1490,13 @@
     <string name="morphe_spoof_client_footer">TV (SABR) önerilir ve bir video birincil istemciyi reddederse otomatik olarak yedeğe geçer.</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Wi-Fi üzerinden yayın çözünürlüğü</string>
+    <string name="video_quality_cellular_subtitle">Mobil veri üzerinden yayın çözünürlüğü</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi üzerinden yayın kalitesi</string>
+    <string name="audio_quality_cellular_subtitle">Mobil veri üzerinden yayın kalitesi</string>
+    <string name="settings_downloads_subtitle">Kalite ve yalnızca Wi-Fi indirmeleri</string>
+    <string name="settings_playback_subtitle">Otomatik oynatma ve sessizliği atlama</string>
+    <string name="settings_appearance_subtitle">Tema, AMOLED, animasyon ve bulanıklık</string>
+    <string name="settings_misc_subtitle">Oynatma istemcisi, arka plan durdurma ve simge</string>
+    <string name="settings_language_subtitle">Uygulama görüntüleme dili</string>
 </resources>

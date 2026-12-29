@@ -273,7 +273,7 @@ internal fun Modifier.miniPlayerGestures(
                     change.consume()
                     start = change
                 }
-                val slopped = start ?: return@awaitEachGesture
+                val slopped = start
 
                 // ---- Horizontal swipe: dismiss video if onDismiss is wired, else skip ----
                 if (!upward && !downward) {

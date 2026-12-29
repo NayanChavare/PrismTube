@@ -1576,4 +1576,13 @@
     <string name="morphe_spoof_client_footer">Рекомендуется TV (SABR); при отказе основного клиента автоматически используется резервный.</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Разрешение стриминга по Wi-Fi</string>
+    <string name="video_quality_cellular_subtitle">Разрешение стриминга по мобильной сети</string>
+    <string name="audio_quality_wifi_subtitle">Качество стриминга по Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">Качество стриминга по мобильной сети</string>
+    <string name="settings_downloads_subtitle">Качество и загрузка только по Wi-Fi</string>
+    <string name="settings_playback_subtitle">Автовоспроизведение и пропуск тишины</string>
+    <string name="settings_appearance_subtitle">Тема, AMOLED, анимации и размытие</string>
+    <string name="settings_misc_subtitle">Клиент, остановка в фоне и значок</string>
+    <string name="settings_language_subtitle">Язык интерфейса приложения</string>
 </resources>

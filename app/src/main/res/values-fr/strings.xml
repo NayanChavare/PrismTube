@@ -1539,4 +1539,13 @@
     <string name="morphe_spoof_client_footer">TV (SABR) est recommandé et bascule automatiquement si une vidéo refuse le client principal.</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Résolution en streaming via Wi-Fi</string>
+    <string name="video_quality_cellular_subtitle">Résolution en streaming via données mobiles</string>
+    <string name="audio_quality_wifi_subtitle">Qualité en streaming via Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">Qualité en streaming via données mobiles</string>
+    <string name="settings_downloads_subtitle">Qualité et téléchargements Wi-Fi seul</string>
+    <string name="settings_playback_subtitle">Lecture auto et saut des silences</string>
+    <string name="settings_appearance_subtitle">Thème, AMOLED, animations et flou</string>
+    <string name="settings_misc_subtitle">Client, arrêt en arrière-plan et icône</string>
+    <string name="settings_language_subtitle">Langue de l’application</string>
 </resources>

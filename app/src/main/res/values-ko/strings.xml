@@ -1380,4 +1380,13 @@
     <string name="morphe_spoof_client_footer">TV (SABR)를 권장하며 동영상이 기본 클라이언트를 거부하면 자동으로 대체 클라이언트로 전환됩니다.</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">Wi-Fi 스트리밍 해상도</string>
+    <string name="video_quality_cellular_subtitle">모바일 데이터 스트리밍 해상도</string>
+    <string name="audio_quality_wifi_subtitle">Wi-Fi 스트리밍 음질</string>
+    <string name="audio_quality_cellular_subtitle">모바일 데이터 스트리밍 음질</string>
+    <string name="settings_downloads_subtitle">화질·음질 및 Wi-Fi 전용 다운로드</string>
+    <string name="settings_playback_subtitle">자동재생 및 무음 건너뛰기</string>
+    <string name="settings_appearance_subtitle">테마, AMOLED, 애니메이션 및 블러</string>
+    <string name="settings_misc_subtitle">재생 클라이언트, 백그라운드 중지 및 아이콘</string>
+    <string name="settings_language_subtitle">앱 표시 언어</string>
 </resources>

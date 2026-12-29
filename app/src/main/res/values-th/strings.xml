@@ -1511,4 +1511,13 @@
     <string name="morphe_spoof_client_footer">แนะนำ TV (SABR) และจะสลับไปใช้ไคลเอ็นต์สำรองอัตโนมัติหากวิดีโอปฏิเสธไคลเอ็นต์หลัก</string>
     <string name="amoled_theme">AMOLED</string>
     <string name="amoled_theme_subtitle">Pure black background with monochrome controls instead of Material 3 Expressive</string>
+    <string name="video_quality_wifi_subtitle">ความละเอียดสตรีมมิงบน Wi-Fi</string>
+    <string name="video_quality_cellular_subtitle">ความละเอียดสตรีมมิงบนข้อมูลมือถือ</string>
+    <string name="audio_quality_wifi_subtitle">คุณภาพสตรีมมิงบน Wi-Fi</string>
+    <string name="audio_quality_cellular_subtitle">คุณภาพสตรีมมิงบนข้อมูลมือถือ</string>
+    <string name="settings_downloads_subtitle">คุณภาพและการดาวน์โหลดเฉพาะ Wi-Fi</string>
+    <string name="settings_playback_subtitle">เล่นอัตโนมัติและข้ามช่วงเงียบ</string>
+    <string name="settings_appearance_subtitle">ธีม AMOLED แอนิเมชัน และเบลอ</string>
+    <string name="settings_misc_subtitle">ไคลเอนต์การเล่น หยุดเบื้องหลัง และไอคอน</string>
+    <string name="settings_language_subtitle">ภาษาที่ใช้แสดงในแอป</string>
 </resources>
