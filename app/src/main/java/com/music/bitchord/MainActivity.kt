@@ -244,16 +244,8 @@ import com.music.bitchord.ui.components.GlassNavBar
 import com.music.bitchord.ui.components.ShortsContractingNavBar
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
-import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalGlassTintOverride
-import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.rememberSeamlessGlassTint
-import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
-import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.ui.components.QueueActionNoticeHost
@@ -375,7 +367,6 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val amoledTheme by AppSettings.amoledTheme.collectAsStateWithLifecycle()
-            val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val highPerformance = performanceRefreshRate > 0
@@ -389,28 +380,8 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.DARK -> true
             }
             BitChordTheme(darkTheme = darkTheme, amoled = amoledTheme) {
-                // The glass surfaces sample this layer, and a layer records only
-                // what is drawn into it — which, for BitChord, is a page that
-                // paints no background of its own. Everywhere a page is not
-                // showing artwork the recording is transparent, so the glass had
-                // nothing to blur there and you saw straight through it to the
-                // sharp page underneath: album art came through the bar blurred
-                // and text came through it untouched. The window's background is
-                // the floor the pages have always been drawn against, so it is
-                // laid down here too and the recording is opaque like the screen.
-                val windowBackground = MaterialTheme.colorScheme.background
-                val paintBackdrop: ContentDrawScope.() -> Unit = remember(windowBackground) {
-                    {
-                        drawRect(windowBackground)
-                        drawContent()
-                    }
-                }
-                val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
-                val feedBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
-                    LocalAppBackdrop provides appBackdrop,
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -428,8 +399,6 @@ class MainActivity : AppCompatActivity() {
                         darkTheme = darkTheme,
                         windowWidth = maxWidth,
                         windowHeight = maxHeight,
-                        appBackdrop = appBackdrop,
-                        feedBackdrop = feedBackdrop,
                     )
                 }
                 }
@@ -514,26 +483,13 @@ private fun BitChordApp(
      * would fire in portrait too if it only ever asked about width.
      */
     windowHeight: Dp,
-    appBackdrop: LayerBackdrop,
-    feedBackdrop: LayerBackdrop,
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val hazeState = remember { HazeState() }
-    val feedHazeState = remember { HazeState() }
-    // Recording the backdrop layer costs a draw pass, so it only runs when a
-    // liquid-glass surface (the nav bar or artwork-page back button) can sample it.
-    val glassActive = LocalLiquidGlassEnabled.current && isGlassSupported()
-    // "Reduce dynamic blur" keeps the glass bar's *shape* — the folding
-    // now-playing-and-tabs component is a layout, not an effect, and dropping
-    // back to the two stacked bars would be answering a question about material
-    // with a different screen. What it drops is the sampling: the surfaces fill
-    // solid (see [Modifier.liquidGlass]) and the whole-page layer recording
-    // below goes with them, which is the part that costs a draw pass.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
-    val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
     // What folds [GlassNavBar] between its expanded and inline shapes. Held here
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
@@ -643,13 +599,6 @@ private fun BitChordApp(
     var songMenuOrigin by remember { mutableStateOf<HeldItem?>(null) }
     /** The ⋮ or ⋯ the track menu was opened from, for [IosMenuPopover] to hang off. */
     var songMenuAnchor by remember { mutableStateOf<Rect?>(null) }
-    /**
-     * A still of the player for its ⋯ menu to blur — see the player's sheet
-     * below. Up here so the tap that opens the menu can ask for it: asked any
-     * later, the picture is read back on a frame of the menu's spring.
-     */
-    val playerBackdrop = rememberSnapshotBackdrop()
-    val pageBackdrop = rememberSnapshotBackdrop()
     /** Holding a row anywhere but the player — the menu without the player's rows. */
     val openSongMenu: (Song) -> Unit = { song ->
         menuFromPlayer = false
@@ -2161,7 +2110,6 @@ private fun BitChordApp(
                 songMenuOrigin = LongPressOrigin.consume()
                 songMenuAnchor = MenuAnchor.consume()
                 songActions = queueSong
-                if (!AppSettings.reduceDynamicBlur.value) playerBackdrop.capture()
             },
             // The enriched copy, not player.song — otherwise the menu
             // hides the album and artist rows even once their browse
@@ -2172,9 +2120,6 @@ private fun BitChordApp(
                 songMenuOrigin = null
                 songMenuAnchor = MenuAnchor.consume()
                 songActions = song
-                // Taken on the frame the menu opens on, which is long anyway,
-                // rather than on one of its spring's.
-                if (!AppSettings.reduceDynamicBlur.value) playerBackdrop.capture()
             },
             onMinimize = dismissPlayer,
             onSelectAudioTrack = { trackId ->
@@ -2307,9 +2252,9 @@ private fun BitChordApp(
         // a row, and the player is the right. Off a tablet the row has the
         // one child it always had and changes nothing.
         //
-        // Everything a page's menu floats over, and so what [pageBackdrop]
-        // takes its still of; the menus themselves are drawn outside it. On the
-        // window's background, which the pages don't paint: see `paintBackdrop`.
+        // Everything a page's menu floats over; the menus themselves are drawn
+        // outside it and sample [hazeState]. On the window's background, which
+        // the pages don't paint: see `paintBackdrop`.
         val activeWatchSong = optimisticWatchSong?.takeIf {
             showNowPlaying && player.song?.videoId != it.videoId
         } ?: playerSong
@@ -2331,6 +2276,7 @@ private fun BitChordApp(
         val chromeGlassTint = rememberSeamlessGlassTint(
             palette = if (isDetailVisible && !playerRaisedOverPage) detailPalette else null,
             reduceMotion = reducePlayerMotion,
+            isArtist = isMusicArtistDetail,
         )
 
         val inShortsTab = selectedTab == TAB_SHORTS && visibleEntry == null && detail == null
@@ -2344,44 +2290,13 @@ private fun BitChordApp(
                     (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
             }
         }
-        val rootHazeNeeded = !reduceDynamicBlur && !watchFullscreenSettled && (
-            !glassActive ||
-                songActions != null ||
-                browseActions != null ||
-                songSortMenuOpen ||
-                queueNotice != null ||
-                showAccountSelector ||
-                showAppLanguage ||
-                (showUpdateDialog && onboardingComplete && updateNotice != null)
-            )
-        var rootHazeActive by remember { mutableStateOf(rootHazeNeeded) }
-        LaunchedEffect(rootHazeNeeded) {
-            if (rootHazeNeeded) {
-                rootHazeActive = true
-            } else {
-                delay(SNAPSHOT_RELEASE_DELAY_MS)
-                rootHazeActive = false
-            }
-        }
-        // Keep appBackdrop active whenever GlassNavBar or ShortsContractingNavBar is visible so both sample and blur the active feed/video cleanly.
-        val captureAppBackdrop = glassSamplesBackdrop && !watchFullscreenSettled
-        val captureFeedLayers = !watchOpaqueCover && !inShortsTab
+        val rootHazeActive = !reduceDynamicBlur && !watchFullscreenSettled
 
         Row(
-            Modifier
-                .fillMaxSize()
-                .then(
-                    if (watchOpaqueCover || inShortsTab || watchFullscreenSettled) Modifier
-                    else Modifier.snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
-                ),
+            Modifier.fillMaxSize(),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .then(if (rootHazeActive) Modifier.hazeSource(hazeState) else Modifier)
-                        .then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier),
-                ) {
+                Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalPlayingBarsMotion provides artworkMotion) {
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
@@ -2451,29 +2366,8 @@ private fun BitChordApp(
                     },
                     modifier = Modifier
                         .drawWithContent { if (!watchOpaqueCover) drawContent() }
-                        .then(if (captureFeedLayers) Modifier.hazeSource(feedHazeState) else Modifier)
-                        .then(
-                            if (glassActive) {
-                                Modifier
-                                    // Not under "reduce dynamic blur": nothing
-                                    // samples the layer then, and recording a
-                                    // whole page into one for no reader is the
-                                    // cost that setting exists to remove.
-                                    .then(
-                                        if (glassSamplesBackdrop && !watchOpaqueCover) {
-                                            Modifier.layerBackdrop(feedBackdrop)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    // Every page's scroll passes through here, so
-                                    // the glass bar collapses on all of them
-                                    // without each one having to know about it.
-                                    .nestedScroll(navBarScroll)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .then(if (rootHazeActive && !watchOpaqueCover) Modifier.hazeSource(hazeState) else Modifier)
+                        .nestedScroll(navBarScroll),
                     label = "content",
                 ) { destination ->
                     // Every branch below reads `destination` rather than the
@@ -3022,11 +2916,10 @@ private fun BitChordApp(
                 // as separate circles in both the glass and blur materials.
                 // Apple's scroll edge: what passes up under the status bar and the
                 // controls is blurred — hardest at the top, none just below the
-                // controls — rather than faded out to the page colour. It is a
-                // Liquid Glass option: with glass off, the Progressive Blur setting
-                // off, or under reduce dynamic blur, the bottom floor's own fade
-                // stands in, turned upside down, so both edges share its curve
-                // and colour.
+                // controls — rather than faded out to the page colour. With the
+                // Progressive Blur setting off, or under reduce dynamic blur,
+                // the bottom floor's own fade stands in, turned upside down, so
+                // both edges share its curve and colour.
                 // On an artist page the photograph and logo run up under the status
                 // bar, and either across them would only muddy them. It comes in as
                 // the page scrolls past that header, when content starts passing
@@ -3055,7 +2948,7 @@ private fun BitChordApp(
                     }
                 }
                 if (!watchOpaqueCover && !inShortsTab) {
-                    if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
+                    if (reduceDynamicBlur || !progressiveBlur) {
                         BottomFadeScrim(
                             pageColor = chromePageColor,
                             modifier = Modifier
@@ -3065,7 +2958,7 @@ private fun BitChordApp(
                         )
                     } else {
                         TopFadeBlur(
-                            hazeState = feedHazeState,
+                            hazeState = hazeState,
                             pageColor = chromePageColor,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -3076,7 +2969,6 @@ private fun BitChordApp(
 
                 if (!watchOpaqueCover) {
                     CompositionLocalProvider(
-                        LocalAppBackdrop provides feedBackdrop,
                         LocalGlassTintOverride provides chromeGlassTint,
                     ) {
                         FrostedTopBar(
@@ -3094,10 +2986,10 @@ private fun BitChordApp(
                     },
                     transparentBackdrop = true,
                     artworkPageChrome = true,
-                    backButtonHazeState = if (captureFeedLayers) feedHazeState else null,
+                    backButtonHazeState = if (rootHazeActive) hazeState else null,
                     trailingTitle = null,
                     leading = if (route == null && detail == null && selectedTab == TAB_HOME) {
-                        { TopBarBrandPill(hazeState = if (captureFeedLayers) feedHazeState else null) }
+                        { TopBarBrandPill(hazeState = if (rootHazeActive) hazeState else null) }
                     } else {
                         null
                     },
@@ -3295,6 +3187,7 @@ private fun BitChordApp(
                         playerDock = playerDock,
                         playerSheetMotion = playerSheetMotion,
                         reducePlayerMotion = reducePlayerMotion,
+                        modifier = if (rootHazeActive) Modifier.hazeSource(hazeState) else Modifier,
                         content = { nowPlaying(activeWatchSong) },
                     )
                 }
@@ -3409,7 +3302,6 @@ private fun BitChordApp(
                 CompositionLocalProvider(LocalGlassTintOverride provides chromeGlassTint) {
                 AppBottomNavRegion(
                     inShortsPlayer = inShortsPlayer,
-                    glassActive = glassActive,
                     activeShort = activeShort,
                     player = player,
                     tabs = tabs,
@@ -3479,24 +3371,6 @@ private fun BitChordApp(
         } ?: playerSong
         val playerRaised = showNowPlaying && effectiveSheetSong != null
         val watchHandledInActivity = playerRaised && effectiveSheetSong?.isVideo == true
-
-        // ---- The page's still, for a menu hung over it ----
-        // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
-        // its way out — see [pageBackdrop]. Read in a scope of its own, as
-        // the menus are below, so a menu opening recomposes only this.
-        Isolated {
-            val pageMenuUp =
-                (songActions != null && songMenuOrigin == null && !(menuFromPlayer && !watchHandledInActivity && playerRaised)) ||
-                    (browseActions != null && browseMenuOrigin == null && !browseRenameInSheet)
-            LaunchedEffect(pageMenuUp, reduceDynamicBlur) {
-                if (pageMenuUp && !reduceDynamicBlur && isGlassSupported()) {
-                    pageBackdrop.capture()
-                } else {
-                    delay(SNAPSHOT_RELEASE_DELAY_MS)
-                    pageBackdrop.release()
-                }
-            }
-        }
 
         // ---- Long-press track actions ----
         // One body for every frame the track menu comes in: the panel hung off
@@ -3662,7 +3536,6 @@ private fun BitChordApp(
                 reducePlayerMotion = reducePlayerMotion,
                 watchHandledInActivity = watchHandledInActivity,
                 reduceDynamicBlur = reduceDynamicBlur,
-                playerBackdrop = playerBackdrop,
                 songActions = songActions,
                 songMenuOrigin = songMenuOrigin,
                 songMenuAnchor = songMenuAnchor,
@@ -3731,7 +3604,6 @@ private fun BitChordApp(
                     item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && !watchHandledInActivity && playerRaised) },
                     anchor = songMenuAnchor,
                     onDismiss = { songActions = null },
-                    backdrop = pageBackdrop,
                     hazeState = hazeState,
                 ) { song ->
                     songMenuBody(song)
@@ -4074,7 +3946,6 @@ private fun BitChordApp(
                     item = browseActions?.takeIf { browseMenuOrigin == null && !browseRenameInSheet },
                     anchor = browseMenuAnchor,
                     onDismiss = { browseActions = null },
-                    backdrop = pageBackdrop,
                     hazeState = hazeState,
                 ) { target ->
                     browseMenuBody(target)
@@ -4671,7 +4542,6 @@ private fun AppSearchRoutePage(
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     inShortsPlayer: Boolean,
-    glassActive: Boolean,
     activeShort: ShortVideo?,
     player: com.music.bitchord.playback.PlayerState,
     tabs: List<com.music.bitchord.ui.components.BottomTab>,
@@ -4767,9 +4637,10 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                     activeShort?.let { descriptionShort = it }
                 },
                 onHomeClick = onGoHome,
+                hazeState = hazeState,
                 modifier = Modifier.fillMaxWidth(),
             )
-        } else if (glassActive) {
+        } else {
             Column(modifier = Modifier.fillMaxWidth()) {
                 QueueActionNoticeHost(queueNotice)
                 GlassNavBar(
@@ -4791,39 +4662,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                     pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                     modifier = Modifier.fillMaxWidth(),
                     onActiveTabTap = onActiveTabTap,
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                QueueActionNoticeHost(queueNotice)
-                miniSong?.let { song ->
-                    MiniPlayer(
-                        song = song,
-                        isPlaying = player.isPlaying,
-                        isLoading = playPauseBusy,
-                        animationsActive = !showNowPlaying,
-                        accessoryAlpha = miniVisibleAlpha,
-                        hazeState = hazeState,
-                        onPlayPause = onPlayPause,
-                        onNext = onNext,
-                        onPrevious = onPrevious,
-                        onExpand = onExpandPlayer,
-                        onDismiss = onDismissMiniPlayer,
-                        dock = activeDock,
-                        pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-                FloatingBottomBar(
-                    tabs = tabs,
-                    selectedIndex = selectedTab,
                     hazeState = hazeState,
-                    onTabSelected = onTabSelected,
-                    onActiveTabTap = onActiveTabTap,
                 )
             }
         }
@@ -4842,6 +4681,7 @@ private fun InActivityWatchPlayerOverlay(
     playerDock: com.music.bitchord.ui.player.PlayerDock,
     playerSheetMotion: com.music.bitchord.ui.player.PlayerSheetMotion,
     reducePlayerMotion: Boolean,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -4891,7 +4731,7 @@ private fun InActivityWatchPlayerOverlay(
             derivedStateOf { currentOpenFraction() > 0.25f }
         }
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
                 // Dimmed scrim drawn directly in draw phase — zero recomposition per frame.
                 .drawBehind {
@@ -4915,7 +4755,7 @@ private fun InActivityWatchPlayerOverlay(
             // Single morphing container: expands directly out of the REAL mini player pill's
             // exact screen rect into full screen (and contracts straight back into it).
             // Over open 0..0.22 the container smoothly crossfades straight into/out of the
-            // real Liquid Glass mini player pill underneath — zero fake proxy, zero missing
+            // real frosted mini player pill underneath — zero fake proxy, zero missing
             // Next button, and zero end-of-collapse snap!
             Box(
                 modifier = Modifier
@@ -5148,7 +4988,6 @@ private fun NowPlayingModalSheet(
     reducePlayerMotion: Boolean,
     watchHandledInActivity: Boolean,
     reduceDynamicBlur: Boolean,
-    playerBackdrop: com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop,
     songActions: Song?,
     songMenuOrigin: HeldItem?,
     songMenuAnchor: Rect?,
@@ -5300,30 +5139,19 @@ private fun NowPlayingModalSheet(
         ) {
             val playerMenuUp = songActions != null && songMenuOrigin == null && menuFromPlayer
             val playerContextMenuRequested = songActions != null && songMenuOrigin != null && menuFromPlayer
-            var playerContextHazeActive by remember { mutableStateOf(false) }
-            LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
-                if (!playerMenuUp || reduceDynamicBlur) {
-                    delay(SNAPSHOT_RELEASE_DELAY_MS)
-                    playerBackdrop.release()
-                }
-            }
-            LaunchedEffect(playerContextMenuRequested, reduceDynamicBlur) {
+            var playerMenuHazeActive by remember { mutableStateOf(false) }
+            LaunchedEffect(playerMenuUp, playerContextMenuRequested, reduceDynamicBlur) {
                 if (reduceDynamicBlur) {
-                    playerContextHazeActive = false
-                } else if (playerContextMenuRequested) {
-                    playerContextHazeActive = true
+                    playerMenuHazeActive = false
+                } else if (playerMenuUp || playerContextMenuRequested) {
+                    playerMenuHazeActive = true
                 } else {
                     delay(SNAPSHOT_RELEASE_DELAY_MS)
-                    playerContextHazeActive = false
+                    playerMenuHazeActive = false
                 }
             }
             Box(
-                when {
-                    reduceDynamicBlur -> Modifier
-                    else -> Modifier.snapshotBackdropSource(playerBackdrop)
-                }.then(
-                    if (playerContextHazeActive) Modifier.hazeSource(playerMenuHaze) else Modifier,
-                ),
+                if (playerMenuHazeActive) Modifier.hazeSource(playerMenuHaze) else Modifier,
             ) {
                 CompositionLocalProvider(LocalPlayerDock provides activeDock) {
                     nowPlayingContent()
@@ -5333,7 +5161,7 @@ private fun NowPlayingModalSheet(
                 item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
                 anchor = songMenuAnchor,
                 onDismiss = onClearSongActions,
-                backdrop = playerBackdrop,
+                hazeState = playerMenuHaze,
             ) { song ->
                 songMenuBody(song)
             }

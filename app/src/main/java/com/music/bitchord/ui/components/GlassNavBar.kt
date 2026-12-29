@@ -78,7 +78,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.lerp
 
 /**
- * The liquid glass navigation bar: the iOS 26 shape where the now playing
+ * The frosted floating navigation bar: the iOS 26 shape where the now playing
  * controls and the tabs are one component rather than two stacked bars.
  *
  * Expanded, it is a full width now playing pill sitting over the tab pill, with
@@ -89,9 +89,7 @@ import androidx.compose.ui.unit.lerp
  * [scrollConnection], which the page's scroll has to be dispatched into for any
  * of this to move; see MainActivity's `nestedScroll`.
  *
- * Every surface here samples the app backdrop through [Modifier.liquidGlass], so
- * this is only ever used where that is supported and switched on — off either,
- * MainActivity draws [MiniPlayer] and [FloatingBottomBar] instead.
+ * Every surface here uses Android 17 QPR2 Haze blur through [Modifier.frostedBarSurface].
  *
  * [song] null means nothing is playing, and the accessory is simply absent: the
  * bar is then the tab pill and Search alone, and the collapse still works.
@@ -123,6 +121,8 @@ fun GlassNavBar(
     modifier: Modifier = Modifier,
     /** Called when the user taps the currently active tab (scroll-to-top). */
     onActiveTabTap: () -> Unit = {},
+    /** Haze backdrop source sampled by the bar's frosted surfaces. */
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     // Held for the same reason [tabs] is. The glass factory below closes over
     // this shape, and a fresh RoundedCornerShape each pass means a fresh factory
@@ -144,11 +144,10 @@ fun GlassNavBar(
     // now that Search lives in the top bar.
     val standaloneIndex = -1
 
-    // A factory, not a value — see the note in FloatingTabBar's header. Each of
-    // the three surfaces gets its own glass modifier and so its own shape cache.
-    // The theme's own glass tint, as the liquid top bar has it — no white wash.
-    val glassSurface: @Composable () -> Modifier = remember(pillShape) {
-        { Modifier.liquidGlass(shape = pillShape) }
+    // A factory, not a value — see the note in FloatingTabBar's header.
+    // Uses pure Android 17 QPR2 Haze blur (matching PT Music).
+    val glassSurface: @Composable () -> Modifier = remember(pillShape, hazeState) {
+        { Modifier.frostedBarSurface(shape = pillShape, hazeState = hazeState) }
     }
 
     val narrowPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420
@@ -310,6 +309,7 @@ fun ShortsContractingNavBar(
     onInfoClick: () -> Unit,
     onHomeClick: () -> Unit,
     modifier: Modifier = Modifier,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
     val t = progress.coerceIn(0f, 1f)
     val contentColor = glassContentColor()
@@ -343,13 +343,12 @@ fun ShortsContractingNavBar(
                 .height(barHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left Liquid Glass pill: starts full-width with all tabs and contracts cleanly into Home.
+            // Left frosted pill: starts full-width with all tabs and contracts cleanly into Home.
             Row(
                 modifier = Modifier
                     .width(homePillWidth)
                     .height(barHeight)
-                    .clip(RoundedCornerShape(50))
-                    .liquidGlass(shape = RoundedCornerShape(50))
+                    .frostedBarSurface(shape = RoundedCornerShape(50), hazeState = hazeState)
                     .clickable(enabled = t > 0.5f, onClick = onHomeClick)
                     .padding(lerp(PILL_INSET, 0.dp, t)),
                 verticalAlignment = Alignment.CenterVertically,
@@ -450,8 +449,7 @@ fun ShortsContractingNavBar(
                             alpha = infoAlpha
                             translationX = infoOffsetPx
                         }
-                        .clip(RoundedCornerShape(50))
-                        .liquidGlass(shape = RoundedCornerShape(50))
+                        .frostedBarSurface(shape = RoundedCornerShape(50), hazeState = hazeState)
                         .clickable(onClick = onInfoClick)
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,

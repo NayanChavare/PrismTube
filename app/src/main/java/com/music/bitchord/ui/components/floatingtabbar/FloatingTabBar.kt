@@ -33,10 +33,8 @@
  * - `mergeStandaloneWhenExpanded` folds the standalone tab into the expanded
  *   tab pill as its last tab, with its title, so the two share one surface;
  *   collapsed, it is still the separate circle at the end of the row.
- * - The expanded tab group's selection pill is a lifted glass lens in motion
- *   (see [GlassSelectionPill]): a tap inflates it past the bar, carries it to
- *   the tab on a spring, squashes it with its acceleration, and sheds the glass
- *   back into a flat fill on landing. Horizontal drags pick it up the same way,
+ * - The expanded tab group's selection pill travels under the tab icons on a
+ *   spring, squashes with its acceleration, and settles into place. Horizontal drags pick it up the same way,
  *   resist at the ends, tick across tab boundaries, and settle on release.
  */
 
@@ -117,10 +115,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.GlassSpring
-import com.music.bitchord.ui.components.LocalGlassExport
-import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
-import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import kotlin.math.roundToInt
@@ -787,11 +781,6 @@ private fun SharedTransitionScope.ExpandedTabs(
     val coroutineScope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(coroutineScope, selectedTabIndex.coerceAtLeast(0)) }
     pill.reduceMotion = reduceAnimation
-    // The lens samples the recorded page, and "reduce dynamic blur" stops that
-    // recording. There the flat pill carries the whole motion on its own.
-    val glassPill = isGlassSupported() && !reduceDynamicBlur
-    val barGlass = rememberLayerBackdrop()
-    val tabRow = rememberLayerBackdrop()
 
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
     var lastHapticTab by remember { mutableIntStateOf(selectedTabIndex) }
@@ -862,24 +851,22 @@ private fun SharedTransitionScope.ExpandedTabs(
                 zIndexInOverlay = 1f
             )
     ) {
-        // The bar's glass is exported for the lens to refract.
-        CompositionLocalProvider(LocalGlassExport provides barGlass) {
-            Box(
-                modifier = Modifier
-                    .shadow(
-                        shape = shapes.tabBarShape,
-                        elevation = elevations.expandedElevation
-                    )
-                    .background(
-                        color = colors.backgroundColor,
-                        shape = shapes.tabBarShape
-                    )
-                    .clip(shapes.tabBarShape)
-                    .then(tabBarContentModifier())
-                    .padding(contentPadding)
-                    .animateContentSize()
-            ) {
-                if (showPill && (!glassPill || pill.isFlat)) {
+        Box(
+            modifier = Modifier
+                .shadow(
+                    shape = shapes.tabBarShape,
+                    elevation = elevations.expandedElevation
+                )
+                .background(
+                    color = colors.backgroundColor,
+                    shape = shapes.tabBarShape
+                )
+                .clip(shapes.tabBarShape)
+                .then(tabBarContentModifier())
+                .padding(contentPadding)
+                .animateContentSize()
+        ) {
+            if (showPill) {
                     FlatSelectionPill(
                         color = colors.indicatorColor,
                         modifier = Modifier
@@ -896,7 +883,6 @@ private fun SharedTransitionScope.ExpandedTabs(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onSizeChanged { rowSize = it }
-                        .layerBackdrop(tabRow)
                         .pointerInput(Unit) {
                             var totalDrag = 0f
                             var dragStartIndex = currentSelectedTabIndex
@@ -1006,22 +992,6 @@ private fun SharedTransitionScope.ExpandedTabs(
                     }
                 }
             }
-        }
-
-        if (glassPill && showPill && !pill.isFlat) {
-            GlassSelectionPill(
-                motion = pill,
-                fillColor = colors.indicatorColor,
-                barGlass = barGlass,
-                tabRow = tabRow,
-                modifier = Modifier
-                    .matchParentSize()
-                    .pillPlacement(
-                        center = { pillCenterInRow(pill.position) + Offset(padLeftPx, padTopPx) },
-                        size = { pill.liveSize(restSize, liftedSize) },
-                    ),
-            )
-        }
     }
 }
 

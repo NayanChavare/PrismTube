@@ -54,18 +54,22 @@ internal expect fun VideoControlBackdrop(
 val LocalVideoBackdrop = staticCompositionLocalOf<Any?> { null }
 
 /**
- * Container for floating video player controls. On Android 17 QPR2+ (with dynamic
- * blur enabled), natively blurs live video frames directly behind the control via
+ * Container for floating video and Shorts player controls. Matches PT Music's
+ * neutral in-player glass (`PlayerControls.kt` `GLASS_SLAB_ALPHA = 0.38f`):
+ * `24.dp` blur, `0.25f` downscale, zero saturation boost, `0.5.dp` hairline
+ * border, and a thinner `0.38f` dark / `0.55f` light slab so live video light
+ * reads through the control instead of looking solid. On Android 17 QPR2+ (with
+ * dynamic blur enabled), natively blurs live video frames via
  * `RenderNode.setBackdropRenderEffect`; on Android 12–17 QPR0, uses the live
- * [LocalVideoBackdrop] (`34.dp` blur + `1.25f` saturation); on older APIs or when
- * `reduceDynamicBlur` is enabled, renders the tinted [fallbackTint] directly.
+ * [LocalVideoBackdrop]; on older APIs or when `reduceDynamicBlur` is enabled,
+ * renders the solid [fallbackTint] (`alpha = 1f`).
  */
 @Composable
 fun VideoControlBox(
     shape: Shape = RoundedCornerShape(8.dp),
     cornerRadius: Dp = 8.dp,
     fallbackTint: Color = Color.Unspecified,
-    blurRadius: Dp = 34.dp,
+    blurRadius: Dp = 24.dp,
     glassTint: Color? = null,
     active: Boolean = false,
     modifier: Modifier = Modifier,
@@ -85,11 +89,12 @@ fun VideoControlBox(
         isLight -> lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
         else -> lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
     }
+    val baseIsLight = m3eBaseTint.luminance() >= 0.5f
     val resolvedGlassTint = glassTint ?: m3eBaseTint.copy(
         alpha = when {
-            active -> 0.66f
-            isLight -> 0.58f
-            else -> 0.36f
+            active -> if (baseIsLight) 0.73f else 0.66f
+            baseIsLight -> 0.55f
+            else -> 0.38f
         },
     )
     val resolvedFallbackTint = if (fallbackTint == Color.Unspecified) {
@@ -98,13 +103,9 @@ fun VideoControlBox(
         fallbackTint.copy(alpha = 1f)
     }
     val resolvedRimColor = rimColor ?: if (active) {
-        scheme.primary.copy(alpha = 0.55f)
+        scheme.primary.copy(alpha = 0.45f)
     } else {
-        lerp(
-            scheme.onPrimaryContainer.copy(alpha = 0.16f),
-            scheme.primary.copy(alpha = 0.34f),
-            0.5f,
-        )
+        Color.White.copy(alpha = 0.10f)
     }
     val host = PlayerPlatform.host
     val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -138,7 +139,7 @@ fun VideoControlBox(
                     else -> Modifier.background(resolvedFallbackTint)
                 },
             )
-            .border(0.75.dp, resolvedRimColor, shape)
+            .border(0.5.dp, resolvedRimColor, shape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)

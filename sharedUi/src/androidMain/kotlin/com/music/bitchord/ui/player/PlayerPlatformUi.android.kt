@@ -2,8 +2,6 @@ package com.music.bitchord.ui.player
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Outline
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
@@ -108,12 +106,7 @@ private object Qpr2BackdropBlur {
             if (blurRadiusPx != blurPx) {
                 blurRadiusPx = blurPx
                 val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                val saturation = ColorMatrix().apply { setSaturation(1.25f) }
-                val effect = RenderEffect.createChainEffect(
-                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(saturation)),
-                    blur,
-                )
-                runCatching { setBackdropRenderEffectMethod?.invoke(backdropNode, effect) }
+                runCatching { setBackdropRenderEffectMethod?.invoke(backdropNode, blur) }
                 changed = true
             }
             if (changed) invalidate()

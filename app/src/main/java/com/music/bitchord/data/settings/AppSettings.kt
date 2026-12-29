@@ -97,8 +97,6 @@ object AppSettings {
     val squareVideoThumbnails = MutableStateFlow(false)
     val reduceDynamicBlur = MutableStateFlow(false)
     val disableBlendEffects = MutableStateFlow(false)
-    val liquidGlass = MutableStateFlow(true)
-    val glassPerformance = MutableStateFlow(true)
     val progressiveBlur = MutableStateFlow(false)
 
     val fullBleedArtwork = MutableStateFlow(true)
@@ -187,8 +185,6 @@ object AppSettings {
         VideoThumbnails.square = squareVideoThumbnails.value
         reduceDynamicBlur.value = prefs.getBoolean(KEY_REDUCE_BLUR, false)
         disableBlendEffects.value = prefs.getBoolean(KEY_DISABLE_BLEND_EFFECTS, false)
-        liquidGlass.value = true
-        glassPerformance.value = true
         progressiveBlur.value = false
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)

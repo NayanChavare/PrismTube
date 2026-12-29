@@ -18,18 +18,15 @@ import com.music.bitchord.data.innertube.MorpheStreamResolver
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LastPlayerScreen
 import com.music.bitchord.playback.pip.PipController
-import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
-import com.music.bitchord.ui.components.backdrop.drawBackdrop
-import com.music.bitchord.ui.components.backdrop.effects.blur
-import com.music.bitchord.ui.components.backdrop.effects.colorControls
+import android.os.Build
 import androidx.compose.ui.unit.dp
-import com.music.bitchord.ui.components.isGlassSupported
-import com.music.bitchord.ui.components.menuBackdropFrost
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeSource
+import com.music.bitchord.ui.components.optimizedHazeEffect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,46 +98,48 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         main.post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
     }
 
+    // Player drawers and popups use pure Android 17 QPR2 Haze blur (via liveMenuFrost).
     @Composable
-    override fun rememberPlayerFrost(): PlayerFrost? {
-        if (!isGlassSupported()) return null
-        val backdrop = rememberSnapshotBackdrop()
-        return remember(backdrop) { BackdropPlayerFrost(backdrop) }
-    }
+    override fun rememberPlayerFrost(): PlayerFrost? = null
 
     @Composable
     override fun rememberVideoBackdrop(): Any? {
-        if (!isGlassSupported()) return null
-        return rememberLayerBackdrop()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return remember { HazeState() }
     }
 
     @Composable
     override fun Modifier.videoBackdropSource(backdrop: Any?): Modifier {
-        val layer = backdrop as? LayerBackdrop ?: return this
-        return layerBackdrop(layer)
+        val state = backdrop as? HazeState ?: return this
+        return hazeSource(state)
     }
 
+    @OptIn(ExperimentalHazeApi::class)
     @Composable
     override fun Modifier.videoControlFrost(
         backdrop: Any?,
         shape: Shape,
         fill: Color,
     ): Modifier {
-        val layer = backdrop as? LayerBackdrop ?: return this
-        return drawBackdrop(
-            backdrop = layer,
-            shape = { shape },
-            effects = {
-                colorControls(saturation = 1.45f)
-                blur(34.dp.toPx() * 0.5f)
-            },
-            highlight = null,
-            shadow = null,
-            onDrawSurface = { drawRect(fill) },
-            backdropScale = 0.5f,
-        )
+        val state = backdrop as? HazeState ?: return this
+        return optimizedHazeEffect(
+            state = state,
+            style = HazeStyle(
+                backgroundColor = fill,
+                tints = listOf(HazeTint(fill)),
+                blurRadius = VIDEO_CONTROL_BLUR,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(fill),
+            ),
+        ) {
+            inputScale = HazeInputScale.Fixed(VIDEO_CONTROL_BACKDROP_SCALE)
+            canDrawArea = { true }
+        }
     }
 }
+
+private val VIDEO_CONTROL_BLUR = 24.dp
+private const val VIDEO_CONTROL_BACKDROP_SCALE = 0.25f
 
 private class MusicStreamVolume(context: Context) : SystemVolume {
     private val manager = context.getSystemService(AudioManager::class.java)
@@ -172,15 +171,4 @@ private class MusicStreamVolume(context: Context) : SystemVolume {
     override fun refresh() {
         _level.value = read()
     }
-}
-
-private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : PlayerFrost {
-    @Composable
-    override fun Modifier.frostSource(): Modifier = snapshotBackdropSource(backdrop)
-
-    override fun capture() = backdrop.capture()
-
-    override fun release() = backdrop.release()
-
-    override fun Modifier.frostPanel(shape: Shape, fill: Color): Modifier = menuBackdropFrost(backdrop, shape, fill)
 }

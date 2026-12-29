@@ -847,11 +847,8 @@
 
 
 
-    <string name="liquid_glass">Kaca Cair</string>
 
-    <string name="liquid_glass_subtitle">Efek kaca pada bilah navigasi. Khusus Android 12+.</string>
 
-    <string name="liquid_glass_unavailable">Memerlukan Android 12 atau yang lebih baru</string>
 
     <string name="listen_as">Dengarkan sebagai</string>
 
@@ -1382,7 +1379,6 @@
     <string name="direct_source_stream">Streaming langsung dari sumber</string>
     <string name="find_your_mood">Temukan Mood Anda</string>
     <string name="progressive_blur">Blur progresif</string>
-    <string name="glass_performance">Performa kaca lebih baik</string>
     <string name="remove_from_history">Hapus dari riwayat</string>
     <string name="remove_from_history_failed">Tidak dapat menghapus dari riwayat</string>
     <string name="not_interested">Tidak tertarik</string>

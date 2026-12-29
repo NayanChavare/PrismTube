@@ -146,9 +146,9 @@ fun topBarContentPadding(): Dp = topBarHeight() + TopBarContentGap
  *
  * The app mounts it with [transparentBackdrop] and [artworkPageChrome] on every
  * page, in either material: no full-width pane, just floating circles over the
- * shared top gradient — liquid glass when that is on, the navbar's blur when it
- * is not. The bounded-pane path ([TopBarBlur] underneath, lower hairline, solid
- * fill under Reduce dynamic blur) is kept for previews only.
+ * shared top gradient using pure Android 17 QPR2 Haze blur. The bounded-pane
+ * path ([TopBarBlur] underneath, lower hairline, solid fill under Reduce dynamic
+ * blur) is kept for previews only.
  *
  * Apple Music behaviour: the big in-list header owns the title at rest;
  * once the list scrolls, the small centered title fades in.
@@ -165,7 +165,7 @@ fun FrostedTopBar(
     transparentBackdrop: Boolean = false,
     /** Circular back surface and no collapsing title, for artwork-led pages. */
     artworkPageChrome: Boolean = false,
-    /** Source sampled by floating top-bar surfaces when liquid glass is off. */
+    /** Haze source sampled by floating top-bar surfaces. */
     backButtonHazeState: HazeState? = null,
     trailingTitle: String? = null,
     onBack: (() -> Unit)? = null,
@@ -183,8 +183,7 @@ fun FrostedTopBar(
     actions: @Composable () -> Unit = {},
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useFloatingChrome = artworkPageChrome ||
-        (LocalLiquidGlassEnabled.current && isGlassSupported())
+    val useFloatingChrome = true
     val titleAlpha by animateFloatAsState(
         targetValue = if (scrolled() || trailingTitle != null) 1f else 0f,
         animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects(),
@@ -370,11 +369,10 @@ fun FrostedTopBar(
 @Composable
 private fun topControlContentColor(): Color {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-    return if (useLiquidGlass && !reduceDynamicBlur) {
+    return if (!reduceDynamicBlur) {
         glassContentColor()
     } else {
-        MaterialTheme.colorScheme.onSurface
+        LocalGlassTintOverride.current?.onTint ?: MaterialTheme.colorScheme.onSurface
     }
 }
 
@@ -495,10 +493,9 @@ private fun ActionsRow(modifier: Modifier, content: @Composable () -> Unit) {
  * The bar's accessory — the Search tab's field — as a squircle pill at the
  * height of the controls beside it, in the field's own solid fill.
  *
- * Deliberately the same with Liquid Glass on as off: the field is somewhere
- * to type, and on glass its hint and text took the glass's content colour
- * over whatever page was scrolling under it. The controls beside it still
- * follow the glass setting.
+ * Deliberately solid rather than frosted: the field is somewhere to type, and
+ * on a translucent fill its hint and text would lose contrast over whatever
+ * page was scrolling under it. The controls beside it use frosted Haze blur.
  */
 @Composable
 private fun AccessoryPill(content: @Composable () -> Unit) {
@@ -541,28 +538,7 @@ private fun Modifier.artworkActionEdgePadding(): Modifier = layout { measurable,
 private fun artworkPageSurface(
     shape: CornerBasedShape,
     hazeState: HazeState?,
-): Modifier {
-    val container = MaterialTheme.colorScheme.surface
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-
-    return Modifier
-        .clip(shape)
-        .then(
-            when {
-                useLiquidGlass -> Modifier.liquidGlass(shape)
-                reduceDynamicBlur || hazeState == null -> Modifier.background(container)
-                else -> Modifier.optimizedHazeEffect(
-                    state = hazeState,
-                    style = HazeMaterials.regular(container),
-                )
-            },
-        )
-        // Keep the same explicit hairline as FloatingBottomBar. Liquid glass
-        // also has its refractive highlight, but the navbar retains this edge
-        // so these surfaces do as well.
-        .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
-}
+): Modifier = Modifier.frostedBarSurface(shape = shape, hazeState = hazeState)
 
 /**
  * The account affordance at the right end of the bar.

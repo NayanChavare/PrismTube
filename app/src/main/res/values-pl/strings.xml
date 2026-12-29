@@ -903,11 +903,8 @@
 
 
 
-    <string name="liquid_glass">Płynne szkło</string>
 
-    <string name="liquid_glass_subtitle">Efekt szkła na pasku nawigacyjnym. Tylko Android 12+.</string>
 
-    <string name="liquid_glass_unavailable">Wymaga systemu Android 12 lub nowszego</string>
 
     <string name="listen_as">Słuchaj jako</string>
 
@@ -1442,7 +1439,6 @@
     <string name="direct_source_stream">Bezpośredni strumień ze źródła</string>
     <string name="find_your_mood">Znajdź swój nastrój</string>
     <string name="progressive_blur">Stopniowe rozmycie</string>
-    <string name="glass_performance">Lepsza wydajność szkła</string>
     <string name="remove_from_history">Usuń z historii</string>
     <string name="remove_from_history_failed">Nie udało się usunąć z historii</string>
     <string name="not_interested">Nie interesuje mnie</string>

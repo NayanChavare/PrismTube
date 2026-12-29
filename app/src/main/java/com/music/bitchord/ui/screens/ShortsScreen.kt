@@ -86,9 +86,9 @@ import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.MessageState
-import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
-import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
-import com.music.bitchord.ui.components.isGlassSupported
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import android.os.Build
 import com.music.bitchord.ui.player.LocalVideoBackdrop
 import com.music.bitchord.ui.player.ShortsPlayerEngine
 import com.music.bitchord.ui.player.ShortsVideoSurface
@@ -96,7 +96,7 @@ import com.music.bitchord.ui.player.VideoCommentsContent
 import com.music.bitchord.ui.player.VideoControlBox
 
 /**
- * Full-bleed vertical-swipe YouTube Shorts player with Liquid Glass right-hand
+ * Full-bleed vertical-swipe YouTube Shorts player with frosted right-hand
  * actions (Like, Comments, Share, Save — without Remix) and comments sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -596,8 +596,8 @@ private fun ShortVideoPage(
         }
 
         val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-        val useLiveBlur = isActive && !reduceDynamicBlur && isGlassSupported()
-        val shortsBackdrop = rememberLayerBackdrop()
+        val useLiveBlur = isActive && !reduceDynamicBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val shortsHaze = remember { HazeState() }
         var holding2x by remember(short.videoId) { mutableStateOf(false) }
         val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
         androidx.compose.runtime.DisposableEffect(short.videoId, isActive) {
@@ -639,7 +639,7 @@ private fun ShortVideoPage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (useLiveBlur) Modifier.layerBackdrop(shortsBackdrop) else Modifier),
+                    .then(if (useLiveBlur) Modifier.hazeSource(shortsHaze) else Modifier),
             ) {
             if (isActive) {
                 ShortsVideoSurface(
@@ -653,83 +653,80 @@ private fun ShortVideoPage(
                 exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                Box(Modifier.fillMaxSize()) {
-                    AsyncImage(
-                        model = short.thumbnailUrl,
-                        contentDescription = short.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (isActive) {
-                        if (playbackError != null) {
-                            VideoControlBox(
-                                shape = RoundedCornerShape(20.dp),
-                                cornerRadius = 20.dp,
+                AsyncImage(
+                    model = short.thumbnailUrl,
+                    contentDescription = short.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // Subtle readability scrim at top & bottom edges over the vertical video.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.35f),
+                            0.22f to Color.Transparent,
+                            0.68f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.65f),
+                        ),
+                    ),
+            )
+            }
+
+        // Provide the sibling video/scrim HazeState to all frosted controls
+        // (loading/retry, 2x pill, center Play button, and right-hand action circles).
+        CompositionLocalProvider(LocalVideoBackdrop provides if (useLiveBlur) shortsHaze else null) {
+            if (isActive && !videoRendered) {
+                if (playbackError != null) {
+                    VideoControlBox(
+                        shape = RoundedCornerShape(20.dp),
+                        cornerRadius = 20.dp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 24.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = playbackError,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = "Retry",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 24.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Text(
-                                        text = playbackError,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                    Text(
-                                        text = "Retry",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(MaterialTheme.colorScheme.primary)
-                                            .clickable(onClick = onRetryPlayback)
-                                            .padding(horizontal = 18.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
-                        } else {
-                            VideoControlBox(
-                                shape = CircleShape,
-                                cornerRadius = (-1).dp,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(48.dp),
-                            ) {
-                                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
-                                    size = 28.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    delayMillis = 200L,
-                                )
-                            }
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable(onClick = onRetryPlayback)
+                                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                            )
                         }
+                    }
+                } else {
+                    VideoControlBox(
+                        shape = CircleShape,
+                        cornerRadius = (-1).dp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(48.dp),
+                    ) {
+                        com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                            size = 28.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            delayMillis = 200L,
+                        )
                     }
                 }
             }
-
-        // Subtle readability scrim at top & bottom edges over the vertical video.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.35f),
-                        0.22f to Color.Transparent,
-                        0.68f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.65f),
-                    ),
-                ),
-        )
-        }
-
-        // Provide the sibling video/scrim `shortsBackdrop` to all M3E frosted controls
-        // (center Play button and right-hand action circles) so QPR0 gets live blurred
-        // video while QPR2+ upgrades automatically to native RenderNode.setBackdropRenderEffect.
-        CompositionLocalProvider(LocalVideoBackdrop provides if (useLiveBlur) shortsBackdrop else null) {
             AnimatedVisibility(
                 visible = isActive && holding2x,
                 enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
@@ -880,9 +877,9 @@ private fun ShortGlassAction(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
                 shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.65f),
+                    color = Color.Black.copy(alpha = 0.80f),
                     offset = Offset(0f, 1.5f),
-                    blurRadius = 4f,
+                    blurRadius = 8f,
                 ),
             ),
             color = labelTint,
