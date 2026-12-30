@@ -1856,6 +1856,7 @@ private fun BitChordApp(
     val detailPalette = rememberArtworkPalette(
         imageUrl = topDetail?.thumbnailUrl,
         fallbackImageUrl = if (isTopDetailYouTubeChannel) topDetail?.bannerUrl else null,
+        preferEdgeHue = topDetail?.type == BrowseType.ARTIST && !isTopDetailYouTubeChannel,
     )
 
     // ---- The track in the player ----
@@ -4180,6 +4181,8 @@ private fun FrostedMenuPanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val tint = com.music.bitchord.ui.components.LocalGlassTintOverride.current?.tint
+        ?: com.music.bitchord.ui.components.expressiveGlassTint()
     val shape = MaterialTheme.shapes.extraLarge
     Box(
         Modifier
@@ -4198,11 +4201,11 @@ private fun FrostedMenuPanel(
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                        Modifier.background(tint)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                            style = com.music.bitchord.ui.components.menuFrost(tint),
                         )
                     },
                 )

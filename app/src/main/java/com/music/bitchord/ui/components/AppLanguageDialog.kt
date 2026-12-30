@@ -105,6 +105,7 @@ fun AppLanguageDialog(
             ?: Locale.getDefault().toLanguageTag(),
     )
 
+    val tint = LocalGlassTintOverride.current?.tint ?: expressiveGlassTint()
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -122,11 +123,11 @@ fun AppLanguageDialog(
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                        Modifier.background(tint)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                            style = menuFrost(tint),
                         )
                     },
                 )

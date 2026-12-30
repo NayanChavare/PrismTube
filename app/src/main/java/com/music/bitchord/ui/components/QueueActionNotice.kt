@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.playerBarSurface
+import com.music.bitchord.ui.theme.ExpressiveMotion
 import dev.chrisbanes.haze.HazeState
 
 /** A unique queue result, so repeating the same action restarts its lifetime. */
@@ -53,8 +54,8 @@ fun QueueActionNoticeHost(
             if (reduceAnimation) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
-                (fadeIn() + slideInVertically { height -> height / 2 }) togetherWith
-                    (fadeOut() + slideOutVertically { height -> height / 2 })
+                (fadeIn(ExpressiveMotion.fastEffects()) + slideInVertically(ExpressiveMotion.fastSpatial()) { height -> height / 2 }) togetherWith
+                    (fadeOut(ExpressiveMotion.fastEffects()) + slideOutVertically(ExpressiveMotion.fastSpatial()) { height -> height / 2 })
             }
         },
         contentKey = { it?.id },
@@ -65,14 +66,14 @@ fun QueueActionNoticeHost(
             Surface(
                 color = if (hazeState != null) Color.Transparent else MaterialTheme.colorScheme.inverseSurface,
                 contentColor = if (hazeState != null) Color.White else MaterialTheme.colorScheme.inverseOnSurface,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 shadowElevation = if (hazeState != null) 0.dp else 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 8.dp)
                     .then(
-                        if (hazeState != null) Modifier.playerBarSurface(RoundedCornerShape(16.dp), hazeState)
+                        if (hazeState != null) Modifier.playerBarSurface(RoundedCornerShape(24.dp), hazeState)
                         else Modifier,
                     )
                     .semantics { liveRegion = LiveRegionMode.Polite },

@@ -34,10 +34,8 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -146,9 +144,9 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                         modifier = Modifier.size(RING_SIZE),
                         color = tint,
                         trackColor = tint.copy(alpha = 0.22f),
-                        strokeWidth = 2.dp,
+                        strokeWidth = 2.5.dp,
                         strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
+                        gapSize = 3.dp,
                     )
                 }
                 Icon(
@@ -284,16 +282,19 @@ fun DownloadManagerPage(
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.secondaryContainer,
                         )
-                        Spacer(Modifier.height(8.dp))
                     }
-
-                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                    Spacer(Modifier.height(8.dp))
                 }
             }
 
-            items(items, key = { "session_${it.videoId}" }) { item ->
+            items(items.indices.toList(), key = { "session_${items[it].videoId}" }) { idx ->
+                val item = items[idx]
                 DownloadManagerRow(
                     item = item,
+                    shape = com.music.bitchord.ui.theme.ExpressiveShapeTokens.segmentedItemShape(
+                        index = idx,
+                        count = items.size,
+                    ),
                     onPlay = {
                         val saved = savedVideos.firstOrNull { it.videoId == item.videoId }
                         onPlayVideo((saved ?: item.song).copy(isVideo = true))
@@ -308,6 +309,9 @@ fun DownloadManagerPage(
                     onCancel = { Downloads.cancel(item.videoId) },
                     onRetry = { Downloads.enqueue(context, item.song, item.from) },
                 )
+                if (idx < items.lastIndex) {
+                    Spacer(Modifier.height(com.music.bitchord.ui.theme.ExpressiveSpacing.SegmentedGap))
+                }
             }
         }
 
@@ -386,7 +390,7 @@ private fun SavedDownloadRow(
                 scaleY = rowScale
             }
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(interactionSource = rowInteraction, indication = null, onClick = onPlay)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -443,6 +447,7 @@ private fun SavedDownloadRow(
 @Composable
 private fun DownloadManagerRow(
     item: DownloadSession.Item,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
     onPlay: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
@@ -451,12 +456,32 @@ private fun DownloadManagerRow(
     val progress = item.progress
     val failed = progress as? DownloadProgress.Failed
     val done = progress is DownloadProgress.Done
+    val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    val rowScale by animateFloatAsState(
+        targetValue = if (rowPressed && done) 0.96f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "downloadRowScale",
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (done) Modifier.clickable(onClick = onPlay) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp)
+            .graphicsLayer {
+                scaleX = rowScale
+                scaleY = rowScale
+            }
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(
+                if (done) {
+                    Modifier.clickable(interactionSource = rowInteraction, indication = null, onClick = onPlay)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {

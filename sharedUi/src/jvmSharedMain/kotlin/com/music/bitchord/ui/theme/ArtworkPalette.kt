@@ -29,7 +29,11 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.player.PlayerPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * The colours an album, playlist or artist page paints itself in.
@@ -103,6 +107,14 @@ fun rememberArtworkPalette(
     keyColors: ArtworkKeyColors? = null,
     /** Optional secondary artwork (e.g. a YouTube channel banner) used when [imageUrl] is monochrome. */
     fallbackImageUrl: String? = null,
+    /**
+     * Artist pages paint themselves flat in [ArtworkPalette.wash] (the artwork's
+     * bottom edge). Anchoring [ArtworkPalette.onBackgroundVariant] and
+     * [ArtworkPalette.elevated] to that same edge colour keeps secondary text
+     * strictly matched to the visible canvas even when the top of a portrait
+     * carries a different hue.
+     */
+    preferEdgeHue: Boolean = false,
 ): ArtworkPalette {
     val scheme = MaterialTheme.colorScheme
     val reduceAnimation by PlayerPlatform.host.settings.reduceAnimation.collectAsStateWithLifecycle()
@@ -119,7 +131,7 @@ fun rememberArtworkPalette(
     // front of a surface that could already be right.
     val knownUpFront = remember(imageUrl, fallbackImageUrl) { decoded != null }
 
-    val target = seed?.toPalette(dark) ?: ArtworkPalette(
+    val target = seed?.toPalette(dark, preferEdgeHue = preferEdgeHue) ?: ArtworkPalette(
         background = scheme.background,
         wash = scheme.background,
         elevated = scheme.surfaceVariant,
@@ -257,10 +269,10 @@ private fun seedOf(bitmap: ImageBitmap): Seed? {
     if (all.isEmpty()) return null
     val accentCandidates = swatches(clearFilters = false).ifEmpty { all }
 
-    val dominant = all.maxBy { it.population }
-    val vibrant = Color(pickAccentRgb(accentCandidates, all))
+    val dominantColor = dominantArtworkColor(all)
+    val vibrant = Color(pickAccentRgb(accentCandidates, all, dominantColor))
     return Seed(
-        dominant = Color(dominant.rgb),
+        dominant = dominantColor,
         vibrant = vibrant,
         edge = bitmap.bottomEdgeColor(),
         topBandLuminance = bitmap.topBandRelativeLuminance(),
@@ -268,22 +280,123 @@ private fun seedOf(bitmap: ImageBitmap): Seed? {
 }
 
 /**
- * Picks the strongest brand/accent swatch while ignoring tiny saturated fringes
- * and near-black/near-white HSL noise (where saturation mathematically spikes to 1.0).
+ * Picks the artwork's perceptual dominant colour by grouping chromatic swatches
+ * into circularly smoothed hue families (24 × 15° bins) weighted by pixel area,
+ * so a small flat patch cannot beat a textured warm portrait whose pixels split
+ * across many median-cut swatches. Monochrome artwork stays neutral.
+ */
+internal fun dominantArtworkColor(swatches: List<com.music.bitchord.ui.graphics.Swatch>): Color {
+    if (swatches.isEmpty()) return Color.Black
+    val largest = swatches.maxBy { it.population }
+    val binWeight = FloatArray(HUE_BINS)
+    val binR = DoubleArray(HUE_BINS)
+    val binG = DoubleArray(HUE_BINS)
+    val binB = DoubleArray(HUE_BINS)
+    val hsl = FloatArray(3)
+    var totalPop = 0.0
+    var chromPop = 0.0
+
+    for (swatch in swatches) {
+        val pop = swatch.population.coerceAtLeast(0).toDouble()
+        if (pop == 0.0) continue
+        totalPop += pop
+        val rgb = swatch.rgb
+        val r = (rgb shr 16) and 0xFF
+        val g = (rgb shr 8) and 0xFF
+        val b = rgb and 0xFF
+        val chroma = (maxOf(r, g, b) - minOf(r, g, b)) / 255f
+        ColorUtils.colorToHSL(rgb, hsl)
+        if (hsl[1] >= CHROMATIC_SATURATION_THRESHOLD &&
+            chroma >= MIN_DOMINANT_CHROMA &&
+            hsl[2] in MIN_DOMINANT_LIGHTNESS..MAX_DOMINANT_LIGHTNESS
+        ) {
+            val idx = ((hsl[0] / 360f) * HUE_BINS).toInt().coerceIn(0, HUE_BINS - 1)
+            binWeight[idx] += pop.toFloat()
+            binR[idx] += r * pop
+            binG[idx] += g * pop
+            binB[idx] += b * pop
+            chromPop += pop
+        }
+    }
+
+    if (totalPop <= 0.0 || chromPop / totalPop < MIN_DOMINANT_CHROMATIC_SHARE) {
+        return Color(largest.rgb)
+    }
+
+    var bestBin = 0
+    var bestScore = -1f
+    for (i in 0 until HUE_BINS) {
+        val prev = (i - 1 + HUE_BINS) % HUE_BINS
+        val next = (i + 1) % HUE_BINS
+        val smoothed = binWeight[prev] * 0.25f + binWeight[i] + binWeight[next] * 0.25f
+        if (smoothed > bestScore) {
+            bestScore = smoothed
+            bestBin = i
+        }
+    }
+
+    var sumR = 0.0
+    var sumG = 0.0
+    var sumB = 0.0
+    var sumW = 0.0
+    for (d in -1..1) {
+        val k = (bestBin + d + HUE_BINS) % HUE_BINS
+        val w = binWeight[k].toDouble()
+        if (w <= 0.0) continue
+        sumR += binR[k]
+        sumG += binG[k]
+        sumB += binB[k]
+        sumW += w
+    }
+    if (sumW <= 0.0) return Color(largest.rgb)
+    return Color(
+        red = (sumR / sumW).roundToInt().coerceIn(0, 255),
+        green = (sumG / sumW).roundToInt().coerceIn(0, 255),
+        blue = (sumB / sumW).roundToInt().coerceIn(0, 255),
+    )
+}
+
+/**
+ * Picks the strongest brand/accent swatch while ignoring tiny saturated fringes,
+ * near-black/near-white HSL noise, and giving a gentle hue-affinity bias toward
+ * [base] when [base] is genuinely chromatic.
  */
 internal fun pickAccentRgb(
     filtered: List<com.music.bitchord.ui.graphics.Swatch>,
     all: List<com.music.bitchord.ui.graphics.Swatch>,
+    base: Color? = null,
 ): Int {
     val totalPop = all.sumOf { it.population }.coerceAtLeast(1).toFloat()
     val minUsefulPop = totalPop * ACCENT_MIN_POP_FRACTION
     val pool = filtered.ifEmpty { all }
     val meaningful = pool.filter { it.population >= minUsefulPop }.ifEmpty { pool }
+    val baseHsl = base?.let { FloatArray(3).also { h -> ColorUtils.colorToHSL(it.toArgb(), h) } }
+    val harmonize = baseHsl != null &&
+        baseHsl[1] >= CHROMATIC_SATURATION_THRESHOLD && rgbChroma(base.toArgb()) >= MIN_DOMINANT_CHROMA
+    val hsl = FloatArray(3)
     val best = meaningful.maxBy { swatch ->
-        accentScore(swatch.rgb, swatch.population)
+        val affinity = if (harmonize && baseHsl != null) {
+            ColorUtils.colorToHSL(swatch.rgb, hsl)
+            if (hsl[1] >= CHROMATIC_SATURATION_THRESHOLD) {
+                val rawDiff = abs(hsl[0] - baseHsl[0])
+                val distDeg = minOf(rawDiff, 360f - rawDiff)
+                0.55f + 0.45f * ((1f + cos(Math.toRadians(distDeg.toDouble())).toFloat()) * 0.5f)
+            } else {
+                1f
+            }
+        } else {
+            1f
+        }
+        accentScore(swatch.rgb, swatch.population) * affinity
     }
     return best.rgb
 }
+
+private const val HUE_BINS = 24
+private const val MIN_DOMINANT_CHROMA = 0.06f
+private const val MIN_DOMINANT_LIGHTNESS = 0.08f
+private const val MAX_DOMINANT_LIGHTNESS = 0.92f
+private const val MIN_DOMINANT_CHROMATIC_SHARE = 0.25
 
 private fun accentScore(argb: Int, population: Int): Float {
     val hsl = FloatArray(3).also { ColorUtils.colorToHSL(argb, it) }
@@ -411,8 +524,8 @@ internal fun topBandScrimAlpha(artworkLuminance: Float?): Float {
 private const val PLAYER_STATUS_SCRIM_MIN_ALPHA = 0.16f
 private const val PLAYER_STATUS_SCRIM_MAX_ALPHA = 0.65f
 
-private fun Seed.toPalette(dark: Boolean): ArtworkPalette {
-    val surface = resolveSurfaceSeed(dominant, vibrant)
+private fun Seed.toPalette(dark: Boolean, preferEdgeHue: Boolean = false): ArtworkPalette {
+    val surface = if (preferEdgeHue) edge else resolveSurfaceSeed(dominant, vibrant)
     return if (dark) {
         ArtworkPalette(
             // Deep enough that white body text clears contrast on any sleeve, but

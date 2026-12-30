@@ -311,6 +311,7 @@ internal fun AlertScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val tint = LocalGlassTintOverride.current?.tint ?: expressiveGlassTint()
     val shape = RoundedCornerShape(ALERT_CORNER)
 
     Box(
@@ -330,11 +331,11 @@ internal fun AlertScaffold(
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur || !frosted) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                        Modifier.background(tint)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                            style = menuFrost(tint),
                         )
                     },
                 )

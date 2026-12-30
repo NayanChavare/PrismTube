@@ -37,6 +37,9 @@ internal expect val renderEffectBlurSupported: Boolean
  */
 internal expect val backdropRenderEffectSupported: Boolean
 
+/** Public alias so screens outside `sharedUi` avoid wrapping native backdrop blur in alpha layers. */
+val nativeVideoBackdropBlur: Boolean get() = backdropRenderEffectSupported
+
 /**
  * Draws the Android 17 QPR2 native backdrop blur (`RenderNode.setBackdropRenderEffect`)
  * inside its bounds. Only invoked when [backdropRenderEffectSupported] is true.
@@ -54,11 +57,11 @@ internal expect fun VideoControlBackdrop(
 val LocalVideoBackdrop = staticCompositionLocalOf<Any?> { null }
 
 /**
- * Container for floating video and Shorts player controls. Matches PT Music's
- * neutral in-player glass (`PlayerControls.kt` `GLASS_SLAB_ALPHA = 0.38f`):
- * `24.dp` blur, `0.25f` downscale, zero saturation boost, `0.5.dp` hairline
- * border, and a thinner `0.38f` dark / `0.55f` light slab so live video light
- * reads through the control instead of looking solid. On Android 17 QPR2+ (with
+ * Container for floating video and Shorts player controls. Matches Android 17
+ * QPR2's native backdrop blur radius (`34.dp`, `0.25f` downscale, zero
+ * saturation boost, `0.5.dp` hairline border) with PT Music's translucent
+ * in-player glass slab (`0.38f` dark / `0.55f` light) so live video light reads
+ * through the control instead of looking solid. On Android 17 QPR2+ (with
  * dynamic blur enabled), natively blurs live video frames via
  * `RenderNode.setBackdropRenderEffect`; on Android 12–17 QPR0, uses the live
  * [LocalVideoBackdrop]; on older APIs or when `reduceDynamicBlur` is enabled,
@@ -69,7 +72,7 @@ fun VideoControlBox(
     shape: Shape = RoundedCornerShape(8.dp),
     cornerRadius: Dp = 8.dp,
     fallbackTint: Color = Color.Unspecified,
-    blurRadius: Dp = 24.dp,
+    blurRadius: Dp = 34.dp,
     glassTint: Color? = null,
     active: Boolean = false,
     modifier: Modifier = Modifier,
@@ -83,11 +86,9 @@ fun VideoControlBox(
     val useQpr2Blur = backdropRenderEffectSupported && !reduceBlur
     val useLayerBlur = !useQpr2Blur && !reduceBlur && videoBackdrop != null
     val scheme = MaterialTheme.colorScheme
-    val isLight = scheme.surface.luminance() >= 0.5f
     val m3eBaseTint = when {
         active -> lerp(scheme.primaryContainer, scheme.primary, 0.24f)
-        isLight -> lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
-        else -> lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
+        else -> expressivePlayerFrostFill(scheme)
     }
     val baseIsLight = m3eBaseTint.luminance() >= 0.5f
     val resolvedGlassTint = glassTint ?: m3eBaseTint.copy(

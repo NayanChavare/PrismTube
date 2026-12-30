@@ -266,8 +266,8 @@ internal fun FullscreenVideoPlayer(
 
         AnimatedVisibility(
             visible = controlsShown,
-            enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
-            exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
+            enter = if (backdropRenderEffectSupported) androidx.compose.animation.EnterTransition.None else fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
+            exit = if (backdropRenderEffectSupported) androidx.compose.animation.ExitTransition.None else fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
             modifier = Modifier.fillMaxSize(),
         ) {
             // Keep transport aligned to the unpadded frame center so it matches
@@ -413,8 +413,8 @@ internal fun VideoGestureFeedbackOverlay(
     Box(modifier = modifier) {
         AnimatedVisibility(
             visible = holding2x,
-            enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
-            exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+            enter = if (backdropRenderEffectSupported) androidx.compose.animation.EnterTransition.None else fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+            exit = if (backdropRenderEffectSupported) androidx.compose.animation.ExitTransition.None else fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = topPadding),
@@ -446,8 +446,8 @@ internal fun VideoGestureFeedbackOverlay(
         }
         AnimatedVisibility(
             visible = seekFeedback != null,
-            enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
-            exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
+            enter = if (backdropRenderEffectSupported) androidx.compose.animation.EnterTransition.None else fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+            exit = if (backdropRenderEffectSupported) androidx.compose.animation.ExitTransition.None else fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
             modifier = Modifier.fillMaxSize(),
         ) {
             val active = seekFeedback

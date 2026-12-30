@@ -71,7 +71,7 @@ object AppSettings {
     val youtubePremiumAudio = MutableStateFlow(false)
 
     val playbackSpeed = MutableStateFlow(1.0f)
-    val themeMode = MutableStateFlow(ThemeMode.DARK)
+    val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val amoledTheme = MutableStateFlow(false)
 
     val autoplay = MutableStateFlow(true)
@@ -151,8 +151,8 @@ object AppSettings {
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
-            ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
-        }.getOrDefault(ThemeMode.DARK)
+            ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "SYSTEM")
+        }.getOrDefault(ThemeMode.SYSTEM)
         amoledTheme.value = if (prefs.contains(KEY_AMOLED_THEME)) {
             prefs.getBoolean(KEY_AMOLED_THEME, false)
         } else if (prefs.contains(KEY_MATERIAL_EXPRESSIVE_LEGACY)) {

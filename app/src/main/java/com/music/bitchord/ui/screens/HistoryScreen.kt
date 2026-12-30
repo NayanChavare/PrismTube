@@ -102,7 +102,7 @@ fun HistoryScreen(
                                 if (isCurrent) {
                                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                    MaterialTheme.colorScheme.surfaceVariant
                                 },
                             ),
                     ) {

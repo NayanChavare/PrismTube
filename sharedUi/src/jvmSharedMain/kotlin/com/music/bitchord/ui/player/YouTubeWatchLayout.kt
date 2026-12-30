@@ -586,8 +586,8 @@ internal fun YouTubeWatchLayout(
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = expandFraction > 0.7f && (controlsVisible || !isPlaying),
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = if (backdropRenderEffectSupported) androidx.compose.animation.EnterTransition.None else fadeIn(),
+                exit = if (backdropRenderEffectSupported) androidx.compose.animation.ExitTransition.None else fadeOut(),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(

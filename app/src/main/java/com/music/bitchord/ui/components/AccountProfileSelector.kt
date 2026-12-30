@@ -100,22 +100,7 @@ fun AccountProfileSelector(
         else -> MaterialTheme.colorScheme.surface
     }
     val dark = surface.luminance() < 0.5f
-    val material = HazeMaterials.thin(surface)
-    val style = remember(material, surface, dark, expressive) {
-        val wash = when {
-            expressive && dark -> surface.copy(alpha = 0.56f)
-            expressive -> Color.White.copy(alpha = 0.36f)
-            dark -> Color.Black.copy(alpha = 0.46f)
-            else -> Color.White.copy(alpha = 0.46f)
-        }
-        HazeStyle(
-            backgroundColor = material.backgroundColor,
-            tints = material.tints + HazeTint(wash),
-            blurRadius = 34.dp,
-            noiseFactor = material.noiseFactor,
-            fallbackTint = material.fallbackTint,
-        )
-    }
+    val style = remember(surface) { menuFrost(surface) }
     Column(
         modifier = modifier
             .fillMaxSize()

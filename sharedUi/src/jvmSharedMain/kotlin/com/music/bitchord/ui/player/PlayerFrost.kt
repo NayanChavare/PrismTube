@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -22,7 +23,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.components.MENU_FROST_ALPHA
-import com.music.bitchord.ui.components.MenuFrostDark
 import com.music.bitchord.ui.components.liveMenuFrost
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -134,7 +134,7 @@ internal fun expressivePlayerFrostFill(scheme: ColorScheme): Color {
     return if (isLight) {
         lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
     } else {
-        lerp(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
+        lerp(scheme.surfaceContainerLow, scheme.primaryContainer, 0.52f)
     }
 }
 
@@ -159,7 +159,7 @@ fun Modifier.playerMenuSurface(
     /** How much of the tinted slab covers the frost. */
     slabAlpha: Float = MENU_FROST_ALPHA,
     /** Base panel color before [slabAlpha] is applied. */
-    fillColor: Color = MenuFrostDark,
+    fillColor: Color = expressivePlayerFrostFill(MaterialTheme.colorScheme),
     /** Optional hairline rim drawn along [shape]. */
     rimColor: Color? = null,
 ): Modifier {

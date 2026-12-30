@@ -21,6 +21,7 @@ import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -36,7 +37,7 @@ private val FADE_RUN = 16.dp
  * The blur along the very top edge, where it is at its strongest: enough that
  * whatever scrolls under the status bar reads as frosted rather than legible.
  */
-private val BLUR_MAX = 24.dp
+private val BLUR_MAX = MENU_FROST_BLUR_RADIUS
 
 /**
  * Where down the strip it starts handing over to the page beneath, as a
@@ -82,6 +83,14 @@ fun TopFadeBlur(
     pageColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = LocalGlassTintOverride.current?.tint ?: if (
+        pageColor == scheme.background || pageColor == scheme.surface
+    ) {
+        expressiveGlassTint()
+    } else {
+        pageColor
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -96,8 +105,8 @@ fun TopFadeBlur(
                 drawRect(FootFade, blendMode = BlendMode.DstIn)
             }
             .hazeEffect(state = hazeState) {
-                backgroundColor = pageColor
-                tints = emptyList()
+                backgroundColor = tint
+                tints = listOf(HazeTint(tint.copy(alpha = MENU_FROST_ALPHA)))
                 blurRadius = BLUR_MAX
                 noiseFactor = 0f
                 inputScale = HazeInputScale.Fixed(0.25f)
@@ -132,13 +141,14 @@ fun TopBarBlur(
     // FrostedTopBar supplies the solid surface when dynamic blur is reduced.
     if (reduceDynamicBlur) return
 
+    val tint = LocalGlassTintOverride.current?.tint ?: expressiveGlassTint()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(topBarHeight())
             .optimizedHazeEffect(
                 state = hazeState,
-                style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                style = menuFrost(tint),
             ),
     )
 }

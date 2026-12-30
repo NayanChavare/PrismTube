@@ -1,5 +1,6 @@
 package com.music.bitchord.playback
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -584,6 +585,12 @@ class PlaybackService : MediaLibraryService() {
         val wrapper = SessionPlayer(
             player = exoPlayer,
             onShuffleRequest = { toggleShuffleFromSession() },
+            onStopRequest = {
+                stopAndDismissNotification(
+                    saveState = false,
+                    stopService = !hasAppUiController(),
+                )
+            },
         )
         sessionPlayer = wrapper
         mediaSession = MediaLibrarySession.Builder(
@@ -2259,12 +2266,47 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        super.onTaskRemoved(rootIntent)
-        if (AppSettings.stopOnTaskRemoved.value) {
-            player?.stop()
+    private fun hasAppUiController(): Boolean =
+        mediaSession?.connectedControllers?.any { it.packageName == packageName } == true
+
+    private fun clearPlaybackNotification() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        getSystemService(NotificationManager::class.java)
+            ?.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+    }
+
+    private fun stopAndDismissNotification(
+        saveState: Boolean,
+        stopService: Boolean,
+    ) {
+        stallWatchJob?.cancel()
+        stallWatchJob = null
+        cancelPrefetch()
+        player?.let { p ->
+            if (saveState && p.mediaItemCount > 0) {
+                saveQueueSnapshot(p)
+                savePlaybackState(p)
+            }
+            p.playWhenReady = false
+            p.stop()
+            p.clearMediaItems()
+        }
+        playbackSignal.value = false
+        publishWidgetState(playing = false)
+        clearPlaybackNotification()
+        if (stopService) {
             stopSelf()
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (AppSettings.stopOnTaskRemoved.value) {
+            // Stop and clear media items before MediaSessionService checks playback state,
+            // so SystemUI does not retain a lingering video notification controller.
+            stopAndDismissNotification(saveState = true, stopService = true)
+            return
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -2272,10 +2314,13 @@ class PlaybackService : MediaLibraryService() {
         queueUndoRestoreBatch = null
         queueUndoMutationSettled = null
         player?.let {
-            saveQueueSnapshot(it)
-            savePlaybackState(it)
+            if (it.mediaItemCount > 0) {
+                saveQueueSnapshot(it)
+                savePlaybackState(it)
+            }
         }
         publishWidgetState(playing = false)
+        clearPlaybackNotification()
         stallWatchJob?.cancel()
         stallWatchJob = null
         cancelPrefetch()
@@ -2328,6 +2373,7 @@ class PlaybackService : MediaLibraryService() {
     private class SessionPlayer(
         player: Player,
         private val onShuffleRequest: () -> Unit,
+        private val onStopRequest: () -> Unit,
     ) : ForwardingPlayer(player) {
 
         private val listeners = CopyOnWriteArraySet<Player.Listener>()
@@ -2370,6 +2416,10 @@ class PlaybackService : MediaLibraryService() {
         override fun setPlayWhenReady(playWhenReady: Boolean) {
             if (playWhenReady) seekLiveToEdgeIfResuming()
             super.setPlayWhenReady(playWhenReady)
+        }
+
+        override fun stop() {
+            onStopRequest()
         }
 
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
@@ -2437,7 +2487,17 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
-            if (carControllers.remove(controller)) refreshCustomLayouts()
+            if (carControllers.remove(controller)) {
+                refreshCustomLayouts()
+                val p = player
+                val inactive = p == null ||
+                    !p.playWhenReady ||
+                    p.playbackState == Player.STATE_IDLE ||
+                    p.playbackState == Player.STATE_ENDED
+                if (carControllers.isEmpty() && !hasAppUiController() && inactive) {
+                    stopAndDismissNotification(saveState = true, stopService = true)
+                }
+            }
         }
 
         override fun onCustomCommand(

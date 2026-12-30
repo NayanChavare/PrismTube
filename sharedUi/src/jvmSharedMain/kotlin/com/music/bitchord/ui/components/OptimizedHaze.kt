@@ -43,7 +43,7 @@ fun Modifier.optimizedHazeEffect(
 fun menuFrost(fill: Color, alpha: Float = MENU_FROST_ALPHA): HazeStyle = HazeStyle(
     backgroundColor = fill,
     tints = listOf(HazeTint(fill.copy(alpha = alpha))),
-    blurRadius = 34.dp,
+    blurRadius = MENU_FROST_BLUR_RADIUS,
     noiseFactor = 0f,
     fallbackTint = HazeTint(fill),
 )
@@ -82,8 +82,19 @@ fun Modifier.liveMenuFrost(
 
 private const val LIVE_FROST_INPUT_SCALE = 0.10f
 
-/** How much of the slab covers the frost on the player's drawers and popups. */
-const val MENU_FROST_ALPHA = 0.80f
+/**
+ * How much of the tinted slab covers the frost on drawers, popups, and bars.
+ * Balanced midpoint (`15%` pass-through bleed) between the softer volume-panel
+ * look (`0.80f`) and the heavier Notification shade backdrop (`0.90f`), paired
+ * with the `primaryContainer` tint in `expressiveGlassTint()`.
+ */
+const val MENU_FROST_ALPHA = 0.85f
+
+/**
+ * Blur radius matched to Android 17 QPR2 SystemUI's exact cap
+ * (`maxBlurRadius: 89.0 px` at `420 dpi` = `33.9.dp`).
+ */
+val MENU_FROST_BLUR_RADIUS = 34.dp
 
 /** The menu panel's charcoal, and the player's — which is dark whatever the theme. */
 val MenuFrostDark = Color(0xFF1C1C1E)

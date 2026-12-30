@@ -130,7 +130,20 @@ object MorpheStreamResolver {
             long >= 250 -> 144
             else -> 0
         }
-        return maxOf(short, tierFromLong)
+        val raw = maxOf(short, tierFromLong)
+        // Snap intermediate ABR ladder rungs (e.g. 1080x608) onto standard YouTube tiers.
+        return when {
+            raw >= 3600 -> 4320
+            raw >= 1800 -> 2160
+            raw >= 1260 -> 1440
+            raw >= 900 -> 1080
+            raw >= 600 -> 720
+            raw >= 420 -> 480
+            raw >= 300 -> 360
+            raw >= 192 -> 240
+            raw > 0 -> 144
+            else -> 0
+        }
     }
 
     data class MorpheFormat(

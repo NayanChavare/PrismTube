@@ -729,8 +729,8 @@ private fun ShortVideoPage(
             }
             AnimatedVisibility(
                 visible = isActive && holding2x,
-                enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
-                exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+                enter = if (com.music.bitchord.ui.player.nativeVideoBackdropBlur) androidx.compose.animation.EnterTransition.None else fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+                exit = if (com.music.bitchord.ui.player.nativeVideoBackdropBlur) androidx.compose.animation.ExitTransition.None else fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = if (isTablet) 14.dp else 56.dp),
@@ -762,8 +762,8 @@ private fun ShortVideoPage(
 
             AnimatedVisibility(
                 visible = isActive && userPaused && !isPlaying,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = if (com.music.bitchord.ui.player.nativeVideoBackdropBlur) androidx.compose.animation.EnterTransition.None else fadeIn(),
+                exit = if (com.music.bitchord.ui.player.nativeVideoBackdropBlur) androidx.compose.animation.ExitTransition.None else fadeOut(),
                 modifier = Modifier.align(Alignment.Center),
             ) {
                 VideoControlBox(

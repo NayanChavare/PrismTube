@@ -221,11 +221,11 @@ fun PlayerDrawer(
                 .onSizeChanged { height = it.height }
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .clip(effectiveShape)
-                // Neutral frosted blur matching PT Music's menuFrost slab.
+                // Neutral frosted blur synced to Android 17 QPR2 menuFrost slab.
                 .playerMenuSurface(
                     shape = effectiveShape,
                     hazeState = hazeState,
-                    slabAlpha = if (isLight) 0.73f else 0.80f,
+                    slabAlpha = com.music.bitchord.ui.components.MENU_FROST_ALPHA,
                     fillColor = frostFill,
                     rimColor = frostRim,
                 )

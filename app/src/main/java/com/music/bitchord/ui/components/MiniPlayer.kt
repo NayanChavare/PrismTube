@@ -570,7 +570,7 @@ fun MiniPlayer(
                 } else {
                     Modifier.optimizedHazeEffect(
                         state = hazeState,
-                        style = HazeMaterials.thin(tintSurface),
+                        style = menuFrost(tintSurface),
                     )
                 },
             )

@@ -1166,9 +1166,9 @@ internal fun Badge(text: String) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
 
@@ -1420,12 +1420,41 @@ internal fun <T> ChoiceGroup(
     ) {
         options.forEachIndexed { index, option ->
             val available = enabled(option)
+            val isSelected = option == selected
+            val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val rowPressed by rowInteraction.collectIsPressedAsState()
+            val rowScale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (rowPressed && available) 0.96f else 1f,
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                label = "choiceRowScale",
+            )
+            val cardColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    androidx.compose.ui.graphics.lerp(
+                        settingsCardColor(),
+                        MaterialTheme.colorScheme.primaryContainer,
+                        0.45f,
+                    )
+                } else {
+                    settingsCardColor()
+                },
+                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+                label = "choiceRowBg",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = rowScale
+                        scaleY = rowScale
+                    }
                     .clip(settingsSegmentShape(index, options.size))
-                    .background(settingsCardColor())
-                    .clickable(enabled = available) {
+                    .background(cardColor)
+                    .clickable(
+                        interactionSource = rowInteraction,
+                        indication = null,
+                        enabled = available,
+                    ) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(option)
                     }
@@ -1438,17 +1467,25 @@ internal fun <T> ChoiceGroup(
                     Text(
                         text = label(option),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
                     )
                     detail?.let {
                         Text(
                             text = it(option),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }
-                if (option == selected) {
+                if (isSelected) {
                     Spacer(Modifier.width(12.dp))
                     Icon(
                         SfIcons.Check,

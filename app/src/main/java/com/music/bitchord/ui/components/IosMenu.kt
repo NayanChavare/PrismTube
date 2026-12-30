@@ -4,10 +4,13 @@ import android.provider.Settings
 import com.music.bitchord.ui.player.PlayerBackHandler
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.utils.containSheetGestures
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
+import com.music.bitchord.ui.theme.ExpressiveMotion
 import com.music.bitchord.ui.theme.LocalMaterialExpressive
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -142,11 +146,7 @@ fun iosMenuColors(): IosMenuColors {
         )
     }
     if (LocalMaterialExpressive.current) {
-        val fill = if (isLight) {
-            lerpColor(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
-        } else {
-            lerpColor(scheme.surfaceContainer, scheme.primaryContainer, 0.28f)
-        }
+        val fill = expressiveGlassTint()
         return IosMenuColors(
             dark = !isLight,
             fill = fill,
@@ -195,12 +195,9 @@ fun Modifier.iosMenuPanel(
     castsShadow: Boolean = true,
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val hazeFrost = translucent && !reduceDynamicBlur && hazeState != null
     val fill = fillOverride ?: if (hazeFrost) {
-        // Thinner on a dark panel while its rows are blended, which takes them
-        // further into the colour behind; plain rows want the denser slab back.
-        colors.fill.copy(alpha = if (!colors.dark) 0.72f else if (plain) 0.80f else 0.60f)
+        colors.fill.copy(alpha = MENU_FROST_ALPHA)
     } else {
         colors.fill
     }
@@ -224,21 +221,21 @@ fun Modifier.iosMenuShadow(shape: Shape = IosMenuShape): Modifier = shadow(
     spotColor = Color.Black.copy(alpha = 0.30f),
 )
 
-/** The break between groups: a hairline inset from the panel's edges, with air either side. */
+/** The break between menu groups: M3E compact gap + subtle hairline. */
 @Composable
 fun IosMenuSeparator(colors: IosMenuColors = iosMenuColors()) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(17.dp)
-            .padding(horizontal = 18.dp),
+            .height(10.dp)
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.separator),
+                .height(0.5.dp)
+                .background(colors.separator.copy(alpha = colors.separator.alpha * 0.7f)),
         )
     }
 }
@@ -268,13 +265,32 @@ fun RowScope.IosMenuQuickAction(
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.90f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "quickActionScale",
+    )
+    val corner by animateDpAsState(
+        targetValue = if (pressed && enabled) 12.dp else 16.dp,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "quickActionCorner",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "quickActionBg",
+    )
     val color = if (enabled) colors.label else colors.secondaryLabel
     Column(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(corner))
+            .background(bg)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -324,14 +340,28 @@ fun IosMenuRow(
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && onClick != null) 0.96f else 1f,
+        animationSpec = ExpressiveMotion.fastSpatial(),
+        label = "menuRowScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed) colors.pressed else Color.Transparent,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "menuRowBg",
+    )
     val alpha = if (enabled) 1f else 0.4f
     val foreground = labelColor ?: colors.label
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(12.dp))
-            .background(if (pressed) colors.pressed else Color.Transparent)
+            .background(bg)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -585,15 +615,17 @@ fun <T : Any> IosMenuPopover(
         } else {
             if (hangsDown) 0f else 1f
         }
-        val glidePx = 10.dp.toPx()
+        val glidePx = 6.dp.toPx()
 
         val growth: GraphicsLayerScope.() -> Unit = {
             val p = progress.value
             val clamped = p.coerceIn(0f, 1f)
-            alpha = (clamped * 1.8f).coerceIn(0f, 1f)
+            alpha = (clamped * 2.2f).coerceIn(0f, 1f)
             if (!reduceMotion) {
                 transformOrigin = TransformOrigin(pivotX, pivotY)
-                val scale = lerp(0.72f, 1f, p)
+                // Keep scale gentle and clamped so Haze's sampled backdrop
+                // does not warp or zoom past 1x during spring overshoot.
+                val scale = lerp(0.92f, 1f, clamped)
                 scaleX = scale
                 scaleY = scale
                 translationY = (if (hangsDown) -glidePx else glidePx) * (1f - clamped)
@@ -602,16 +634,7 @@ fun <T : Any> IosMenuPopover(
         layout(width, height) {
             scrimPlaceable.place(0, 0)
             shadowPlate.placeWithLayer(panelX, panelY, layerBlock = growth)
-            panel.placeWithLayer(panelX, panelY) {
-                growth()
-                // Drawn full size into a layer of its own, and only that
-                // picture scaled. Scaled as it was drawn, the panel's
-                // continuous corners — a path, not a rounded rect — were
-                // rasterized again on the CPU for its clips and rim at every
-                // new scale, and uploaded again, frame after frame of the
-                // growth. At one size the masks are made once and kept.
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
+            panel.placeWithLayer(panelX, panelY, layerBlock = growth)
         }
     }
 }

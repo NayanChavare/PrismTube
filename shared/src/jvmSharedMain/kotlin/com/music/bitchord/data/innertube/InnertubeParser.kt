@@ -1467,23 +1467,14 @@ object InnertubeParser {
 
     private fun parseWebVideoItem(renderer: JsonObject?): ShelfItem? {
         val song = parseWebVideoRenderer(renderer) ?: return null
-        val views = renderer.o("shortViewCountText").webText().ifBlank {
-            renderer.o("viewCountText").webText()
-        }
-        val published = renderer.o("publishedTimeText").webText()
         val avatar = song.channelAvatarUrl
             ?: renderer.o("channelThumbnailSupportedRenderers")
                 .o("channelThumbnailWithLinkRenderer").o("thumbnail").a("thumbnails").best()
             ?: renderer.o("channelThumbnail").a("thumbnails").best()
-        val subtitle = listOfNotNull(
-            song.artist.takeIf { it.isNotBlank() },
-            views.takeIf { it.isNotBlank() },
-            published.takeIf { it.isNotBlank() },
-        ).joinToString(" • ")
         val (feedbackToken, channelFeedbackToken) = extractWebHomeFeedbackTokens(renderer)
         return ShelfItem(
             title = song.title,
-            subtitle = subtitle,
+            subtitle = song.artist,
             thumbnailUrl = song.thumbnailUrl,
             videoId = song.videoId,
             browseId = null,

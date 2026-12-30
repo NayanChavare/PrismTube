@@ -355,6 +355,7 @@ fun DetailScreen(
     val palette = rememberArtworkPalette(
         imageUrl = page.thumbnailUrl,
         fallbackImageUrl = if (isYouTubeChannel) page.bannerUrl else null,
+        preferEdgeHue = isArtist && !isYouTubeChannel,
     )
 
     var query by rememberSaveable(page.browseId) { mutableStateOf("") }

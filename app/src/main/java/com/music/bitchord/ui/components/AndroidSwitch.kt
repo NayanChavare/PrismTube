@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchColors
@@ -235,6 +236,7 @@ private fun MaterialSwitch(
         targetValue = when {
             pressed -> M3ThumbPressedSize
             checked -> M3ThumbCheckedSize
+            showCheckIcon -> M3eThumbUncheckedSize
             else -> M3ThumbUncheckedSize
         },
         animationSpec = if (bouncy) {
@@ -323,8 +325,9 @@ private fun MaterialSwitch(
         Box(
             modifier = Modifier
                 .graphicsLayer {
-                    val startCenter = M3UncheckedInset.toPx() + M3ThumbUncheckedSize.toPx() / 2f
-                    val endCenter = M3TrackWidth.toPx() - M3CheckedInset.toPx() - M3ThumbCheckedSize.toPx() / 2f
+                    val startThumb = if (showCheckIcon) M3eThumbUncheckedSize else M3ThumbUncheckedSize
+                    val startCenter = if (showCheckIcon) M3TrackHeight.toPx() / 2f else M3UncheckedInset.toPx() + startThumb.toPx() / 2f
+                    val endCenter = if (showCheckIcon) M3TrackWidth.toPx() - M3TrackHeight.toPx() / 2f else M3TrackWidth.toPx() - M3CheckedInset.toPx() - M3ThumbCheckedSize.toPx() / 2f
                     val centerX = startCenter + (endCenter - startCenter) * position
                     val x = centerX - thumbSize.toPx() / 2f
                     translationX = if (ltr) x else (M3TrackWidth.toPx() - thumbSize.toPx() - x)
@@ -341,8 +344,31 @@ private fun MaterialSwitch(
                     tint = checkTint,
                     modifier = Modifier
                         .size(M3CheckIconSize)
-                        .graphicsLayer { alpha = checkAlpha },
+                        .graphicsLayer {
+                            alpha = checkAlpha
+                            val s = 0.6f + 0.4f * checkAlpha
+                            scaleX = s
+                            scaleY = s
+                        },
                 )
+            }
+            if (showCheckIcon) {
+                val closeAlpha = 1f - checkAlpha
+                if (closeAlpha > 0.01f) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = uncheckedTrack,
+                        modifier = Modifier
+                            .size(M3CheckIconSize)
+                            .graphicsLayer {
+                                alpha = closeAlpha
+                                val s = 0.6f + 0.4f * closeAlpha
+                                scaleX = s
+                                scaleY = s
+                            },
+                    )
+                }
             }
         }
     }
@@ -374,6 +400,7 @@ private val M3TrackWidth = 52.dp
 private val M3TrackHeight = 32.dp
 private val M3TrackBorder = 2.dp
 private val M3ThumbUncheckedSize = 16.dp
+private val M3eThumbUncheckedSize = 24.dp
 private val M3ThumbCheckedSize = 24.dp
 private val M3ThumbPressedSize = 28.dp
 private val M3UncheckedInset = 8.dp

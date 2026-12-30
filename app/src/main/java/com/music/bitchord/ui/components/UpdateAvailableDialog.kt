@@ -96,6 +96,7 @@ fun UpdateAvailableDialog(
     val state by AppUpdateChecker.download.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ALERT_CORNER)
 
+    val tint = LocalGlassTintOverride.current?.tint ?: expressiveGlassTint()
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -119,11 +120,11 @@ fun UpdateAvailableDialog(
                 .clip(shape)
                 .then(
                     if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                        Modifier.background(tint)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                            style = menuFrost(tint),
                         )
                     },
                 )
