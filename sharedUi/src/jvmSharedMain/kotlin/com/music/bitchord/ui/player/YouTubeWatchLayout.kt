@@ -1690,7 +1690,7 @@ fun VideoCommentsContent(
             return
         }
         replyTarget = target
-        runCatching { composerFocus.requestFocus() }
+        try { composerFocus.requestFocus() } catch (_: Throwable) {}
     }
 
     fun submitComposer() {

@@ -151,6 +151,6 @@ object LocalWatchHistory {
     private fun persistLocked() {
         val hook = saveHook ?: return
         val payload = runCatching { json.encodeToString(serializer, entriesList.toList()) }.getOrNull() ?: return
-        runCatching { hook(payload) }
+        try { hook(payload) } catch (_: Throwable) {}
     }
 }

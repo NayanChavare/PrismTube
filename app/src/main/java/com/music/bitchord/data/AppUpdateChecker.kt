@@ -86,7 +86,7 @@ object AppUpdateChecker {
     suspend fun check(context: Context? = null) = withContext(Dispatchers.IO) {
         context?.let {
             // Drop legacy cacheDir copies and any APK whose version is already installed.
-            runCatching { File(it.cacheDir, CACHE_SUBDIR).deleteRecursively() }
+            try { File(it.cacheDir, CACHE_SUBDIR).deleteRecursively() } catch (_: Throwable) {}
             pruneInstalledOrIncomplete(it)
         }
         runCatching {
@@ -398,10 +398,8 @@ object AppUpdateChecker {
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         context.startActivity(
-            Intent(Intent.ACTION_INSTALL_PACKAGE)
+            Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
-                .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                .putExtra(Intent.EXTRA_RETURN_RESULT, true)
                 .addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         Intent.FLAG_ACTIVITY_NEW_TASK,

@@ -527,7 +527,7 @@ class QueueCoordinatorTest {
                 "getMediaItemAt" -> items[args[0] as Int]
                 "getCurrentMediaItem" -> items.getOrNull(activeIndex)
                 "setMediaItems" -> {
-                    val newItems = args[0] as List<MediaItem>
+                    val newItems = (args[0] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     val startIndex = args[1] as Int
                     items.clear()
                     items.addAll(newItems)
@@ -537,8 +537,7 @@ class QueueCoordinatorTest {
                 "replaceMediaItems" -> {
                     val from = args[0] as Int
                     val to = args[1] as Int
-                    @Suppress("UNCHECKED_CAST")
-                    val newItems = args[2] as List<MediaItem>
+                    val newItems = (args[2] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     repeat(to - from) { items.removeAt(from) }
                     items.addAll(from, newItems)
                     null
@@ -782,8 +781,7 @@ class QueueCoordinatorTest {
                 "replaceMediaItems" -> {
                     val from = args[0] as Int
                     val to = args[1] as Int
-                    @Suppress("UNCHECKED_CAST")
-                    val newItems = args[2] as List<MediaItem>
+                    val newItems = (args[2] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     queueEditCallCount++
                     for (i in (to - 1) downTo from) {
                         items.removeAt(i)
@@ -795,8 +793,7 @@ class QueueCoordinatorTest {
                     null
                 }
                 "setMediaItems" -> {
-                    @Suppress("UNCHECKED_CAST")
-                    val newItems = args[0] as List<MediaItem>
+                    val newItems = (args[0] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     val startIndex = args[1] as Int
                     queueEditCallCount++
                     items.clear()

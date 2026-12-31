@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
@@ -29,7 +28,7 @@ android {
         // Android 12+ (API 31+) only — guarantees real-time RenderEffect blur
         // and Material You / Expressive dynamic color on every supported device.
         minSdk = 31
-        targetSdk = 36
+        targetSdk = 37
         versionCode = rootProject.extra["prismtubeVersionCode"] as Int
         versionName = rootProject.extra["prismtubeVersionName"] as String
 
@@ -141,6 +140,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
     testOptions {
         unitTests {

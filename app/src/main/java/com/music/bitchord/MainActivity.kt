@@ -91,7 +91,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartDisplay
-import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Upgrade
 import com.music.bitchord.ui.haptics.Haptic
@@ -134,7 +134,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
@@ -486,7 +487,7 @@ private fun BitChordApp(
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val hazeState = remember { HazeState() }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
@@ -836,7 +837,7 @@ private fun BitChordApp(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
+            try { context.unregisterReceiver(receiver) } catch (_: Throwable) {}
         }
     }
     // A resume in a party is performed on the instant the server schedules, not
@@ -1855,7 +1856,7 @@ private fun BitChordApp(
             )
     val detailPalette = rememberArtworkPalette(
         imageUrl = topDetail?.thumbnailUrl,
-        fallbackImageUrl = if (isTopDetailYouTubeChannel) topDetail?.bannerUrl else null,
+        fallbackImageUrl = if (isTopDetailYouTubeChannel) topDetail.bannerUrl else null,
         preferEdgeHue = topDetail?.type == BrowseType.ARTIST && !isTopDetailYouTubeChannel,
     )
 
@@ -2085,11 +2086,10 @@ private fun BitChordApp(
             onQueueSwipeToQueue = { index, queueSong -> controller?.moveQueueEntryToUser(index, queueSong) ?: false },
             onQueueBulkAction = performQueueBulkAction,
             onQueueRemoveEntries = { entries ->
-                controller?.removeQueueEntriesWithUndo(entries)
-                Unit
+                controller?.removeQueueEntriesWithUndo(entries).let { }
             },
             onQueueAddAllToPlaylist = { songs ->
-                scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST) }
+                scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST).let { } }
             },
             queueUndoNotice = { queueHaze ->
                 QueueActionNoticeHost(
@@ -2288,7 +2288,7 @@ private fun BitChordApp(
         val watchOpaqueCover by remember(watchFullscreenSettled, watchInActivity, activeWatchSong, reducePlayerMotion, playerDock) {
             derivedStateOf {
                 watchFullscreenSettled ||
-                    (watchInActivity && activeWatchSong != null && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
+                    (watchInActivity && (reducePlayerMotion || playerDock.openFraction() >= 0.999f))
             }
         }
         val rootHazeActive = !reduceDynamicBlur && !watchFullscreenSettled
@@ -3078,7 +3078,7 @@ private fun BitChordApp(
                                 }
                             }
                             val detailIconTint = chromeGlassTint.onTint ?: MaterialTheme.colorScheme.onSurface
-                            if (isReleaseDetail && detail != null) {
+                            if (isReleaseDetail) {
                                 val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
                                 if (releaseSongs.isNotEmpty()) {
                                     IconButton(onClick = { detailSearching = !detailSearching }) {
@@ -3095,7 +3095,7 @@ private fun BitChordApp(
                                     onClick = { songSortMenuOpen = true },
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Sort,
+                                        Icons.AutoMirrored.Rounded.Sort,
                                         contentDescription = stringResource(R.string.sort_songs),
                                         tint = detailIconTint,
                                     )
@@ -3181,7 +3181,7 @@ private fun BitChordApp(
 
                 // Keep the Watch overlay inside the root appBackdrop / hazeSource box so the
                 // floating bottom bar samples and refracts the Video Player content just like Home.
-                if (watchInActivity && activeWatchSong != null) {
+                if (watchInActivity) {
                     BackHandler(enabled = showNowPlaying) { dismissPlayer() }
                     InActivityWatchPlayerOverlay(
                         showNowPlaying = showNowPlaying,
@@ -3371,7 +3371,7 @@ private fun BitChordApp(
             showNowPlaying && player.song?.videoId != it.videoId
         } ?: playerSong
         val playerRaised = showNowPlaying && effectiveSheetSong != null
-        val watchHandledInActivity = playerRaised && effectiveSheetSong?.isVideo == true
+        val watchHandledInActivity = playerRaised && effectiveSheetSong.isVideo == true
 
         // ---- Long-press track actions ----
         // One body for every frame the track menu comes in: the panel hung off
@@ -3511,7 +3511,9 @@ private fun BitChordApp(
                         songActions = null
                         scope.launch {
                             val text = TrackLog.forTrack(song, NerdStats.current.value)
-                            clipboard.setText(AnnotatedString(text))
+                            clipboard.setClipEntry(
+                                android.content.ClipData.newPlainText("PrismTube log", text).toClipEntry(),
+                            )
                             Toast.makeText(
                                 context,
                                 context.resources.getQuantityString(
@@ -3551,7 +3553,7 @@ private fun BitChordApp(
                         viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
                     }
                 },
-                nowPlayingContent = { effectiveSheetSong?.let { song -> nowPlaying(song) } },
+                nowPlayingContent = { effectiveSheetSong.let { song -> nowPlaying(song) } },
                 songMenuBody = songMenuBody,
             )
         }
@@ -4458,7 +4460,7 @@ private fun AppSearchRoutePage(
         },
         onBrowseClick = { item ->
             viewModel.recordEntity(SearchHistoryEntity(
-                id = item.browseId ?: "",
+                id = item.browseId,
                 title = item.title,
                 subtitle = item.subtitle.ifBlank { "" },
                 artworkUrl = item.thumbnailUrl,

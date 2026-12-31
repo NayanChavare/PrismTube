@@ -86,7 +86,7 @@ object BrowserSession {
             YOUTUBE_ORIGINS.forEach { origin ->
                 entries.forEach { cookie -> manager.setCookie(origin, cookie) }
             }
-            runCatching { manager.flush() }
+            try { manager.flush() } catch (_: Throwable) {}
             Log.d("BitChord", "restored ${entries.size} browser cookies for the selected account")
             onComplete?.invoke()
         }
@@ -125,16 +125,16 @@ object BrowserSession {
                 cleared++
             }
         }
-        runCatching {
+        try {
             val storage = android.webkit.WebStorage.getInstance()
             GOOGLE_ORIGINS.forEach { origin -> storage.deleteOrigin(origin) }
             storage.deleteAllData()
-        }
+        } catch (_: Throwable) {}
         var completed = false
         fun finish() {
             if (completed) return
             completed = true
-            runCatching { manager.flush() }
+            try { manager.flush() } catch (_: Throwable) {}
             Log.d("BitChord", "cleared $cleared browser cookies for Google")
             onComplete?.invoke()
         }

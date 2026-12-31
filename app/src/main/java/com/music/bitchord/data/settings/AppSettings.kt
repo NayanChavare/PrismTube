@@ -244,7 +244,7 @@ object AppSettings {
             }.getOrNull()
         }
         refresh()
-        runCatching {
+        try {
             manager.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) = refresh()
@@ -255,7 +255,7 @@ object AppSettings {
                     ) = refresh()
                 },
             )
-        }
+        } catch (_: Throwable) {}
     }
 
     fun setAutoplay(value: Boolean) {

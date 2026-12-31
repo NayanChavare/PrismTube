@@ -375,7 +375,7 @@ internal fun pickAccentRgb(
         baseHsl[1] >= CHROMATIC_SATURATION_THRESHOLD && rgbChroma(base.toArgb()) >= MIN_DOMINANT_CHROMA
     val hsl = FloatArray(3)
     val best = meaningful.maxBy { swatch ->
-        val affinity = if (harmonize && baseHsl != null) {
+        val affinity = if (harmonize) {
             ColorUtils.colorToHSL(swatch.rgb, hsl)
             if (hsl[1] >= CHROMATIC_SATURATION_THRESHOLD) {
                 val rawDiff = abs(hsl[0] - baseHsl[0])

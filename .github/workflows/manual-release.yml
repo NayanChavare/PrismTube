@@ -98,7 +98,7 @@ jobs:
 
       - name: Build Signed Prod Release APK
         run: |
-          ./gradlew assembleProdRelease \
+          ./gradlew assembleProdRelease --configuration-cache \
             -Pprismtube.versionCode="${{ steps.meta.outputs.version_code }}" \
             -Pprismtube.versionName="${{ steps.meta.outputs.version_name }}" \
             -Pprismtube.betaSuffix="${{ steps.meta.outputs.beta_suffix }}"

@@ -106,7 +106,7 @@ private object Qpr2BackdropBlur {
             if (blurRadiusPx != blurPx) {
                 blurRadiusPx = blurPx
                 val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                runCatching { setBackdropRenderEffectMethod?.invoke(backdropNode, blur) }
+                try { setBackdropRenderEffectMethod?.invoke(backdropNode, blur) } catch (_: Throwable) {}
                 changed = true
             }
             if (changed) invalidate()

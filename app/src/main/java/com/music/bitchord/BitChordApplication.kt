@@ -114,7 +114,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // first would restore it into the value about to be wiped.
             restoredSession.profiles.firstOrNull { it.profileId == restoredSession.activeProfileId }
                 ?.let { Innertube.selectChannel(it.pageId, it.dataSyncId, it.authUser) }
-            appIoScope.launch { runCatching { Innertube.ensureSessionScope() } }
+            appIoScope.launch { try { Innertube.ensureSessionScope() } catch (_: Throwable) {} }
         }
         AppSettings.init(this, authStore)
         SearchHistory.init(this)
@@ -138,11 +138,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // its bytes says so through AudioCache's own cache format instead.
         if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)) {
             appIoScope.launch {
-                runCatching {
+                try {
                     val loader = SingletonImageLoader.get(this@BitChordApplication)
                     loader.memoryCache?.clear()
                     loader.diskCache?.clear()
-                }
+                } catch (_: Throwable) {}
             }
         }
         recordInit.join()
@@ -162,8 +162,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // thread, because deleting files is not something the first frame should
         // wait for, and the age guard means nothing in flight can match.
         appIoScope.launch {
-            runCatching { Downloads.reclaimOrphanedPackages(this@BitChordApplication) }
-            runCatching { Downloads.reclaimOrphanedArtwork(this@BitChordApplication) }
+            try { Downloads.reclaimOrphanedPackages(this@BitChordApplication) } catch (_: Throwable) {}
+            try { Downloads.reclaimOrphanedArtwork(this@BitChordApplication) } catch (_: Throwable) {}
         }
     }
 

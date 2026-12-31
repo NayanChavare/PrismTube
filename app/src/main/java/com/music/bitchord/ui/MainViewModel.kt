@@ -1352,7 +1352,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val avatar = localAvatar ?: profile.avatar
         _account.value = Account(
             name = profile.name,
-            email = profile.handle ?: session.email,
+            email = profile.handle,
             thumbnailUrl = avatar,
         )
         if (localAvatar == null && !profile.avatar.isNullOrBlank()) {
@@ -1483,7 +1483,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onShortWatched(index: Int, videoId: String) {
         if (watchedShortIds.size >= 400) {
-            watchedShortIds.iterator().let { it.next(); it.remove() }
+            watchedShortIds.iterator().let { it.next().let { _ -> it.remove() } }
         }
         watchedShortIds += videoId
         if (!viewingChannelShorts) {
@@ -1849,7 +1849,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val removing = existingEntry != null
         viewModelScope.launch {
             if (removing) {
-                var targetSetId = song.setVideoId ?: existingEntry?.setVideoId
+                var targetSetId = song.setVideoId ?: existingEntry.setVideoId
                 if (targetSetId == null) {
                     val refreshed = YtMusicRepository.youtubeWatchLater().getOrNull()
                     targetSetId = refreshed?.songs?.firstOrNull { it.videoId == song.videoId }?.setVideoId

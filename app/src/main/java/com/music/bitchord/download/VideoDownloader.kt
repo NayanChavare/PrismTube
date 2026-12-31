@@ -166,11 +166,11 @@ internal object VideoDownloader {
 
     private fun pruneStaleTempFiles(dir: File) {
         val cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1)
-        runCatching {
+        try {
             dir.listFiles()?.forEach { file ->
                 if (file.isFile && file.lastModified() < cutoff) file.delete()
             }
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun downloadToStream(
@@ -294,9 +294,9 @@ internal object VideoDownloader {
             copyTrackSamples(audioExtractor, activeMuxer, outAudioTrack, aFormat, isCancelled)
             activeMuxer.stop()
         } finally {
-            runCatching { videoExtractor.release() }
-            runCatching { audioExtractor.release() }
-            runCatching { muxer?.release() }
+            try { videoExtractor.release() } catch (_: Throwable) {}
+            try { audioExtractor.release() } catch (_: Throwable) {}
+            try { muxer?.release() } catch (_: Throwable) {}
         }
     }
 

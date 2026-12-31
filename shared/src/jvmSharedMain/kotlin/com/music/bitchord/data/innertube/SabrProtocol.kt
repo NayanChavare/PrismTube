@@ -144,8 +144,8 @@ object SabrProtocol {
 
             fun closeQuietly() {
                 eof = true
-                runCatching { input.close() }
-                runCatching { response.close() }
+                try { input.close() } catch (_: Throwable) {}
+                try { response.close() } catch (_: Throwable) {}
             }
         }
 
@@ -268,7 +268,7 @@ object SabrProtocol {
             readRange(0L, 1, ByteArray(1), 0)
             val firstMediaPos = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L)
             if (firstMediaPos > 0L && !failed) {
-                runCatching { readRange(firstMediaPos, 1, ByteArray(1), 0) }
+                try { readRange(firstMediaPos, 1, ByteArray(1), 0) } catch (_: Throwable) {}
             }
         }
 
@@ -276,7 +276,7 @@ object SabrProtocol {
             if (prefetchStarted || failed) return
             prefetchStarted = true
             prefetchScope.launch {
-                runCatching { warmInit() }
+                try { warmInit() } catch (_: Throwable) {}
             }
         }
 
@@ -528,7 +528,7 @@ object SabrProtocol {
                             val initMediaCursor = maxOf(0L, format.indexEnd + 1L, format.initEnd + 1L, reqStartByte)
                             ActiveUmpStream(response, stream, reqStartByte, initMediaCursor)
                         } catch (t: Throwable) {
-                            runCatching { response.close() }
+                            try { response.close() } catch (_: Throwable) {}
                             throw t
                         }
                         activeStream = opened

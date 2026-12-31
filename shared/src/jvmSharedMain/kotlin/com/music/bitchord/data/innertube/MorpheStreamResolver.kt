@@ -287,12 +287,12 @@ object MorpheStreamResolver {
             delay(1_500L)
             val preferred = preferredClient()
             if (preferred.requireJS) {
-                runCatching { MorpheJavaScript.ensurePlayerJs() }
+                try { MorpheJavaScript.ensurePlayerJs() } catch (_: Throwable) {}
             }
             val cookie = Innertube.cookie?.takeIf { preferred.canLogin }
             val origin = originFor(preferred)
             val auth = cookie?.let { sapisidFrom(it) }?.let { sapisidHash(it, origin) }
-            runCatching {
+            try {
                 getVisitorId(
                     clientType = preferred,
                     signedIn = auth != null,
@@ -301,7 +301,7 @@ object MorpheStreamResolver {
                     authUser = Innertube.currentAuthUser(),
                     pageId = Innertube.currentPageId(),
                 )
-            }
+            } catch (_: Throwable) {}
         }
     }
 
@@ -488,7 +488,7 @@ object MorpheStreamResolver {
                 }
             }
             inFlightVideo.entries.firstOrNull { it.key.startsWith("$videoId:") }?.value?.let { pending ->
-                runCatching { pending.await() }
+                try { pending.await() } catch (_: Throwable) {}
                 pairedAudioCache.remove(videoId)?.let { (cached, at) ->
                     if (MonotonicClock.nowMs() - at <= 30_000L && cached.profileId !in excludedSet) {
                         minted[cached.url] = cached
@@ -691,7 +691,7 @@ object MorpheStreamResolver {
     }
 
     fun prewarmVideo(videoId: String, maxHeight: Int) {
-        scope.launch { runCatching { extractVideo(videoId, maxHeight) } }
+        scope.launch { try { extractVideo(videoId, maxHeight) } catch (_: Throwable) {} }
     }
 
     private suspend fun extractVideoUncached(
@@ -1371,7 +1371,7 @@ object MorpheStreamResolver {
                             header("Referer", "$origin/")
                         }
                         visitorId?.let { header("X-Goog-Visitor-Id", it) }
-                        if (signedIn && authHeader != null) {
+                        if (signedIn) {
                             header("Cookie", cookie)
                             header("Authorization", authHeader)
                             header("X-Origin", origin)
@@ -1739,7 +1739,7 @@ object MorpheStreamResolver {
     private fun loadVisitorCache() {
         val raw = store?.getString("morphe_visitor_ids").orEmpty()
         if (raw.isBlank()) return
-        runCatching {
+        try {
             val obj = Json.parseToJsonElement(raw).jsonObject
             for ((k, v) in obj) {
                 val baseName = k.substringBefore(':').removeSuffix(SIGNED_OUT_VISITOR_SUFFIX)
@@ -1751,7 +1751,7 @@ object MorpheStreamResolver {
                     visitorCache[k] = vid to ts
                 }
             }
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun persistVisitorCache() {

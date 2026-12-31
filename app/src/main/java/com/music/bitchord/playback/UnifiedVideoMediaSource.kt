@@ -288,7 +288,6 @@ private class YouTubeVideoMediaSource(
             defaultPositionProjectionUs: Long,
         ): Window = super.getWindow(windowIndex, window, defaultPositionProjectionUs).apply {
             this.mediaItem = this@PreservedMediaItemTimeline.mediaItem
-            this.tag = this@PreservedMediaItemTimeline.mediaItem.localConfiguration?.tag
         }
     }
 

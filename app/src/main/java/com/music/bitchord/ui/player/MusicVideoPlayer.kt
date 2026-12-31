@@ -28,7 +28,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.NerdStats
@@ -59,7 +58,6 @@ import kotlin.math.roundToInt
  * screen off without PiP), `C.TRACK_TYPE_VIDEO` is disabled so video decoding and bandwidth stop
  * while audio continues uninterrupted.
  */
-@OptIn(UnstableApi::class)
 object MusicVideoEngine {
 
     private const val TAG = "MusicVideo"
@@ -546,7 +544,6 @@ object MusicVideoEngine {
  * Renders the unified video track onto a composable-managed [TextureView] while active on screen
  * or in Picture-in-Picture, keeping still artwork beneath until frames paint.
  */
-@OptIn(UnstableApi::class)
 @Composable
 internal fun AndroidMusicVideo(
     videoId: String,

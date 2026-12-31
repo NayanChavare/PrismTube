@@ -247,7 +247,7 @@ object MorpheJavaScript {
         val code = httpGetYouTubeText(playerUrl) ?: return null
         val sts = STS_REGEX.find(code)?.groupValues?.get(1)?.toIntOrNull()
         if (dir != null) {
-            runCatching {
+            try {
                 val out = File(dir, "player_js_$targetHash.js")
                 val tmp = File(dir, "player_js_$targetHash.js.tmp")
                 tmp.writeText(code)
@@ -255,7 +255,7 @@ object MorpheJavaScript {
                 dir.listFiles { f ->
                     f.name.startsWith("player_js_") && f.name != out.name
                 }?.forEach { it.delete() }
-            }
+            } catch (_: Throwable) {}
         }
         TrackLog.d(TAG, "loaded player JS $targetHash (sts=$sts, len=${code.length})")
         sts?.let {
@@ -278,9 +278,9 @@ object MorpheJavaScript {
 
     private fun writeCachedStsToDisk(sts: Int) {
         val dir = cacheDir ?: return
-        runCatching {
+        try {
             File(dir, "player_sts.txt").writeText("$sts:${System.currentTimeMillis()}")
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun httpGetYouTubeText(url: String): String? {

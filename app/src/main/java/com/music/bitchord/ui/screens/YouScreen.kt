@@ -221,8 +221,8 @@ private fun YouAccountCard(
         ) {
             if (!account?.thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = account?.thumbnailUrl.artworkAt(com.music.bitchord.data.model.ROW_ART_PX),
-                    contentDescription = account?.name,
+                    model = account.thumbnailUrl.artworkAt(com.music.bitchord.data.model.ROW_ART_PX),
+                    contentDescription = account.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(56.dp)
@@ -247,7 +247,7 @@ private fun YouAccountCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val secondary = when {
-                    signedIn && !account?.email.isNullOrBlank() -> account?.email.orEmpty()
+                    signedIn && !account?.email.isNullOrBlank() -> account.email.orEmpty()
                     signedIn -> "Manage account & channels"
                     else -> "Sign in for personalized home & subscriptions"
                 }

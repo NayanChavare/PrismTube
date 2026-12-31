@@ -111,21 +111,11 @@ object PictureInPictureHelper {
         if (!isPipSupported(context)) return false
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return true
         return try {
-            val mode =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    appOps.unsafeCheckOpNoThrow(
-                        AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
-                        Process.myUid(),
-                        context.packageName,
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    appOps.checkOpNoThrow(
-                        AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
-                        Process.myUid(),
-                        context.packageName,
-                    )
-                }
+            val mode = appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                Process.myUid(),
+                context.packageName,
+            )
             mode == AppOpsManager.MODE_ALLOWED || mode == AppOpsManager.MODE_DEFAULT
         } catch (_: Exception) {
             true
@@ -140,10 +130,10 @@ object PictureInPictureHelper {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
         )
         for (intent in intents) {
-            runCatching {
+            try {
                 activity.startActivity(intent)
                 return
-            }
+            } catch (_: Throwable) {}
         }
     }
 
