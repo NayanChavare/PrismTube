@@ -84,6 +84,8 @@ object ShortsPlayerEngine {
     private const val AUDIO_HEAD_BYTES = 98_304
     private const val DEFAULT_SHORTS_ASPECT = 9f / 16f
 
+    private var appContext: Context? = null
+    private var sabrRetryId: String? = null
     private var player: ExoPlayer? = null
     private var activeSurface: TextureView? = null
     private var boundSurface: TextureView? = null
@@ -240,6 +242,13 @@ object ShortsPlayerEngine {
             stallWatchJob = null
             loadedId?.let { id ->
                 streamCache.remove(id)
+                val ctx = appContext
+                val expiredSabr = error.cause?.message?.contains("SABR stream handle expired", ignoreCase = true) == true
+                if (expiredSabr && ctx != null && sabrRetryId != id) {
+                    sabrRetryId = id
+                    retry(ctx, id)
+                    return
+                }
                 _errorVideoId.value = id
                 _errorMessage.value = "Couldn't play Short (${error.errorCodeName}). Tap Retry."
             }
@@ -247,7 +256,10 @@ object ShortsPlayerEngine {
         }
     }
 
-    private fun ensurePlayer(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
+    private fun ensurePlayer(context: Context): ExoPlayer {
+        val app = context.applicationContext
+        appContext = app
+        return player ?: ExoPlayer.Builder(app)
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(4_000, 12_000, 120, 350)
@@ -271,6 +283,7 @@ object ShortsPlayerEngine {
             addListener(listener)
         }
         .also { player = it }
+    }
 
     private fun currentCap(): Int = if (AppSettings.meteredConnection.value == true) {
         AppSettings.videoQualityCellular.value.maxHeight ?: 720
@@ -414,6 +427,7 @@ object ShortsPlayerEngine {
             }
         }
         if (loadedId != null && loadedId != videoId) {
+            sabrRetryId = null
             PlaybackTracker.onTrackChanged(((player?.currentPosition ?: 0L) / 1000L).coerceAtLeast(0L))
         }
         loadedId = videoId
@@ -663,13 +677,14 @@ object ShortsPlayerEngine {
 @Composable
 fun ShortsVideoSurface(
     videoId: String,
+    holdLastFrame: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var textureView by remember(videoId) { mutableStateOf<TextureView?>(null) }
     val videoAspect by ShortsPlayerEngine.videoAspect.collectAsStateWithLifecycle()
     val renderedId by ShortsPlayerEngine.renderedVideoId.collectAsStateWithLifecycle()
     val playing by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
-    val rendered = renderedId == videoId
+    val rendered = renderedId == videoId || holdLastFrame
     val awake = rendered && playing
     LaunchedEffect(textureView, awake) {
         textureView?.keepScreenOn = awake

@@ -78,12 +78,10 @@ fun AccountProfileSelector(
     hazeState: HazeState,
     onSelect: (GoogleAccountSession, YouTubeProfile) -> Unit,
     onAddAccount: () -> Unit,
-    onRemoveAccount: (GoogleAccountSession) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var managing by remember { mutableStateOf(false) }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val popScale = remember { Animatable(0.92f) }
     val popAlpha = remember { Animatable(0f) }
@@ -173,14 +171,12 @@ fun AccountProfileSelector(
                         ProfileRow(
                             profile = profile,
                             selected = selected,
-                            managing = managing,
                             shape = ExpressiveShapeTokens.segmentedItemShape(
                                 index = index,
                                 count = account.profiles.size,
                                 selected = selected,
                             ),
                             onClick = { onSelect(account, profile); onDismiss() },
-                            onRemove = { onRemoveAccount(account) },
                         )
                         if (index < account.profiles.lastIndex) Spacer(Modifier.height(2.dp))
                     }
@@ -190,24 +186,16 @@ fun AccountProfileSelector(
                     SelectorAction(
                         SfIcons.Add,
                         stringResource(R.string.add_account),
-                        ExpressiveShapeTokens.segmentedItemShape(0, 3),
+                        ExpressiveShapeTokens.segmentedItemShape(0, 2),
                         onClick = onAddAccount,
                     )
                 }
                 item(key = "action:gap1") { Spacer(Modifier.height(2.dp)) }
-                item(key = "action:manage") {
-                    SelectorAction(
-                        SfIcons.Close,
-                        stringResource(R.string.manage_accounts),
-                        ExpressiveShapeTokens.segmentedItemShape(1, 3),
-                    ) { managing = !managing }
-                }
-                item(key = "action:gap2") { Spacer(Modifier.height(2.dp)) }
                 item(key = "action:settings") {
                     SelectorAction(
                         SfIcons.Settings,
                         stringResource(R.string.settings),
-                        ExpressiveShapeTokens.segmentedItemShape(2, 3),
+                        ExpressiveShapeTokens.segmentedItemShape(1, 2),
                         onClick = onOpenSettings,
                     )
                 }
@@ -220,10 +208,8 @@ fun AccountProfileSelector(
 private fun ProfileRow(
     profile: YouTubeProfile,
     selected: Boolean,
-    managing: Boolean,
     shape: RoundedCornerShape,
     onClick: () -> Unit,
-    onRemove: () -> Unit,
 ) {
     val description = stringResource(if (selected) R.string.selected_account else R.string.switch_account)
     val interaction = remember { MutableInteractionSource() }
@@ -250,7 +236,7 @@ private fun ProfileRow(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
                 role = Role.RadioButton,
-                onClick = if (managing) onRemove else onClick,
+                onClick = onClick,
             )
             .semantics { contentDescription = description }
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -267,8 +253,7 @@ private fun ProfileRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (selected && !managing) Icon(Icons.Rounded.Check, stringResource(R.string.selected_account), tint = MaterialTheme.colorScheme.primary)
-        if (managing) Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
+        if (selected) Icon(Icons.Rounded.Check, stringResource(R.string.selected_account), tint = MaterialTheme.colorScheme.primary)
     }
 }
 

@@ -2376,13 +2376,17 @@ private fun BitChordApp(
             tabSwap,
             mainTabPagerState.currentPage,
             mainTabPagerState.settledPage,
+            mainTabPagerState.isScrollInProgress,
         ) {
-            if (!inShortsViewActive ||
-                tabSwap != null ||
-                mainTabPagerState.currentPage != TAB_SHORTS ||
-                mainTabPagerState.settledPage != TAB_SHORTS
-            ) {
+            if (!inShortsViewActive || tabSwap != null) {
+                com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
+                if (!mainTabPagerState.isScrollInProgress && mainTabPagerState.settledPage != TAB_SHORTS) {
+                    com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
+                }
+            } else if (mainTabPagerState.settledPage != TAB_SHORTS) {
                 com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
+            } else if (mainTabPagerState.currentPage != TAB_SHORTS) {
+                com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
             }
         }
 
@@ -2864,7 +2868,7 @@ private fun BitChordApp(
                         } else HorizontalPager(
                             state = mainTabPagerState,
                             userScrollEnabled = visibleEntry == null && detail == null && !(showNowPlaying && !playerSheetMotion.closing),
-                            beyondViewportPageCount = 0,
+                            beyondViewportPageCount = 1,
                             pageSpacing = 0.dp,
                             key = { page -> mapVisualToTab(page) },
                             modifier = Modifier.fillMaxSize(),
@@ -3197,6 +3201,11 @@ private fun BitChordApp(
                 }
 
                 if (!watchOpaqueCover) {
+                    val topBarTab = if (mainTabPagerState.isScrollInProgress) {
+                        mapVisualToTab(mainTabPagerState.currentPage)
+                    } else {
+                        selectedTab
+                    }
                     CompositionLocalProvider(
                         LocalGlassTintOverride provides chromeGlassTint,
                     ) {
@@ -3211,13 +3220,13 @@ private fun BitChordApp(
                         AppRoute.Settings -> stringResource(R.string.settings)
                         is AppRoute.SettingsSection -> stringResource(route.category.title)
                         is AppRoute.SettingsChoice -> stringResource(route.choice.title)
-                        null -> detail?.title ?: tabs[selectedTab].label
+                        null -> detail?.title ?: tabs[topBarTab].label
                     },
                     transparentBackdrop = true,
                     artworkPageChrome = true,
                     backButtonHazeState = if (rootHazeActive) hazeState else null,
                     trailingTitle = null,
-                    leading = if (route == null && detail == null && selectedTab == TAB_HOME) {
+                    leading = if (route == null && detail == null && topBarTab == TAB_HOME) {
                         { TopBarBrandPill(hazeState = if (rootHazeActive) hazeState else null) }
                     } else {
                         null
@@ -3262,7 +3271,7 @@ private fun BitChordApp(
                     actions = {
                         // Only worth surfacing where there's room for it and it won't
                         // be mistaken for a per-page action — Home, at rest.
-                        if (route == null && detail == null && selectedTab == TAB_HOME) {
+                        if (route == null && detail == null && topBarTab == TAB_HOME) {
                             updateNotice?.let { update ->
                                 IconButton(onClick = { showUpdateDialog = true }) {
                                     Icon(
@@ -3293,7 +3302,7 @@ private fun BitChordApp(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-                                if (selectedTab == TAB_YOU) {
+                                if (topBarTab == TAB_YOU) {
                                     IconButton(
                                         onClick = { navigator.push(AppRoute.Settings) },
                                     ) {
@@ -3611,7 +3620,7 @@ private fun BitChordApp(
                 }
                 LaunchedEffect(inShortsPlayer) {
                     if (!inShortsPlayer) {
-                        com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
+                        com.music.bitchord.ui.player.ShortsPlayerEngine.pause()
                     } else {
                         MusicVideoEngine.pauseForExternalMedia()
                         controller?.pause()
@@ -4411,10 +4420,6 @@ private fun BitChordApp(
                 onAddAccount = {
                     showAccountSelector = false
                     webSession = WebSessionMode.SIGN_IN
-                },
-                onRemoveAccount = { selected ->
-                    viewModel.removeAccount(selected.accountId)
-                    showAccountSelector = false
                 },
                 onOpenSettings = {
                     showAccountSelector = false

@@ -221,7 +221,8 @@ fun ShortsScreen(
                     .background(Color.Black),
             ) { page ->
                 val rawShort = shorts[page]
-                val isActive = isTabActive && page == pagerState.currentPage
+                val isCurrentPage = page == pagerState.currentPage
+                val isActive = isTabActive && isCurrentPage
                 var detailOverride by remember(rawShort.videoId) { mutableStateOf<ShortVideo?>(null) }
                 val short = detailOverride ?: rawShort
                 LaunchedEffect(rawShort.videoId, isActive) {
@@ -267,6 +268,7 @@ fun ShortsScreen(
                 ShortVideoPage(
                     short = short,
                     isActive = isActive,
+                    holdSurface = isCurrentPage && !isTabActive,
                     isPlaying = isPlaying,
                     userPaused = userPaused,
                     videoRendered = renderedVideoId == short.videoId,
@@ -559,6 +561,7 @@ private fun ShortCaptionOptionRow(
 private fun ShortVideoPage(
     short: ShortVideo,
     isActive: Boolean,
+    holdSurface: Boolean = false,
     isPlaying: Boolean,
     userPaused: Boolean,
     videoRendered: Boolean,
@@ -666,14 +669,18 @@ private fun ShortVideoPage(
                     .fillMaxSize()
                     .then(if (useLiveBlur) Modifier.hazeSource(shortsHaze) else Modifier),
             ) {
-            if (isActive) {
+            val keepRenderedFrame = remember(short.videoId) { mutableStateOf(videoRendered) }
+            if (videoRendered) keepRenderedFrame.value = true
+            val holdingFrame = holdSurface && keepRenderedFrame.value
+            if (isActive || holdingFrame) {
                 ShortsVideoSurface(
                     videoId = short.videoId,
+                    holdLastFrame = holdingFrame,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
             AnimatedVisibility(
-                visible = !isActive || !videoRendered,
+                visible = !videoRendered && !holdingFrame,
                 enter = androidx.compose.animation.EnterTransition.None,
                 exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
                 modifier = Modifier.fillMaxSize(),
