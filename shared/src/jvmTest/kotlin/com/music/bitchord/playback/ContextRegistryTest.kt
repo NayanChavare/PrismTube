@@ -25,8 +25,7 @@ class ContextRegistryTest {
         assertEquals(listOf("a", "b"), registered.songs.map(Song::videoId))
         assertEquals(listOf("a", "b"), registry.snapshot()!!.songs.map(Song::videoId))
         assertFailsWith<UnsupportedOperationException> {
-            @Suppress("UNCHECKED_CAST")
-            (registered.songs as MutableList<Song>) += song("cannot-mutate")
+            (registered.songs as MutableList<*>).clear()
         }
     }
 
@@ -291,8 +290,7 @@ class ContextRegistryTest {
 
         assertEquals(listOf("a", "b"), restored.songs.map(Song::videoId))
         assertFailsWith<UnsupportedOperationException> {
-            @Suppress("UNCHECKED_CAST")
-            (restored.songs as MutableList<Song>) += song("cannot-mutate")
+            (restored.songs as MutableList<*>).clear()
         }
     }
 

@@ -49,9 +49,6 @@ object AppSettings {
 
     private lateinit var prefs: SharedPreferences
 
-    @Suppress("unused")
-    private lateinit var authStore: AuthStore
-
     val audioQualityWifi = MutableStateFlow(AudioQuality.HIGH)
     val audioQualityCellular = MutableStateFlow(AudioQuality.HIGH)
 
@@ -123,9 +120,8 @@ object AppSettings {
     val downloadsAllowedNow: Boolean
         get() = !wifiOnlyDownloads.value || meteredConnection.value != true
 
-    fun init(context: Context, authStore: AuthStore) {
+    fun init(context: Context) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
-        this.authStore = authStore
         readAll()
         watchConnection(context)
     }

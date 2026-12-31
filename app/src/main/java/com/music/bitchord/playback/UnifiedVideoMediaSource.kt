@@ -71,15 +71,6 @@ internal class UnifiedMediaSourceFactory(
         return this
     }
 
-    @Deprecated("Deprecated in Media3")
-    override fun experimentalParseSubtitlesDuringExtraction(
-        parseSubtitlesDuringExtraction: Boolean,
-    ): MediaSource.Factory {
-        @Suppress("DEPRECATION")
-        audioDelegate.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
-        return this
-    }
-
     override fun setSubtitleParserFactory(
         subtitleParserFactory: SubtitleParser.Factory,
     ): MediaSource.Factory {

@@ -72,9 +72,7 @@ fun AndroidSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") thumbContent: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") colors: SwitchColors? = null,
     style: AndroidSwitchStyle = resolveAndroidSwitchStyle(),
 ) {
     when (style) {

@@ -395,12 +395,6 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
         return Pending(context, Uri.fromFile(target), name, part = part, target = target)
     }
 
-    @Suppress("DEPRECATION")
-    private fun legacyFile(name: String) = File(
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER),
-        name,
-    )
-
     /**
      * The volume a download is about to be written to.
      *

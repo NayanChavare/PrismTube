@@ -155,7 +155,7 @@ jobs:
           fi
           if [ "$IS_HOTFIX" = "true" ]; then
             RELEASE_TITLE="PrismTube $TAG (Hotfix)"
-            HOTFIX_BANNER="> **Hotfix Release** — Targeted fix release for PrismTube \`$TAG\`."
+            HOTFIX_BANNER="> **Hotfix Release** — Targeted fix release for PrismTube $TAG."
           else
             RELEASE_TITLE="PrismTube $TAG"
             HOTFIX_BANNER=""

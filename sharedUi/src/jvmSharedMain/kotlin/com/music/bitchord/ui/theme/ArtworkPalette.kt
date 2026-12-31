@@ -664,7 +664,7 @@ private fun Color.withHsl(
     val hsl = FloatArray(3).also { ColorUtils.colorToHSL(toArgb(), it) }
     hsl[1] = saturation(hsl[1]).coerceIn(0f, 1f)
     hsl[2] = lightness(hsl[2]).coerceIn(0f, 1f)
-    return Color(ColorUtils.HSLToColor(hsl))
+    return Color(ColorUtils.hslToColor(hsl))
 }
 
 /** Perceived brightness, used only to tell a dark theme from a light one. */

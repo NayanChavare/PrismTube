@@ -388,8 +388,8 @@ class BoundedContextPersistenceTest {
 
         override fun getAll(): Map<String, *> = HashMap(data)
         override fun getString(key: String?, defValue: String?): String? = data[key] as? String ?: defValue
-        @Suppress("UNCHECKED_CAST")
-        override fun getStringSet(key: String?, defValues: Set<String>?): Set<String>? = data[key] as? Set<String> ?: defValues
+        override fun getStringSet(key: String?, defValues: Set<String>?): Set<String>? =
+            (data[key] as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: defValues
         override fun getInt(key: String?, defValue: Int): Int = (data[key] as? Number)?.toInt() ?: defValue
         override fun getLong(key: String?, defValue: Long): Long = (data[key] as? Number)?.toLong() ?: defValue
         override fun getFloat(key: String?, defValue: Float): Float = (data[key] as? Number)?.toFloat() ?: defValue

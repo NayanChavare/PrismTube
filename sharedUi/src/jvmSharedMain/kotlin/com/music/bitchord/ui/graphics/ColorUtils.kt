@@ -14,11 +14,10 @@ import kotlin.math.roundToInt
 object ColorUtils {
 
     fun colorToHSL(color: Int, outHsl: FloatArray) {
-        RGBToHSL((color shr 16) and 0xFF, (color shr 8) and 0xFF, color and 0xFF, outHsl)
+        rgbToHsl((color shr 16) and 0xFF, (color shr 8) and 0xFF, color and 0xFF, outHsl)
     }
 
-    @Suppress("FunctionName")
-    fun RGBToHSL(rf: Int, gf: Int, bf: Int, outHsl: FloatArray) {
+    fun rgbToHsl(rf: Int, gf: Int, bf: Int, outHsl: FloatArray) {
         val r = rf / 255f
         val g = gf / 255f
         val b = bf / 255f
@@ -51,8 +50,7 @@ object ColorUtils {
         outHsl[2] = l.coerceIn(0f, 1f)
     }
 
-    @Suppress("FunctionName")
-    fun HSLToColor(hsl: FloatArray): Int {
+    fun hslToColor(hsl: FloatArray): Int {
         val h = hsl[0]
         val s = hsl[1]
         val l = hsl[2]

@@ -61,8 +61,7 @@ class QueueShuffleTierTest {
                 "replaceMediaItems" -> {
                     val from = args[0] as Int
                     val to = args[1] as Int
-                    @Suppress("UNCHECKED_CAST")
-                    val newItems = args[2] as List<MediaItem>
+                    val newItems = (args[2] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     replaceCalls.add(Triple(from, to, newItems))
                     for (i in (to - 1) downTo from) {
                         items.removeAt(i)
@@ -75,8 +74,7 @@ class QueueShuffleTierTest {
                 }
                 "setMediaItems" -> {
                     setMediaItemsCalled = true
-                    @Suppress("UNCHECKED_CAST")
-                    val newItems = args[0] as List<MediaItem>
+                    val newItems = (args[0] as? List<*>)?.filterIsInstance<MediaItem>() ?: emptyList()
                     val startIndex = args[1] as Int
                     items.clear()
                     items.addAll(newItems)

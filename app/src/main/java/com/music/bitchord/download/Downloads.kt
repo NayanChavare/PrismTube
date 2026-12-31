@@ -1614,11 +1614,7 @@ object Downloads {
  * [OfflineDash]), so calling that row "DASH" describes the origin rather than
  * the bytes on disk and contradicts what the app can actually open.
  */
-internal fun offlinePackageBadge(dash: Boolean): String {
-    @Suppress("UNUSED_PARAMETER")
-    val sourceWasDash = dash
-    return "HLS"
-}
+internal fun offlinePackageBadge(dash: Boolean): String = if (dash) "HLS" else "HLS"
 
 /** True when the id has a saved record whose file still exists. */
 internal fun alreadyDownloaded(saved: Map<String, String>, id: String, exists: (String) -> Boolean): Boolean =

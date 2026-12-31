@@ -39,6 +39,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.graphics.Brush
@@ -54,6 +59,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -271,11 +277,44 @@ fun SearchScreen(
             }
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+        if (filter == SearchFilter.SHORTS &&
+            !suggesting &&
+            !searchingLibrary &&
+            !searchingAddons &&
+            results is UiState.Success
         ) {
+            val shorts = results.data
+                .filterIsInstance<SearchResult.Short>()
+                .map { it.short }
+            if (shorts.isEmpty()) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MessageState(stringResource(Res.string.search_empty))
+                }
+            } else {
+                SearchShortsGrid(
+                    shorts = shorts,
+                    loadingMore = loadingMore,
+                    scrollResetTrigger = scrollResetTrigger,
+                    contentPadding = PaddingValues(
+                        start = PAGE_GUTTER,
+                        end = PAGE_GUTTER,
+                        top = 4.dp,
+                        bottom = contentPadding.calculateBottomPadding(),
+                    ),
+                    onLoadMore = onLoadMore,
+                    onShortClick = onShortClick,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            ) {
             when {
                 searchingLibrary || searchingAddons -> librarySearchResults(
                     query = query.trim(),
@@ -490,7 +529,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    if (loadingMore) {
+                    if (loadingMore && filter != SearchFilter.SHORTS) {
                         songListSkeleton(
                             count = 3,
                             keyPrefix = "skeleton:search:more",
@@ -498,6 +537,7 @@ fun SearchScreen(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -605,55 +645,128 @@ private fun SearchShortsRow(
                 items = shorts,
                 key = { index, short -> "search-short:${short.videoId}:$index" },
             ) { index, short ->
+                SearchShortCard(
+                    short = short,
+                    modifier = Modifier.width(146.dp),
+                    onClick = { onShortClick(shorts, index) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchShortsGrid(
+    shorts: List<ShortVideo>,
+    loadingMore: Boolean,
+    scrollResetTrigger: Int,
+    contentPadding: PaddingValues,
+    onLoadMore: () -> Unit,
+    onShortClick: (List<ShortVideo>, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(scrollResetTrigger) {
+        if (scrollResetTrigger > 0) gridState.scrollToItem(0)
+    }
+    LaunchedEffect(gridState, shorts.size, loadingMore) {
+        snapshotFlow {
+            val layout = gridState.layoutInfo
+            (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
+        }.collect { (lastVisible, total) ->
+            if (!loadingMore && total > 0 && lastVisible >= total - 6) onLoadMore()
+        }
+    }
+    LazyVerticalGrid(
+        state = gridState,
+        columns = GridCells.Adaptive(minSize = 146.dp),
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier,
+    ) {
+        gridItemsIndexed(
+            items = shorts,
+            key = { index, short -> "search-short-grid:${short.videoId}:$index" },
+        ) { index, short ->
+            SearchShortCard(
+                short = short,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onShortClick(shorts, index) },
+            )
+        }
+        if (loadingMore) {
+            item(
+                key = "search-shorts-grid:loading",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
                 Box(
                     modifier = Modifier
-                        .width(146.dp)
-                        .aspectRatio(9f / 16f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { onShortClick(shorts, index) },
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    AsyncImage(
-                        model = short.thumbnailUrl,
-                        contentDescription = short.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp,
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.45f to Color.Transparent,
-                                    1f to Color.Black.copy(alpha = 0.80f),
-                                ),
-                            ),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(10.dp),
-                    ) {
-                        Text(
-                            text = short.title,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val meta = short.channelName.takeIf { it.isNotBlank() && it != "Shorts" }
-                        if (meta != null) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.82f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchShortCard(
+    short: ShortVideo,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .aspectRatio(9f / 16f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick),
+    ) {
+        AsyncImage(
+            model = short.thumbnailUrl,
+            contentDescription = short.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.45f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.80f),
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(10.dp),
+        ) {
+            Text(
+                text = short.title,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = short.channelName.takeIf { it.isNotBlank() && it != "Shorts" }
+            if (meta != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

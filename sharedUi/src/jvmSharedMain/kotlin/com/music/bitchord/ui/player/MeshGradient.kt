@@ -378,7 +378,7 @@ private fun Color.shifted(hue: Float, lightness: Float): Color {
     val hsl = hsl()
     hsl[0] = (hsl[0] + hue) % 360f
     hsl[2] = (hsl[2] + lightness).coerceIn(0.2f, 0.7f)
-    return Color(ColorUtils.HSLToColor(hsl))
+    return Color(ColorUtils.hslToColor(hsl))
 }
 
 private fun Color.hsl(): FloatArray =
@@ -390,12 +390,12 @@ private fun Color.tuned(): Color {
     ColorUtils.colorToHSL(toArgb(), hsl)
     hsl[1] = (hsl[1] * 1.35f).coerceAtMost(1f)
     hsl[2] = hsl[2].coerceIn(0.28f, 0.58f)
-    return Color(ColorUtils.HSLToColor(hsl))
+    return Color(ColorUtils.hslToColor(hsl))
 }
 
 private fun Color.dimmed(): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(toArgb(), hsl)
     hsl[2] = 0.12f
-    return Color(ColorUtils.HSLToColor(hsl))
+    return Color(ColorUtils.hslToColor(hsl))
 }

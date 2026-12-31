@@ -116,7 +116,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 ?.let { Innertube.selectChannel(it.pageId, it.dataSyncId, it.authUser) }
             appIoScope.launch { try { Innertube.ensureSessionScope() } catch (_: Throwable) {} }
         }
-        AppSettings.init(this, authStore)
+        AppSettings.init(this)
         SearchHistory.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)
@@ -244,11 +244,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             .any { java.io.File("$it/egl/libEGL_emulation.so").exists() }
     }
 
-    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        val aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        val aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = aggressive)
         com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)
         com.music.bitchord.ui.player.ShortsPlayerEngine.trimMemory(aggressive = aggressive)

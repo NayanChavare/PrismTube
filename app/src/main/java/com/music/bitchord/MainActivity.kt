@@ -3196,7 +3196,10 @@ private fun BitChordApp(
 
                 val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing
                 val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                if (!watchFullscreenSettled && !imeVisible) {
+                val inSettings = route == AppRoute.Settings ||
+                    route is AppRoute.SettingsSection ||
+                    route is AppRoute.SettingsChoice
+                if (!watchFullscreenSettled && !imeVisible && !(inSettings && !showNowPlaying)) {
                     // Drawn before the bars so their own glass reads on top of it.
                     // Keep the same tall bottom fade active in both Home and Portrait Watch so
                     // the bottom haze around the bar does not shrink or pop during transitions,
@@ -3299,7 +3302,7 @@ private fun BitChordApp(
                         MusicVideoEngine.onAppBackgrounded()
                     }
                 }
-                if (!watchFullscreenSettled && !imeVisible) {
+                if (!watchFullscreenSettled && !imeVisible && !(inSettings && !showNowPlaying)) {
                 CompositionLocalProvider(LocalGlassTintOverride provides chromeGlassTint) {
                 AppBottomNavRegion(
                     inShortsPlayer = inShortsPlayer,
