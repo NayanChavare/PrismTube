@@ -229,6 +229,34 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".LauncherDefaultYouTube"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:label="@string/app_label_youtube"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherMonochromeYouTube"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_monochrome"
+            android:roundIcon="@mipmap/ic_monochrome"
+            android:label="@string/app_label_youtube"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".playback.PlaybackService"
             android:exported="true"

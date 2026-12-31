@@ -28,6 +28,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** Milliseconds on the clock `SystemClock.uptimeMillis` reads on the phone. */
 internal expect fun uptimeMillis(): Long
 
+/** Returns a callback that copies plain text to the platform clipboard. */
+@Composable
+internal expect fun rememberCopyToClipboard(): (String) -> Unit
+
 /** Whether `Modifier.blur` actually blurs here, rather than being a no-op. */
 internal expect val renderEffectBlurSupported: Boolean
 
@@ -161,6 +165,15 @@ fun VideoControlBox(
         content()
     }
 }
+
+/** Controls window screen brightness (0.01f..1.0f) during video/Shorts swipe gestures. */
+interface ScreenBrightnessController {
+    fun current(): Float
+    fun set(level: Float)
+}
+
+@Composable
+expect fun rememberScreenBrightnessController(): ScreenBrightnessController
 
 /** Holds off the display's idle timeout for as long as [enabled]. */
 @Composable

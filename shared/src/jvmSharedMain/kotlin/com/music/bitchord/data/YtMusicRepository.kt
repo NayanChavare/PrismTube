@@ -363,6 +363,15 @@ object YtMusicRepository {
             TrackLog.w(TAG, "create reply failed: ${err.message}")
         }
 
+    /** Updates an existing YouTube comment authored by the signed-in account. */
+    suspend fun youtubeUpdateComment(updateCommentParams: String, text: String): Result<VideoComment?> =
+        call("youtube:comment:update") {
+            val resp = Innertube.webUpdateComment(updateCommentParams, text)
+            InnertubeParser.parseCreatedComment(resp)
+        }.onFailure { err ->
+            TrackLog.w(TAG, "update comment failed: ${err.message}")
+        }
+
     suspend fun youtubeHome(): Result<List<HomeShelf>> =
         youtubeVideoHomeFeed().map { it.shelves }
 
@@ -1413,8 +1422,9 @@ object YtMusicRepository {
      * so collecting the full bounded set before publishing is preferable to a
      * shelf that looks complete and silently is not.
      */
-    private suspend fun itemsPaged(browseId: String, params: String? = null): List<ShelfItem> {
+    private suspend fun itemsPaged(browseId: String, params: String? = null, maxPages: Int = MAX_PAGES): List<ShelfItem> {
         val out = LinkedHashMap<String, ShelfItem>()
+        val seenTokens = HashSet<String>()
         var response = Innertube.browse(browseId, params)
         var page = 1
         while (true) {
@@ -1424,15 +1434,17 @@ object YtMusicRepository {
                 out.putIfAbsent(key, item)
             }
             val token = parsed.continuation ?: break
-            if (page++ >= MAX_PAGES) break
+            if (!seenTokens.add(token) || page++ >= maxPages) break
             response = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
         }
         return out.values.toList()
     }
 
-    private suspend fun libraryItemsPaged(browseId: String): List<ShelfItem> = itemsPaged(browseId, null)
+    private suspend fun libraryItemsPaged(browseId: String): List<ShelfItem> =
+        itemsPaged(browseId, null, maxPages = PLAYLIST_MAX_PAGES)
 
     const val MAX_PAGES = 10
+    private const val PLAYLIST_MAX_PAGES = 50
 
     /**
      * Liked Music: the `LM` auto-playlist, addressed as a playlist browse id.
@@ -1524,7 +1536,34 @@ object YtMusicRepository {
      * library-feed response.
      */
     suspend fun userPlaylists(): Result<List<UserPlaylist>> = call("playlists") {
-        InnertubeParser.parseUserPlaylists(libraryItemsPaged(LIBRARY_PLAYLISTS))
+        val fromMusic = InnertubeParser.parseUserPlaylists(libraryItemsPaged(LIBRARY_PLAYLISTS))
+        val byId = LinkedHashMap<String, UserPlaylist>(fromMusic.size)
+        fromMusic.forEach { byId.putIfAbsent(it.playlistId, it) }
+        // YouTube Music omits playlists that contain only non-music videos on some accounts;
+        // merge YouTube's own playlist shelf when signed in so searches find every playlist.
+        val webPlaylists = runCatching {
+            itemsPagedWeb("FEplaylist_aggregation", maxPages = PLAYLIST_MAX_PAGES)
+        }.getOrNull().orEmpty()
+        InnertubeParser.parseUserPlaylists(webPlaylists).forEach { byId.putIfAbsent(it.playlistId, it) }
+        byId.values.toList()
+    }
+
+    private suspend fun itemsPagedWeb(browseId: String, maxPages: Int = PLAYLIST_MAX_PAGES): List<ShelfItem> {
+        val out = LinkedHashMap<String, ShelfItem>()
+        val seenTokens = HashSet<String>()
+        var response = Innertube.webBrowse(browseId)
+        var page = 1
+        while (true) {
+            val parsed = InnertubeParser.parseLibraryItemPage(response)
+            parsed.items.forEach { item ->
+                val key = item.browseId ?: item.videoId ?: "${item.title}\n${item.subtitle}"
+                out.putIfAbsent(key, item)
+            }
+            val token = parsed.continuation ?: break
+            if (!seenTokens.add(token) || page++ >= maxPages) break
+            response = runCatching { Innertube.webBrowseContinuation(token) }.getOrNull() ?: break
+        }
+        return out.values.toList()
     }
 
     /**

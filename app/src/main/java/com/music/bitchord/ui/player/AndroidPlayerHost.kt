@@ -56,10 +56,13 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val disableBlendEffects get() = AppSettings.disableBlendEffects
         override val showNerdStats get() = AppSettings.showNerdStats
         override val playbackSpeed get() = AppSettings.playbackSpeed
+        override val doubleTapSeekSeconds get() = AppSettings.doubleTapSeekSeconds
+        override val playerGesturesEnabled get() = AppSettings.playerGesturesEnabled
 
         override fun setLastPlayerScreen(value: LastPlayerScreen) = AppSettings.setLastPlayerScreen(value)
         override fun setPlaybackSpeed(value: Float, persist: Boolean) =
             AppSettings.setPlaybackSpeed(value, persist)
+        override fun setShowTotalDuration(value: Boolean) = AppSettings.setShowTotalDuration(value)
     }
 
     override val musicVideoSupported: Boolean get() = true

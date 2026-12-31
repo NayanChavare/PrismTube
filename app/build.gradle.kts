@@ -190,6 +190,9 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // Installs bundled Compose/Media3/AndroidX baseline profiles on sideloaded
+    // APKs (without Play Store cloud profiles), cutting startup & scroll JIT work.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // ---- Media playback: Media3 / ExoPlayer ----
@@ -210,8 +213,8 @@ dependencies {
     implementation("androidx.palette:palette-ktx:1.0.0")
 
     // ---- Frosted glass / progressive blur ----
-    implementation("dev.chrisbanes.haze:haze:1.3.1")
-    implementation("dev.chrisbanes.haze:haze-materials:1.3.1")
+    implementation("dev.chrisbanes.haze:haze:1.7.3")
+    implementation("dev.chrisbanes.haze:haze-materials:1.7.3")
 
     // ---- Markdown rendering (release notes in the update dialog) ----
     implementation("com.halilibo.compose-richtext:richtext-ui-material3:0.20.0")

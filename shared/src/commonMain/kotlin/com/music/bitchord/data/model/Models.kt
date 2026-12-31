@@ -56,6 +56,8 @@ data class Song(
     val albumName: String? = null,
     /** A music-video upload rather than the catalogue track. */
     val isVideo: Boolean = false,
+    /** True when this item is a vertical YouTube Short (opens in the Shorts player). */
+    val isShort: Boolean = false,
     /**
      * True for a video upload and for its manually selected catalogue match.
      * The latter remains video-origin so playback policies such as AutoMix do
@@ -507,6 +509,8 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    /** True when this item is a vertical YouTube Short (opens in the Shorts player). */
+    val isShort: Boolean = false,
     val durationText: String? = null,
     val channelAvatarUrl: String? = null,
     val channelId: String? = null,
@@ -550,11 +554,13 @@ data class ShortVideo(
     val thumbnailUrl: String,
     val likeCountText: String? = null,
     val likedCountText: String? = null,
+    val commentCountText: String? = null,
     val playerParams: String? = null,
     val description: String? = null,
     val descriptionLinks: List<DescriptionLink> = emptyList(),
     val commentsContinuation: String? = null,
     val likeStatus: LikeStatus = LikeStatus.INDIFFERENT,
+    val channels: List<WatchChannel> = emptyList(),
 ) {
     /** Convert this Short into a playable [Song] entry. */
     fun toSong(): Song = Song(
@@ -564,6 +570,7 @@ data class ShortVideo(
         thumbnailUrl = thumbnailUrl,
         artistId = channelId,
         isVideo = true,
+        isShort = true,
     )
 }
 
@@ -601,6 +608,10 @@ data class VideoComment(
     val isPinned: Boolean = false,
     val isHearted: Boolean = false,
     val isCreator: Boolean = false,
+    val editParams: String? = null,
+    val deleteActionToken: String? = null,
+    val isOwnComment: Boolean = false,
+    val replyLevel: Int = 0,
 )
 
 /** One page of YouTube comments plus continuation token, compose token, and sort options. */

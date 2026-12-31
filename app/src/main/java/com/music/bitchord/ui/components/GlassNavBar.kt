@@ -9,12 +9,17 @@
 
 package com.music.bitchord.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -123,6 +128,12 @@ fun GlassNavBar(
     onActiveTabTap: () -> Unit = {},
     /** Haze backdrop source sampled by the bar's frosted surfaces. */
     hazeState: dev.chrisbanes.haze.HazeState? = null,
+    /** When non-null, overrides [scrollConnection]'s inline state synchronously on the same frame. */
+    forceInline: Boolean? = null,
+    /** When non-null, the single accessory pill cross-fades cleanly into the active Short title. */
+    shortOverlayTitle: String? = null,
+    shortOverlayAvatarUrl: String? = null,
+    onShortOverlayClick: (() -> Unit)? = null,
 ) {
     // Held for the same reason [tabs] is. The glass factory below closes over
     // this shape, and a fresh RoundedCornerShape each pass means a fresh factory
@@ -151,60 +162,66 @@ fun GlassNavBar(
     }
 
     val narrowPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420
+    val hasAccessory = song != null || shortOverlayTitle != null
+    val accessoryLambda: (@Composable (Modifier, Boolean) -> Unit)? = if (hasAccessory) {
+        { accessoryModifier, isInline ->
+            GlassNowPlaying(
+                song = song,
+                shortOverlayTitle = if (isInline) shortOverlayTitle else null,
+                shortOverlayAvatarUrl = if (isInline) shortOverlayAvatarUrl else null,
+                onShortOverlayClick = if (isInline) onShortOverlayClick else null,
+                isInline = isInline,
+                isPlaying = isPlaying,
+                isLoading = isLoading,
+                animationsActive = animationsActive,
+                accessoryAlpha = accessoryAlpha,
+                contentColor = contentColor,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onExpand = onExpand,
+                onDismiss = onDismiss,
+                controlsLocked = controlsLocked,
+                onBlockedControl = onBlockedControl,
+                dock = dock,
+                pull = pull,
+                modifier = accessoryModifier
+                    .then(if (!isInline) Modifier.fillMaxWidth() else Modifier)
+                    .then(if (accessoryAlpha < 0.999f) Modifier.graphicsLayer { alpha = accessoryAlpha } else Modifier)
+                    .then(glassSurface()),
+            )
+        }
+    } else {
+        null
+    }
+    val inShortOverlay = shortOverlayTitle != null
+    val currentOnInlineTabClick by rememberUpdatedState(
+        if (inShortOverlay) {
+            { currentOnTabSelected(0) }
+        } else {
+            null
+        },
+    )
     FloatingTabBar(
-        selectedTabKey = selectedIndex,
+        selectedTabKey = if (inShortOverlay) 0 else selectedIndex,
         scrollConnection = scrollConnection,
+        onInlineTabClick = currentOnInlineTabClick,
+        forceInline = forceInline,
         modifier = modifier
             .windowInsetsPadding(floatingBarInsets)
             .padding(horizontal = NAV_BAR_GUTTER)
             .padding(bottom = NAV_BAR_LIFT)
             .fillMaxWidth(),
         tabBarContentModifier = glassSurface,
-        inlineAccessory = song?.let { current ->
-            { accessoryModifier, _ ->
-                GlassNowPlaying(
-                    song = current,
-                    isInline = true,
-                    isPlaying = isPlaying,
-                    isLoading = isLoading,
-                    animationsActive = animationsActive,
-                    accessoryAlpha = accessoryAlpha,
-                    contentColor = contentColor,
-                    onPlayPause = onPlayPause,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onExpand = onExpand,
-                    onDismiss = onDismiss,
-                    controlsLocked = controlsLocked,
-                    onBlockedControl = onBlockedControl,
-                    dock = dock,
-                    pull = pull,
-                    modifier = accessoryModifier.then(glassSurface()),
-                )
-            }
+        inlineAccessory = if (song != null || inShortOverlay) {
+            accessoryLambda?.let { block -> { m, _ -> block(m, true) } }
+        } else {
+            null
         },
-        expandedAccessory = song?.let { current ->
-            { accessoryModifier, _ ->
-                GlassNowPlaying(
-                    song = current,
-                    isInline = false,
-                    isPlaying = isPlaying,
-                    isLoading = isLoading,
-                    animationsActive = animationsActive,
-                    accessoryAlpha = accessoryAlpha,
-                    contentColor = contentColor,
-                    onPlayPause = onPlayPause,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onExpand = onExpand,
-                    onDismiss = onDismiss,
-                    controlsLocked = controlsLocked,
-                    onBlockedControl = onBlockedControl,
-                    dock = dock,
-                    pull = pull,
-                    modifier = accessoryModifier.fillMaxWidth().then(glassSurface()),
-                )
-            }
+        expandedAccessory = if (song != null) {
+            accessoryLambda?.let { block -> { m, _ -> block(m, false) } }
+        } else {
+            null
         },
         // Transparent: the glass surface underneath is the background, and a
         // colour over it would be the thing you saw instead of the backdrop.
@@ -513,7 +530,10 @@ fun ShortsContractingNavBar(
  */
 @Composable
 private fun GlassNowPlaying(
-    song: Song,
+    song: Song?,
+    shortOverlayTitle: String? = null,
+    shortOverlayAvatarUrl: String? = null,
+    onShortOverlayClick: (() -> Unit)? = null,
     isInline: Boolean,
     isPlaying: Boolean,
     isLoading: Boolean,
@@ -531,13 +551,33 @@ private fun GlassNowPlaying(
     pull: MiniPlayerPull?,
     modifier: Modifier = Modifier,
 ) {
+    val inShortOverlay = shortOverlayTitle != null
+    // When entering Shorts while a song is playing, start the inline accessory
+    // showing the Mini Player so it drops down and cross-fades smoothly into the
+    // Short title instead of snapping to "[S] Shorts" at the top row.
+    var displayShortOverlay by remember { mutableStateOf(inShortOverlay && song == null) }
+    LaunchedEffect(inShortOverlay, song == null) {
+        if (inShortOverlay && song != null) {
+            kotlinx.coroutines.delay(90L)
+            displayShortOverlay = true
+        } else {
+            displayShortOverlay = inShortOverlay
+        }
+    }
+    // Hold the last real Short title & avatar so the exit crossfade never flashes "[S] Shorts".
+    var lastShortTitle by remember { mutableStateOf("Shorts") }
+    var lastShortAvatar by remember { mutableStateOf<String?>(null) }
+    if (shortOverlayTitle != null) {
+        lastShortTitle = shortOverlayTitle
+        lastShortAvatar = shortOverlayAvatarUrl
+    }
     val haptics = rememberHaptics()
     val pressSource = remember { MutableInteractionSource() }
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val nextMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
+    val nextMotion = rememberPlayerSkipMotion(active = animationsActive && !inShortOverlay, reduceMotion = reduceAnimation)
     val playPauseMotion = rememberPlayerPlayPauseMotion(
         isPlaying = isPlaying,
-        active = animationsActive && !isLoading,
+        active = animationsActive && !isLoading && !inShortOverlay,
         reduceMotion = reduceAnimation,
     )
     val isPressed by pressSource.collectIsPressedAsState()
@@ -566,7 +606,7 @@ private fun GlassNowPlaying(
         modifier = Modifier
             .graphicsLayer { alpha = accessoryAlpha }
             .then(
-                if (interactive) {
+                if (interactive && !inShortOverlay) {
                     Modifier.miniPlayerGestures(
                         pull = pull,
                         onNext = {
@@ -590,129 +630,177 @@ private fun GlassNowPlaying(
                 scaleY = pressScale
             }
             .then(modifier)
-            .playerDockBar(dock)
+            .then(if (!inShortOverlay) Modifier.playerDockBar(dock) else Modifier)
             .then(
                 if (interactive) {
                     Modifier.clickable(
                         interactionSource = pressSource,
                         indication = null,
-                        onClick = onExpand,
+                        onClick = {
+                            if (inShortOverlay) onShortOverlayClick?.invoke() else onExpand()
+                        },
                     )
                 } else {
                     Modifier
                 },
             ),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    // The artwork sits in the end of a capsule, which curves
-                    // away from it; at 8dp its corner met the curve. On narrow
-                    // phones (<420dp) inline mode tightens padding so titles stay readable.
-                    start = if (isInline && narrowPhone) 10.dp else 16.dp,
-                    end = when {
-                        isInline && narrowPhone -> 6.dp
-                        isInline -> 8.dp
-                        else -> 12.dp
-                    },
-                    // Expanded, the 40dp play button and these come to the 48dp
-                    // Apple's accessory is.
-                    top = 4.dp,
-                    bottom = 4.dp,
-                ),
-        ) {
-            val showsPicture = song.isVideo
-            val artWidth by animateDpAsState(
-                targetValue = if (showsPicture && !VideoThumbnails.square) ACCESSORY_ART_SIZE * (16f / 9f) else ACCESSORY_ART_SIZE,
-                label = "glassMiniArtWidth",
-            )
-            Box(
-                modifier = Modifier
-                    .size(width = artWidth, height = ACCESSORY_ART_SIZE)
-                    // Whichever of the two densities is on screen is the one
-                    // the player flies to: only one is composed at rest.
-                    .playerDockArt(dock, ACCESSORY_ART_CORNER)
-                    .clip(RoundedCornerShape(ACCESSORY_ART_CORNER))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                MiniPlayerArtwork(song)
-            }
-            Spacer(Modifier.width(if (isInline && narrowPhone) 6.dp else if (isInline) 8.dp else 9.dp))
-            // Title and artist at both densities, as Apple Music has them, in its
-            // small, openly spaced type (see [ACCESSORY_TITLE_SIZE]). The inline
-            // row shares its width with the tab pill and the Search circle, so
-            // a long line fades out at its end, as Apple's does.
-            Column(Modifier.weight(1f)) {
-                val secondary = contentColor.copy(alpha = 0.7f)
-                ExplicitSongTitle(
-                    song = song,
-                    style = titleStyle,
-                    color = contentColor,
-                    badgeColor = secondary,
-                    fadeOverflow = true,
-                )
-                FadingLine(
-                    text = song.artist,
-                    style = artistStyle,
-                    color = secondary,
-                )
-            }
-            if (isLoading) {
-                Box(Modifier.size(glyphSlot), contentAlignment = Alignment.Center) {
-                    ExpressiveLoadingIndicator(
-                        size = if (isInline) 20.dp else 24.dp,
+        AnimatedContent(
+            targetState = displayShortOverlay,
+            transitionSpec = {
+                fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+            },
+            label = "accessoryModeCrossfade",
+        ) { showingShort ->
+            if (showingShort) {
+                val label = (shortOverlayTitle ?: lastShortTitle).ifBlank { "Shorts" }
+                val avatar = shortOverlayAvatarUrl ?: lastShortAvatar
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(INLINE_BAR_HEIGHT)
+                        .padding(
+                            start = if (isInline && narrowPhone) 10.dp else 14.dp,
+                            end = 14.dp,
+                        ),
+                ) {
+                    if (!avatar.isNullOrBlank()) {
+                        coil3.compose.AsyncImage(
+                            model = avatar,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(ACCESSORY_ART_SIZE)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(contentColor.copy(alpha = 0.14f)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(ACCESSORY_ART_SIZE)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(contentColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label.firstOrNull()?.uppercaseChar()?.toString() ?: "S",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = contentColor,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(if (isInline && narrowPhone) 8.dp else 10.dp))
+                    Text(
+                        text = label,
+                        style = titleStyle.copy(lineHeight = 16.sp),
                         color = contentColor,
-                        delayMillis = 200L,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-            } else {
-                IconButton(
-                    onClick = {
-                        haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                        playPauseMotion.onTap()
-                        onPlayPause()
-                    },
-                    enabled = interactive,
-                    modifier = Modifier.size(glyphSlot),
+            } else if (song != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = if (isInline && narrowPhone) 10.dp else 16.dp,
+                            end = when {
+                                isInline && narrowPhone -> 6.dp
+                                isInline -> 8.dp
+                                else -> 12.dp
+                            },
+                            top = 4.dp,
+                            bottom = 4.dp,
+                        ),
                 ) {
-                    PlayerPlayPauseGlyph(
-                        motion = playPauseMotion,
-                        play = Icons.Rounded.PlayArrow,
-                        pause = Icons.Rounded.Pause,
-                        playPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
-                        pausePainter = rememberVectorPainter(Icons.Rounded.Pause),
-                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = contentColor,
-                        modifier = Modifier.size(glyphSize),
+                    val showsPicture = song.isVideo
+                    val artWidth by animateDpAsState(
+                        targetValue = if (showsPicture && !VideoThumbnails.square) ACCESSORY_ART_SIZE * (16f / 9f) else ACCESSORY_ART_SIZE,
+                        label = "glassMiniArtWidth",
                     )
-                }
-            }
-            // Dropped inline: the collapsed row is sharing its width with the
-            // tab pill and the Search circle, and the title is what has to
-            // survive that, not a second transport button.
-            if (!isInline) {
-                // Glyph centres 44dp apart, as Apple's are.
-                Spacer(Modifier.width(4.dp))
-                IconButton(
-                    onClick = {
-                        haptics.play(Haptic.SkipNext)
-                        nextMotion.onTap()
-                        onNext()
-                    },
-                    enabled = interactive && !controlsLocked,
-                    modifier = Modifier.size(glyphSlot),
-                ) {
-                    MiniPlayerNextGlyph(
-                        motion = nextMotion,
-                        tint = contentColor.copy(alpha = if (controlsLocked) 0.3f else 1f),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = artWidth, height = ACCESSORY_ART_SIZE)
+                            .playerDockArt(dock, ACCESSORY_ART_CORNER)
+                            .clip(RoundedCornerShape(ACCESSORY_ART_CORNER))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        MiniPlayerArtwork(song)
+                    }
+                    Spacer(Modifier.width(if (isInline && narrowPhone) 6.dp else if (isInline) 8.dp else 9.dp))
+                    Column(Modifier.weight(1f)) {
+                        val secondary = contentColor.copy(alpha = 0.7f)
+                        ExplicitSongTitle(
+                            song = song,
+                            style = titleStyle,
+                            color = contentColor,
+                            badgeColor = secondary,
+                            fadeOverflow = true,
+                        )
+                        FadingLine(
+                            text = song.artist,
+                            style = artistStyle,
+                            color = secondary,
+                        )
+                    }
+                    if (isLoading) {
+                        Box(Modifier.size(glyphSlot), contentAlignment = Alignment.Center) {
+                            ExpressiveLoadingIndicator(
+                                size = if (isInline) 20.dp else 24.dp,
+                                color = contentColor,
+                                delayMillis = 200L,
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = {
+                                haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                                playPauseMotion.onTap()
+                                onPlayPause()
+                            },
+                            enabled = interactive,
+                            modifier = Modifier.size(glyphSlot),
+                        ) {
+                            PlayerPlayPauseGlyph(
+                                motion = playPauseMotion,
+                                play = Icons.Rounded.PlayArrow,
+                                pause = Icons.Rounded.Pause,
+                                playPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                                pausePainter = rememberVectorPainter(Icons.Rounded.Pause),
+                                contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                                tint = contentColor,
+                                modifier = Modifier.size(glyphSize),
+                            )
+                        }
+                    }
+                    if (!isInline) {
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(
+                            onClick = {
+                                haptics.play(Haptic.SkipNext)
+                                nextMotion.onTap()
+                                onNext()
+                            },
+                            enabled = interactive && !controlsLocked,
+                            modifier = Modifier.size(glyphSlot),
+                        ) {
+                            MiniPlayerNextGlyph(
+                                motion = nextMotion,
+                                tint = contentColor.copy(alpha = if (controlsLocked) 0.3f else 1f),
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+/** The collapsed row's fixed height (matches the 28dp icon + 10dp top/bottom inline pill). */
+private val INLINE_BAR_HEIGHT = 48.dp
 
 /** The collapsed row's margin at either side of the screen, and its items' spacing. */
 private val INLINE_GUTTER = 28.dp

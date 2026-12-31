@@ -57,6 +57,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.requiredSize
@@ -242,7 +244,6 @@ import com.music.bitchord.ui.components.FLOATING_BAR_MAX_WIDTH
 import com.music.bitchord.ui.components.FloatingBottomBar
 import com.music.bitchord.data.model.ShortVideo
 import com.music.bitchord.ui.components.GlassNavBar
-import com.music.bitchord.ui.components.ShortsContractingNavBar
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LocalGlassTintOverride
@@ -496,6 +497,10 @@ private fun BitChordApp(
     // and the page is a sibling of the bar rather than a child.
     val navBarScroll = rememberFloatingTabBarScrollConnection()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val mainTabPagerState = rememberPagerState(
+        initialPage = selectedTab.coerceIn(0, 3),
+        pageCount = { 4 },
+    )
     var shortsReturnState by remember { mutableStateOf<Pair<Int, List<AppRoute>>?>(null) }
     LaunchedEffect(selectedTab) {
         if (selectedTab != TAB_SHORTS) shortsReturnState = null
@@ -1373,10 +1378,36 @@ private fun BitChordApp(
      * still connecting the first time this runs, and returning empty-handed
      * without spending the request is what lets the second run serve it.
      */
+    val openShortInPlayer: (ShortVideo) -> Unit = { short ->
+        val returnTo = selectedTab to navigator.entries.map { it.route }
+        dismissPlayer()
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+            shortsReturnState = returnTo
+            viewModel.openChannelShort(listOf(short), 0)
+            navigator.clear()
+            selectedTab = TAB_SHORTS
+            mainTabPagerState.requestScrollToPage(TAB_SHORTS)
+        }
+    }
+
     val linkRequest by MusicLink.pending.collectAsStateWithLifecycle()
     LaunchedEffect(linkRequest, controller) {
         val request = linkRequest ?: return@LaunchedEffect
-        // Nothing here can be served without somewhere to play it — even the
+        // Shorts links never need the audio MediaSession controller, so route
+        // them immediately on cold start without waiting for service binding.
+        if (request is LinkRequest.Track && request.isShort) {
+            openShortInPlayer(
+                ShortVideo(
+                    videoId = request.videoId,
+                    title = "",
+                    channelName = "",
+                    thumbnailUrl = "https://i.ytimg.com/vi/${request.videoId}/frame0.jpg",
+                ),
+            )
+            MusicLink.handled()
+            return@LaunchedEffect
+        }
+        // Nothing else here can be served without somewhere to play it — even the
         // branches that only push a page are a beat away from a tap on one of
         // its rows, and half-serving a request would spend it.
         val session = controller ?: return@LaunchedEffect
@@ -1384,7 +1415,7 @@ private fun BitChordApp(
             is LinkRequest.Track -> {
                 val song = YtMusicRepository.resolvePlayableLink(
                     request.videoId,
-                    preferVideo = request.isVideoHost || request.isShort,
+                    preferVideo = request.isVideoHost,
                 ).getOrNull()
                 if (song == null) {
                     Toast.makeText(
@@ -1396,7 +1427,7 @@ private fun BitChordApp(
                     // A link is one song or video named on purpose, which is
                     // exactly the case [playRadio] exists for: play it and let
                     // AutoPlay carry on, rather than queueing around it.
-                    val playable = if (request.isVideoHost || request.isShort) song.copy(isVideo = true) else song
+                    val playable = if (request.isVideoHost) song.copy(isVideo = true) else song
                     playRadio(
                         playable,
                         QueueSource(sharedLinkLabel, PlaybackSourceType.SHARED_LINK, playable.videoId),
@@ -2212,9 +2243,14 @@ private fun BitChordApp(
     val goBack: () -> Unit = {
         val returnState = shortsReturnState
         if (selectedTab == TAB_SHORTS && returnState != null && navigator.entries.isEmpty()) {
-            shortsReturnState = null
-            selectedTab = returnState.first
-            returnState.second.forEach(navigator::push)
+            androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                shortsReturnState = null
+                selectedTab = returnState.first
+                if (returnState.second.isEmpty()) {
+                    mainTabPagerState.requestScrollToPage(returnState.first)
+                }
+                returnState.second.forEach(navigator::push)
+            }
         } else if (!navigator.pop()) {
             selectedTab = TAB_HOME
         }
@@ -2292,6 +2328,63 @@ private fun BitChordApp(
             }
         }
         val rootHazeActive = !reduceDynamicBlur && !watchFullscreenSettled
+        val tabScrollScope = rememberCoroutineScope()
+        var tabScrollJob by remember { mutableStateOf<Job?>(null) }
+        var tabClickTarget by remember { mutableStateOf<Int?>(null) }
+        var tabSwap by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+        var tabJumpToken by remember { mutableIntStateOf(0) }
+        val mapVisualToTab: (Int) -> Int = { page ->
+            val swap = tabSwap
+            when {
+                swap == null -> page
+                page == swap.first -> swap.second
+                page == swap.second -> swap.first
+                else -> page
+            }
+        }
+        // Keep pager aligned when external callers (deep links, History Shorts, Back)
+        // change `selectedTab` without going through the bottom bar click handler.
+        LaunchedEffect(selectedTab) {
+            val target = selectedTab.coerceIn(0, 3)
+            if (tabClickTarget == null &&
+                mainTabPagerState.currentPage != target &&
+                !mainTabPagerState.isScrollInProgress
+            ) {
+                mainTabPagerState.scrollToPage(target)
+            }
+        }
+        // Only reflect user finger drags back into `selectedTab` so bottom bar clicks
+        // never fight or snap back while `animateScrollToPage` is in flight.
+        LaunchedEffect(mainTabPagerState.currentPage, mainTabPagerState.isScrollInProgress) {
+            if (tabClickTarget == null && mainTabPagerState.isScrollInProgress) {
+                val draggedPage = mainTabPagerState.currentPage
+                if (selectedTab != draggedPage) {
+                    if (draggedPage == TAB_SHORTS && selectedTab != TAB_SHORTS) {
+                        viewModel.onShortsTabSelected()
+                    }
+                    selectedTab = draggedPage
+                }
+            } else if (tabClickTarget == null &&
+                !mainTabPagerState.isScrollInProgress &&
+                mainTabPagerState.settledPage != selectedTab
+            ) {
+                selectedTab = mainTabPagerState.settledPage
+            }
+        }
+        LaunchedEffect(
+            inShortsViewActive,
+            tabSwap,
+            mainTabPagerState.currentPage,
+            mainTabPagerState.settledPage,
+        ) {
+            if (!inShortsViewActive ||
+                tabSwap != null ||
+                mainTabPagerState.currentPage != TAB_SHORTS ||
+                mainTabPagerState.settledPage != TAB_SHORTS
+            ) {
+                com.music.bitchord.ui.player.ShortsPlayerEngine.stop()
+            }
+        }
 
         Row(
             Modifier.fillMaxSize(),
@@ -2306,9 +2399,9 @@ private fun BitChordApp(
                         detail != null -> AppDestination.Release(detail.browseId)
                         else -> AppDestination.Tab(selectedTab)
                     },
-                    // A route's entry is copied when the release pages under it
-                    // change, which is not a different page.
-                    contentKey = { it.key },
+                    // Keep all 4 main tabs inside one stable HorizontalPager slot so
+                    // swiping Home <-> Shorts <-> Subscriptions <-> You follows the finger.
+                    contentKey = { if (it is AppDestination.Tab) "tabs" else it.key },
                     // Tabs swap outright; everything else crossfades.
                     //
                     // A tab is not a place you travel to — the bar is the whole
@@ -2332,7 +2425,33 @@ private fun BitChordApp(
                         val initial = initialState
                         val target = targetState
                         val tabSwap = initial is AppDestination.Tab && target is AppDestination.Tab
-                        if (tabSwap) {
+                        val shortsOverlayEnter = initial !is AppDestination.Tab &&
+                            target is AppDestination.Tab && target.index == TAB_SHORTS
+                        val shortsOverlayExit = initial is AppDestination.Tab && initial.index == TAB_SHORTS &&
+                            target !is AppDestination.Tab
+                        if (shortsOverlayEnter || shortsOverlayExit) {
+                            if (reducePlayerMotion) {
+                                fadeIn(tween(140)) togetherWith fadeOut(tween(140))
+                            } else if (shortsOverlayEnter) {
+                                (androidx.compose.animation.slideInHorizontally(
+                                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { width -> width / 6 },
+                                ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                                    (androidx.compose.animation.slideOutHorizontally(
+                                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { width -> -width / 10 },
+                                    ) + fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                            } else {
+                                (androidx.compose.animation.slideInHorizontally(
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { width -> -width / 10 },
+                                ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                                    (androidx.compose.animation.slideOutHorizontally(
+                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { width -> width / 4 },
+                                    ) + fadeOut(tween(180, easing = FastOutSlowInEasing)))
+                            }
+                        } else if (tabSwap) {
                             if (reducePlayerMotion) {
                                 EnterTransition.None togetherWith ExitTransition.None
                             } else {
@@ -2404,7 +2523,21 @@ private fun BitChordApp(
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 onSongClick = { songs, index ->
-                                    playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY))
+                                    val clicked = songs.getOrNull(index)
+                                    if (clicked != null && clicked.isShort) {
+                                        openShortInPlayer(
+                                            ShortVideo(
+                                                videoId = clicked.videoId,
+                                                title = clicked.title,
+                                                channelName = clicked.artist,
+                                                channelId = clicked.artistId,
+                                                thumbnailUrl = clicked.thumbnailUrl.orEmpty()
+                                                    .ifBlank { "https://i.ytimg.com/vi/${clicked.videoId}/frame0.jpg" },
+                                            ),
+                                        )
+                                    } else {
+                                        playFrom(songs, index, QueueSource(historyLabel, PlaybackSourceType.HISTORY))
+                                    }
                                 },
                                 onSongLongPress = { song ->
                                     menuFromHistory = true
@@ -2421,7 +2554,21 @@ private fun BitChordApp(
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 onSongClick = { songs, index ->
-                                    playFrom(songs, index, QueueSource("Watch later", PlaybackSourceType.BROWSE, "VLWL"))
+                                    val clicked = songs.getOrNull(index)
+                                    if (clicked != null && clicked.isShort) {
+                                        openShortInPlayer(
+                                            ShortVideo(
+                                                videoId = clicked.videoId,
+                                                title = clicked.title,
+                                                channelName = clicked.artist,
+                                                channelId = clicked.artistId,
+                                                thumbnailUrl = clicked.thumbnailUrl.orEmpty()
+                                                    .ifBlank { "https://i.ytimg.com/vi/${clicked.videoId}/frame0.jpg" },
+                                            ),
+                                        )
+                                    } else {
+                                        playFrom(songs, index, QueueSource("Watch later", PlaybackSourceType.BROWSE, "VLWL"))
+                                    }
                                 },
                                 onSongLongPress = { song -> openSongMenu(song) },
                                 onSongSwipe = onSongSwipe,
@@ -2437,7 +2584,21 @@ private fun BitChordApp(
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 onSongClick = { songs, index ->
-                                    playFrom(songs, index, QueueSource("Liked videos", PlaybackSourceType.BROWSE, "VLLL"))
+                                    val clicked = songs.getOrNull(index)
+                                    if (clicked != null && clicked.isShort) {
+                                        openShortInPlayer(
+                                            ShortVideo(
+                                                videoId = clicked.videoId,
+                                                title = clicked.title,
+                                                channelName = clicked.artist,
+                                                channelId = clicked.artistId,
+                                                thumbnailUrl = clicked.thumbnailUrl.orEmpty()
+                                                    .ifBlank { "https://i.ytimg.com/vi/${clicked.videoId}/frame0.jpg" },
+                                            ),
+                                        )
+                                    } else {
+                                        playFrom(songs, index, QueueSource("Liked videos", PlaybackSourceType.BROWSE, "VLLL"))
+                                    }
                                 },
                                 onSongLongPress = { song -> openSongMenu(song) },
                                 onSongSwipe = onSongSwipe,
@@ -2473,10 +2634,13 @@ private fun BitChordApp(
                                     playlistTarget = it
                                 },
                                 onShortClick = { shortList, idx ->
-                                    shortsReturnState = selectedTab to navigator.entries.map { it.route }
-                                    viewModel.openChannelShort(shortList, idx)
-                                    navigator.clear()
-                                    selectedTab = TAB_SHORTS
+                                    androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                        shortsReturnState = selectedTab to navigator.entries.map { it.route }
+                                        viewModel.openChannelShort(shortList, idx)
+                                        navigator.clear()
+                                        selectedTab = TAB_SHORTS
+                                        mainTabPagerState.requestScrollToPage(TAB_SHORTS)
+                                    }
                                 },
                             )
                         } else if (pageRoute == AppRoute.Account) {
@@ -2657,10 +2821,13 @@ private fun BitChordApp(
                                     null
                                 },
                                 onShortClick = { shortList, idx ->
-                                    shortsReturnState = selectedTab to navigator.entries.map { it.route }
-                                    viewModel.openChannelShort(shortList, idx)
-                                    navigator.clear()
-                                    selectedTab = TAB_SHORTS
+                                    androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                        shortsReturnState = selectedTab to navigator.entries.map { it.route }
+                                        viewModel.openChannelShort(shortList, idx)
+                                        navigator.clear()
+                                        selectedTab = TAB_SHORTS
+                                        mainTabPagerState.requestScrollToPage(TAB_SHORTS)
+                                    }
                                 },
                                 songSort = songSort,
                                 contentPadding = listPadding,
@@ -2694,7 +2861,16 @@ private fun BitChordApp(
                                     null
                                 },
                             )
-                        } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
+                        } else HorizontalPager(
+                            state = mainTabPagerState,
+                            userScrollEnabled = visibleEntry == null && detail == null && !(showNowPlaying && !playerSheetMotion.closing),
+                            beyondViewportPageCount = 0,
+                            pageSpacing = 0.dp,
+                            key = { page -> mapVisualToTab(page) },
+                            modifier = Modifier.fillMaxSize(),
+                        ) { page ->
+                            val tabPage = mapVisualToTab(page)
+                            when (tabPage) {
                             TAB_HOME -> HomeScreen(
                                 state = visibleHomeState,
                                 listState = homeListState,
@@ -2753,7 +2929,19 @@ private fun BitChordApp(
                             )
                             TAB_SHORTS -> ShortsScreen(
                                 state = shortsState,
-                                onActiveShortChanged = { short -> playShortInPlace(short) },
+                                onActiveShortChanged = { short ->
+                                    if (inShortsViewActive &&
+                                        tabSwap == null &&
+                                        mainTabPagerState.currentPage == TAB_SHORTS &&
+                                        mainTabPagerState.settledPage == TAB_SHORTS
+                                    ) {
+                                        playShortInPlace(short)
+                                    }
+                                },
+                                isTabActive = inShortsViewActive &&
+                                    tabSwap == null &&
+                                    mainTabPagerState.currentPage == TAB_SHORTS &&
+                                    mainTabPagerState.settledPage == TAB_SHORTS,
                                 onToggleLike = { short ->
                                     if (!signedIn) {
                                         showQueueNotice("Sign in with Google to like Shorts")
@@ -2871,25 +3059,65 @@ private fun BitChordApp(
                                 },
                                 onOpenDownloads = { navigator.push(AppRoute.Downloads) },
                                 onPlayVideo = { song ->
-                                    playRadio(
-                                        song.copy(isVideo = true),
-                                        QueueSource(historyLabel, PlaybackSourceType.HISTORY),
-                                    )
+                                    if (song.isShort) {
+                                        openShortInPlayer(
+                                            ShortVideo(
+                                                videoId = song.videoId,
+                                                title = song.title,
+                                                channelName = song.artist,
+                                                channelId = song.artistId,
+                                                thumbnailUrl = song.thumbnailUrl.orEmpty()
+                                                    .ifBlank { "https://i.ytimg.com/vi/${song.videoId}/frame0.jpg" },
+                                            ),
+                                        )
+                                    } else {
+                                        playRadio(
+                                            song.copy(isVideo = true),
+                                            QueueSource(historyLabel, PlaybackSourceType.HISTORY),
+                                        )
+                                    }
                                 },
                                 onPlayWatchLaterVideo = { song ->
-                                    playRadio(
-                                        song.copy(isVideo = true),
-                                        QueueSource("Watch later", PlaybackSourceType.BROWSE, "VLWL"),
-                                    )
+                                    if (song.isShort) {
+                                        openShortInPlayer(
+                                            ShortVideo(
+                                                videoId = song.videoId,
+                                                title = song.title,
+                                                channelName = song.artist,
+                                                channelId = song.artistId,
+                                                thumbnailUrl = song.thumbnailUrl.orEmpty()
+                                                    .ifBlank { "https://i.ytimg.com/vi/${song.videoId}/frame0.jpg" },
+                                            ),
+                                        )
+                                    } else {
+                                        playRadio(
+                                            song.copy(isVideo = true),
+                                            QueueSource("Watch later", PlaybackSourceType.BROWSE, "VLWL"),
+                                        )
+                                    }
                                 },
                                 onPlayLikedVideo = { song ->
-                                    playRadio(
-                                        song.copy(isVideo = true),
-                                        QueueSource("Liked videos", PlaybackSourceType.BROWSE, "VLLL"),
-                                    )
+                                    if (song.isShort) {
+                                        openShortInPlayer(
+                                            ShortVideo(
+                                                videoId = song.videoId,
+                                                title = song.title,
+                                                channelName = song.artist,
+                                                channelId = song.artistId,
+                                                thumbnailUrl = song.thumbnailUrl.orEmpty()
+                                                    .ifBlank { "https://i.ytimg.com/vi/${song.videoId}/frame0.jpg" },
+                                            ),
+                                        )
+                                    } else {
+                                        playRadio(
+                                            song.copy(isVideo = true),
+                                            QueueSource("Liked videos", PlaybackSourceType.BROWSE, "VLLL"),
+                                        )
+                                    }
                                 },
                                 contentPadding = listPadding,
                             )
+                            }
                         }
                     }
                     // A pushed page keeps its saved state — a scroll position,
@@ -3197,6 +3425,7 @@ private fun BitChordApp(
                 val playerTargetOpen = showNowPlaying && !playerSheetMotion.closing
                 val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                 val inSettings = route == AppRoute.Settings ||
+                    route == AppRoute.Account ||
                     route is AppRoute.SettingsSection ||
                     route is AppRoute.SettingsChoice
                 if (!watchFullscreenSettled && !imeVisible && !(inSettings && !showNowPlaying)) {
@@ -3224,16 +3453,89 @@ private fun BitChordApp(
                     )
                 }
 
+                var navBarInlineBeforeShorts by remember { mutableStateOf<Boolean?>(null) }
                 // One tab handler, whichever bar is drawing it.
                 // A tab is a fresh start: everything pushed over the old one —
                 // routes and release pages alike — goes with it.
                 val onTabSelected: (Int) -> Unit = { index ->
                     if (showNowPlaying) dismissPlayer()
+                    val hadOverlay = navigator.entries.isNotEmpty() || detail != null
+                    val fromTab = mapVisualToTab(mainTabPagerState.currentPage)
                     navigator.clear()
                     if (index == TAB_SHORTS && selectedTab != TAB_SHORTS) {
                         viewModel.onShortsTabSelected()
                     }
+                    // Expand synchronously in the same snapshot as leaving Shorts so
+                    // InlineBar never recomposes without its accessory before exiting
+                    // (which snapped the Home circle to the center for a few frames).
+                    if (fromTab == TAB_SHORTS && index != TAB_SHORTS &&
+                        (player.song == null || navBarInlineBeforeShorts != true)
+                    ) {
+                        navBarScroll.expand()
+                        navBarInlineBeforeShorts = null
+                    }
                     selectedTab = index
+                    tabScrollJob?.cancel()
+                    val token = ++tabJumpToken
+                    if (tabSwap != null) {
+                        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                            tabSwap = null
+                            mainTabPagerState.requestScrollToPage(fromTab)
+                        }
+                    }
+                    if (hadOverlay || reducePlayerMotion || fromTab == index) {
+                        tabClickTarget = index
+                        tabScrollJob = tabScrollScope.launch {
+                            try {
+                                mainTabPagerState.scrollToPage(index)
+                            } finally {
+                                if (tabJumpToken == token) tabClickTarget = null
+                            }
+                        }
+                    } else if (kotlin.math.abs(index - fromTab) > 1) {
+                        // Temporarily swap the destination tab into the adjacent pager slot
+                        // so tapping Home -> You slides directly without showing Shorts/Subs.
+                        val adjacentSlot = if (index > fromTab) fromTab + 1 else fromTab - 1
+                        tabClickTarget = index
+                        tabSwap = adjacentSlot to index
+                        tabScrollJob = tabScrollScope.launch {
+                            try {
+                                mainTabPagerState.animateScrollToPage(
+                                    page = adjacentSlot,
+                                    animationSpec = spring(dampingRatio = 0.94f, stiffness = 480f),
+                                )
+                                if (tabJumpToken == token) {
+                                    androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                        tabSwap = null
+                                        mainTabPagerState.requestScrollToPage(index)
+                                    }
+                                }
+                            } finally {
+                                if (tabJumpToken == token) {
+                                    if (tabSwap != null) {
+                                        val resting = mapVisualToTab(mainTabPagerState.currentPage)
+                                        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                            tabSwap = null
+                                            mainTabPagerState.requestScrollToPage(resting)
+                                        }
+                                    }
+                                    tabClickTarget = null
+                                }
+                            }
+                        }
+                    } else {
+                        tabClickTarget = index
+                        tabScrollJob = tabScrollScope.launch {
+                            try {
+                                mainTabPagerState.animateScrollToPage(
+                                    page = index,
+                                    animationSpec = spring(dampingRatio = 0.94f, stiffness = 480f),
+                                )
+                            } finally {
+                                if (tabJumpToken == token) tabClickTarget = null
+                            }
+                        }
+                    }
                 }
 
                 val haptics = rememberHaptics()
@@ -3250,6 +3552,11 @@ private fun BitChordApp(
                 }
 
                 val inShortsPlayer = selectedTab == TAB_SHORTS && route == null && detail == null && !playerTargetOpen
+                // Start the single-bar collapse / expand + Mini Player <-> Short title cross-fade
+                // on the first pixel of a swipe toward or away from Shorts (zero per-frame recomposition).
+                val targetTabForBar = tabClickTarget ?: mainTabPagerState.targetPage
+                val shortsBarActive = targetTabForBar == TAB_SHORTS &&
+                    route == null && detail == null && !playerTargetOpen
                 val pipEligible = !inShortsPlayer &&
                     player.song?.let { showsMusicVideo(it) } == true &&
                     (showNowPlaying || player.isPlaying)
@@ -3261,7 +3568,7 @@ private fun BitChordApp(
                         aspectRatio = videoAspect,
                     )
                 }
-                navBarScroll.inlineBehavior = if (player.song != null && !playerTargetOpen) {
+                navBarScroll.inlineBehavior = if (player.song != null && !shortsBarActive && !playerTargetOpen) {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.OnScrollDown
                 } else {
                     com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarInlineBehavior.Never
@@ -3277,15 +3584,30 @@ private fun BitChordApp(
                         }
                     } else {
                         when (navBarInlineBeforePlayer) {
-                            true -> if (player.song != null) navBarScroll.inline()
-                            false -> navBarScroll.expand()
+                            true -> if (player.song != null || shortsBarActive) navBarScroll.inline()
+                            false -> if (!shortsBarActive) navBarScroll.expand()
                             null -> Unit
                         }
                         navBarInlineBeforePlayer = null
                     }
                 }
-                LaunchedEffect(player.song == null) {
-                    if (player.song == null) navBarScroll.expand()
+                LaunchedEffect(player.song == null, shortsBarActive) {
+                    if (player.song == null && !shortsBarActive) navBarScroll.expand()
+                }
+                LaunchedEffect(shortsBarActive) {
+                    if (!shortsBarActive) {
+                        when (navBarInlineBeforeShorts) {
+                            true -> if (player.song != null) navBarScroll.inline() else navBarScroll.expand()
+                            false -> navBarScroll.expand()
+                            null -> Unit
+                        }
+                        navBarInlineBeforeShorts = null
+                    } else {
+                        if (navBarInlineBeforeShorts == null) {
+                            navBarInlineBeforeShorts = navBarScroll.isInline
+                        }
+                        navBarScroll.inline()
+                    }
                 }
                 LaunchedEffect(inShortsPlayer) {
                     if (!inShortsPlayer) {
@@ -3302,14 +3624,26 @@ private fun BitChordApp(
                         MusicVideoEngine.onAppBackgrounded()
                     }
                 }
+                val displaySelectedTab = if (mainTabPagerState.isScrollInProgress && tabClickTarget == null) {
+                    mainTabPagerState.targetPage
+                } else {
+                    selectedTab
+                }
+                val forceNavBarInline: Boolean? = when {
+                    shortsBarActive -> true
+                    player.song == null -> false
+                    navBarInlineBeforeShorts == false -> false
+                    else -> null
+                }
                 if (!watchFullscreenSettled && !imeVisible && !(inSettings && !showNowPlaying)) {
                 CompositionLocalProvider(LocalGlassTintOverride provides chromeGlassTint) {
                 AppBottomNavRegion(
-                    inShortsPlayer = inShortsPlayer,
+                    inShortsPlayer = shortsBarActive,
+                    forceInline = forceNavBarInline,
                     activeShort = activeShort,
                     player = player,
                     tabs = tabs,
-                    selectedTab = selectedTab,
+                    selectedTab = displaySelectedTab,
                     navBarScroll = navBarScroll,
                     hazeState = hazeState,
                     queueNotice = queueNotice,
@@ -3324,8 +3658,7 @@ private fun BitChordApp(
                     onTabSelected = onTabSelected,
                     onActiveTabTap = onActiveTabTap,
                     onGoHome = {
-                        navBarScroll.expand()
-                        selectedTab = TAB_HOME
+                        onTabSelected(TAB_HOME)
                     },
                     onOpenShortChannel = { chId, chName, avatar ->
                         viewModel.openDetail(
@@ -4550,6 +4883,7 @@ private fun AppSearchRoutePage(
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     inShortsPlayer: Boolean,
+    forceInline: Boolean? = null,
     activeShort: ShortVideo?,
     player: com.music.bitchord.playback.PlayerState,
     tabs: List<com.music.bitchord.ui.components.BottomTab>,
@@ -4575,18 +4909,15 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     onExpandPlayer: () -> Unit,
     onDismissMiniPlayer: () -> Unit,
 ) {
-    val shortsProgress by animateFloatAsState(
-        targetValue = if (inShortsPlayer) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.92f,
-            stiffness = 360f,
-        ),
-        label = "shortsContractMorph",
-    )
-    val miniSong = player.song.takeIf { !inShortsPlayer }
-    val miniVisibleAlpha by remember(miniSong, showNowPlaying, activeDock) {
+    // Single persistent GlassNavBar across all 4 tabs: entering Shorts smoothly
+    // collapses the bar inline (just like scrolling down) and cross-fades the Mini
+    // Player pill text into the active Short title. Leaving Shorts back-traces to
+    // the bar's pre-Shorts state (inline or expanded) with zero bar swap or pop-in.
+    val miniSong = player.song
+    val miniVisibleAlpha by remember(miniSong, inShortsPlayer, showNowPlaying, activeDock) {
         derivedStateOf {
             when {
+                inShortsPlayer -> 1f
                 miniSong == null -> 0f
                 !showNowPlaying -> 1f
                 else -> {
@@ -4614,6 +4945,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     }
 
     Box(
+        contentAlignment = Alignment.BottomCenter,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .widthIn(max = FLOATING_BAR_MAX_WIDTH)
@@ -4634,45 +4966,45 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
                 )
             },
     ) {
-        if (shortsProgress > 0.005f) {
-            ShortsContractingNavBar(
-                progress = shortsProgress,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            QueueActionNoticeHost(queueNotice)
+            GlassNavBar(
                 tabs = tabs,
                 selectedIndex = selectedTab,
-                shortTitle = activeShort?.title?.takeIf { it.isNotBlank() } ?: "Shorts",
-                avatarUrl = activeShort?.channelAvatarUrl?.takeIf { it.isNotBlank() },
-                onInfoClick = {
-                    activeShort?.let { descriptionShort = it }
-                },
-                onHomeClick = onGoHome,
-                hazeState = hazeState,
+                onTabSelected = onTabSelected,
+                scrollConnection = navBarScroll,
+                song = miniSong,
+                isPlaying = player.isPlaying,
+                isLoading = playPauseBusy,
+                animationsActive = !showNowPlaying,
+                accessoryAlpha = miniVisibleAlpha,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onExpand = onExpandPlayer,
+                onDismiss = onDismissMiniPlayer,
+                dock = activeDock,
+                pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                 modifier = Modifier.fillMaxWidth(),
+                onActiveTabTap = onActiveTabTap,
+                hazeState = hazeState,
+                forceInline = forceInline,
+                shortOverlayTitle = if (inShortsPlayer) {
+                    activeShort?.title?.takeIf { it.isNotBlank() } ?: "Shorts"
+                } else {
+                    null
+                },
+                shortOverlayAvatarUrl = if (inShortsPlayer) {
+                    activeShort?.channelAvatarUrl?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                },
+                onShortOverlayClick = if (inShortsPlayer) {
+                    { activeShort?.let { descriptionShort = it } }
+                } else {
+                    null
+                },
             )
-        } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                QueueActionNoticeHost(queueNotice)
-                GlassNavBar(
-                    tabs = tabs,
-                    selectedIndex = selectedTab,
-                    onTabSelected = onTabSelected,
-                    scrollConnection = navBarScroll,
-                    song = miniSong,
-                    isPlaying = player.isPlaying,
-                    isLoading = playPauseBusy,
-                    animationsActive = !showNowPlaying,
-                    accessoryAlpha = miniVisibleAlpha,
-                    onPlayPause = onPlayPause,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
-                    onExpand = onExpandPlayer,
-                    onDismiss = onDismissMiniPlayer,
-                    dock = activeDock,
-                    pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                    modifier = Modifier.fillMaxWidth(),
-                    onActiveTabTap = onActiveTabTap,
-                    hazeState = hazeState,
-                )
-            }
         }
     }
 }
@@ -5372,7 +5704,7 @@ private fun ShortDescriptionSheet(
         mutableStateOf(short.description.isNullOrBlank())
     }
     LaunchedEffect(short.videoId) {
-        if (!short.description.isNullOrBlank()) {
+        if (!short.description.isNullOrBlank() && short.channels.isNotEmpty()) {
             loadingDetails = false
             return@LaunchedEffect
         }
@@ -5417,9 +5749,70 @@ private fun ShortDescriptionSheet(
                 }
             }
 
-            val displayChannel = resolvedShort.channelName.ifBlank { short.channelName.ifBlank { "YouTube" } }
-            val channelId = resolvedShort.channelId ?: short.channelId
-            val avatarUrl = resolvedShort.channelAvatarUrl ?: short.channelAvatarUrl
+            val collabChannels = resolvedShort.channels.ifEmpty { short.channels }
+            if (collabChannels.size > 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    collabChannels.forEach { ch ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(colorScheme.surfaceContainerHighest)
+                                .clickable(enabled = !ch.channelId.isNullOrBlank()) {
+                                    ch.channelId?.let { id -> onOpenChannel(id, ch.name, ch.avatarUrl) }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (!ch.avatarUrl.isNullOrBlank()) {
+                                coil3.compose.AsyncImage(
+                                    model = ch.avatarUrl,
+                                    contentDescription = ch.name,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = ch.name.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = ch.name,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = ch.subtitle?.takeIf { it.isNotBlank() } ?: "View channel",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+            val singleCollab = collabChannels.firstOrNull()
+            val displayChannel = singleCollab?.name ?: resolvedShort.channelName.ifBlank { short.channelName.ifBlank { "YouTube" } }
+            val channelId = singleCollab?.channelId ?: resolvedShort.channelId ?: short.channelId
+            val avatarUrl = singleCollab?.avatarUrl ?: resolvedShort.channelAvatarUrl ?: short.channelAvatarUrl
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -5476,6 +5869,7 @@ private fun ShortDescriptionSheet(
                         )
                     }
                 }
+            }
             }
 
             Text(

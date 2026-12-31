@@ -50,6 +50,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -72,12 +74,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -105,6 +109,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
@@ -128,6 +135,7 @@ import coil3.request.ImageRequest
 import coil3.request.transformations
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -2186,7 +2194,6 @@ private fun YouTubeChannelContent(
     onToggleSubscription: (() -> Unit)?,
     onShortClick: ((List<ShortVideo>, Int) -> Unit)? = null,
 ) {
-    var selectedTab by rememberSaveable(page.browseId) { mutableIntStateOf(0) }
     val tabs = remember(page.channelShorts, page.channelPlaylists, page.description) {
         buildList {
             add(ChannelTab.HOME)
@@ -2196,243 +2203,314 @@ private fun YouTubeChannelContent(
             if (!page.description.isNullOrBlank()) add(ChannelTab.ABOUT)
         }
     }
-    val activeTab = tabs.getOrElse(selectedTab) { ChannelTab.HOME }
+    var selectedTab by rememberSaveable(page.browseId) { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(
+        initialPage = selectedTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
+        pageCount = { tabs.size },
+    )
+    LaunchedEffect(pagerState.currentPage) {
+        selectedTab = pagerState.currentPage
+    }
+    LaunchedEffect(tabs.size) {
+        val last = (tabs.size - 1).coerceAtLeast(0)
+        if (pagerState.currentPage > last) {
+            pagerState.scrollToPage(last)
+            selectedTab = last
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val tabListStates = remember(page.browseId) {
+        mutableMapOf<ChannelTab, LazyListState>(ChannelTab.HOME to listState)
+    }
+    fun listStateFor(tab: ChannelTab): LazyListState =
+        tabListStates.getOrPut(tab) { LazyListState() }
+
     val videoColumns = when {
         maxWidth >= 900.dp -> 3
         maxWidth >= 600.dp -> 2
         else -> 1
     }
-    var userScrolled by rememberSaveable(page.browseId) { mutableStateOf(false) }
-    LaunchedEffect(page.browseId, listState) {
-        listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
-                userScrolled = true
-            }
-        }
-    }
-    // Keep channel opening anchored at the very top (index 0) when async banner or
-    // landing sections prepend above `ch-identity` before the user scrolls.
-    LaunchedEffect(
-        page.browseId,
-        page.bannerUrl != null,
-        page.sections.isNotEmpty(),
-        page.songs is UiState.Success,
-    ) {
-        if (!userScrolled && !listState.isScrollInProgress &&
-            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
-        ) {
-            listState.scrollToItem(0, 0)
-        }
+
+    var collapsibleHeightPx by remember(page.browseId) { mutableFloatStateOf(0f) }
+    var headerOffsetPx by rememberSaveable(page.browseId) { mutableFloatStateOf(0f) }
+    LaunchedEffect(collapsibleHeightPx) {
+        if (headerOffsetPx < -collapsibleHeightPx) headerOffsetPx = -collapsibleHeightPx
     }
 
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(
-            top = contentPadding.calculateTopPadding() + 8.dp,
-            bottom = contentPadding.calculateBottomPadding() + 24.dp,
-        ),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        if (!page.bannerUrl.isNullOrBlank()) {
-            item(key = "ch-banner") {
-                AsyncImage(
-                    model = page.bannerUrl,
-                    contentDescription = "${page.title} banner",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PAGE_GUTTER)
-                        .height(if (maxWidth >= 600.dp) 180.dp else 110.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(palette.elevated),
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-
-        item(key = "ch-identity") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PAGE_GUTTER),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!page.thumbnailUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = page.thumbnailUrl,
-                        contentDescription = page.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
-                            .clip(CircleShape)
-                            .background(palette.elevated),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
-                            .clip(CircleShape)
-                            .background(palette.accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = page.title.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = palette.accent,
-                        )
+    val headerNestedScroll = remember(page.browseId, tabs) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy < 0f && collapsibleHeightPx > 0f && headerOffsetPx > -collapsibleHeightPx) {
+                    val next = (headerOffsetPx + dy).coerceIn(-collapsibleHeightPx, 0f)
+                    val consumed = next - headerOffsetPx
+                    headerOffsetPx = next
+                    return Offset(0f, consumed)
+                }
+                if (dy > 0f && headerOffsetPx < 0f) {
+                    val activeTab = tabs.getOrElse(pagerState.currentPage) { ChannelTab.HOME }
+                    val activeList = listStateFor(activeTab)
+                    if (activeList.firstVisibleItemIndex == 0 && activeList.firstVisibleItemScrollOffset == 0) {
+                        val next = (headerOffsetPx + dy).coerceIn(-collapsibleHeightPx, 0f)
+                        val consumed = next - headerOffsetPx
+                        headerOffsetPx = next
+                        return Offset(0f, consumed)
                     }
                 }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = page.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = palette.onBackground,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                val dy = available.y
+                if (dy > 0f && headerOffsetPx < 0f) {
+                    val next = (headerOffsetPx + dy).coerceIn(-collapsibleHeightPx, 0f)
+                    val consumedY = next - headerOffsetPx
+                    headerOffsetPx = next
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val topPadding = contentPadding.calculateTopPadding()
+    val pageContentPadding = PaddingValues(
+        top = 4.dp,
+        bottom = contentPadding.calculateBottomPadding() + 24.dp,
+    )
+    val onAccent = if (palette.accent.luminance() > 0.45f) Color(0xFF141414) else Color.White
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(headerNestedScroll),
+    ) {
+        // Collapsible banner + identity + actions, with tab chips pinned right below
+        // the frosted top bar as the user scrolls any channel tab.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.background)
+                .padding(top = topPadding + 8.dp)
+                .clipToBounds(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val fullH = placeable.height.toFloat()
+                        if (collapsibleHeightPx != fullH) {
+                            collapsibleHeightPx = fullH
+                        }
+                        val offset = headerOffsetPx.coerceIn(-fullH, 0f).roundToInt()
+                        val visibleH = (placeable.height + offset).coerceAtLeast(0)
+                        layout(placeable.width, visibleH) {
+                            placeable.placeRelative(0, offset)
+                        }
+                    },
+            ) {
+                if (!page.bannerUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = page.bannerUrl,
+                        contentDescription = "${page.title} banner",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER)
+                            .height(if (maxWidth >= 600.dp) 180.dp else 110.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.elevated),
                     )
-                    val metaLine = listOfNotNull(
-                        page.channelHandle?.takeIf { it.isNotBlank() },
-                        page.subscriberCountText?.takeIf { it.isNotBlank() },
-                    ).joinToString(" • ")
-                    if (metaLine.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(14.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PAGE_GUTTER),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!page.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = page.thumbnailUrl,
+                            contentDescription = page.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
+                                .clip(CircleShape)
+                                .background(palette.elevated),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(if (maxWidth >= 600.dp) 80.dp else 68.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = page.title.firstOrNull()?.uppercaseChar()?.toString() ?: "C",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = palette.accent,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = metaLine,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.onBackgroundVariant,
+                            text = page.title,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = palette.onBackground,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val metaLine = listOfNotNull(
+                            page.channelHandle?.takeIf { it.isNotBlank() },
+                            page.subscriberCountText?.takeIf { it.isNotBlank() },
+                        ).joinToString(" • ")
+                        if (metaLine.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.onBackgroundVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-            }
-        }
 
-        item(key = "ch-actions") {
-            val onAccent = if (palette.accent.luminance() > 0.45f) Color(0xFF141414) else Color.White
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                page.subscription?.let { sub ->
-                    item(key = "ch-subscribe") {
-                        var subMenuOpen by remember { mutableStateOf(false) }
-                        if (sub.subscribed && onToggleSubscription != null) {
-                            Box {
-                                com.music.bitchord.ui.components.ExpressiveSplitButton(
-                                    label = "Subscribed",
-                                    menuExpanded = subMenuOpen,
-                                    onPrimaryClick = { subMenuOpen = true },
-                                    onMenuClick = { subMenuOpen = true },
-                                    containerColor = palette.elevated,
-                                    contentColor = palette.onBackground,
-                                    trailingContentDescription = "Subscription options",
-                                )
-                                androidx.compose.material3.DropdownMenu(
-                                    expanded = subMenuOpen,
-                                    onDismissRequest = { subMenuOpen = false },
-                                    shape = RoundedCornerShape(16.dp),
-                                ) {
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text("Unsubscribe") },
-                                        onClick = {
-                                            subMenuOpen = false
-                                            onToggleSubscription()
-                                        },
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    page.subscription?.let { sub ->
+                        item(key = "ch-subscribe") {
+                            var subMenuOpen by remember { mutableStateOf(false) }
+                            if (sub.subscribed && onToggleSubscription != null) {
+                                Box {
+                                    com.music.bitchord.ui.components.ExpressiveSplitButton(
+                                        label = "Subscribed",
+                                        menuExpanded = subMenuOpen,
+                                        onPrimaryClick = { subMenuOpen = true },
+                                        onMenuClick = { subMenuOpen = true },
+                                        containerColor = palette.elevated,
+                                        contentColor = palette.onBackground,
+                                        trailingContentDescription = "Subscription options",
                                     )
-                                }
-                            }
-                        } else {
-                            val subInteraction = remember { MutableInteractionSource() }
-                            val subPressed by subInteraction.collectIsPressedAsState()
-                            val subScale by androidx.compose.animation.core.animateFloatAsState(
-                                targetValue = if (subPressed) 0.88f else 1f,
-                                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                                label = "subScale",
-                            )
-                            val subCorner by androidx.compose.animation.core.animateDpAsState(
-                                targetValue = if (subPressed) com.music.bitchord.ui.theme.ExpressiveShapeTokens.Small else 20.dp,
-                                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                                label = "subCorner",
-                            )
-                            val subShape = RoundedCornerShape(subCorner.coerceAtLeast(0.dp))
-                            Surface(
-                                shape = subShape,
-                                color = palette.accent,
-                                modifier = Modifier
-                                    .height(40.dp)
-                                    .graphicsLayer {
-                                        scaleX = subScale
-                                        scaleY = subScale
-                                    }
-                                    .clip(subShape)
-                                    .clickable(
-                                        interactionSource = subInteraction,
-                                        indication = null,
-                                        enabled = onToggleSubscription != null,
+                                    androidx.compose.material3.DropdownMenu(
+                                        expanded = subMenuOpen,
+                                        onDismissRequest = { subMenuOpen = false },
+                                        shape = RoundedCornerShape(16.dp),
                                     ) {
-                                        onToggleSubscription?.invoke()
-                                    },
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 20.dp),
-                                    contentAlignment = Alignment.Center,
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text("Unsubscribe") },
+                                            onClick = {
+                                                subMenuOpen = false
+                                                onToggleSubscription()
+                                            },
+                                        )
+                                    }
+                                }
+                            } else {
+                                val subInteraction = remember { MutableInteractionSource() }
+                                val subPressed by subInteraction.collectIsPressedAsState()
+                                val subScale by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = if (subPressed) 0.88f else 1f,
+                                    animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                                    label = "subScale",
+                                )
+                                val subCorner by androidx.compose.animation.core.animateDpAsState(
+                                    targetValue = if (subPressed) com.music.bitchord.ui.theme.ExpressiveShapeTokens.Small else 20.dp,
+                                    animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+                                    label = "subCorner",
+                                )
+                                val subShape = RoundedCornerShape(subCorner.coerceAtLeast(0.dp))
+                                Surface(
+                                    shape = subShape,
+                                    color = palette.accent,
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .graphicsLayer {
+                                            scaleX = subScale
+                                            scaleY = subScale
+                                        }
+                                        .clip(subShape)
+                                        .clickable(
+                                            interactionSource = subInteraction,
+                                            indication = null,
+                                            enabled = onToggleSubscription != null,
+                                        ) {
+                                            onToggleSubscription?.invoke()
+                                        },
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.subscribe),
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = onAccent,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 20.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.subscribe),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = onAccent,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (songs.isNotEmpty()) {
-                    item(key = "ch-play") {
-                        ActionPill(
-                            icon = BitChordIcons.Play,
-                            label = stringResource(R.string.play),
-                            onClick = { onPlay(songs) },
-                            filled = page.subscription == null,
-                            size = 40.dp,
-                            palette = palette,
-                        )
-                    }
-                    item(key = "ch-shuffle") {
-                        ActionPill(
-                            icon = BitChordIcons.Shuffle,
-                            label = stringResource(R.string.shuffle),
-                            onClick = { onShuffle(songs) },
-                            filled = false,
-                            size = 40.dp,
-                            palette = palette,
-                        )
+                    if (songs.isNotEmpty()) {
+                        item(key = "ch-play") {
+                            ActionPill(
+                                icon = BitChordIcons.Play,
+                                label = stringResource(R.string.play),
+                                onClick = { onPlay(songs) },
+                                filled = page.subscription == null,
+                                size = 40.dp,
+                                palette = palette,
+                            )
+                        }
+                        item(key = "ch-shuffle") {
+                            ActionPill(
+                                icon = BitChordIcons.Shuffle,
+                                label = stringResource(R.string.shuffle),
+                                onClick = { onShuffle(songs) },
+                                filled = false,
+                                size = 40.dp,
+                                palette = palette,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        item(key = "ch-tabs") {
-            val onAccent = if (palette.accent.luminance() > 0.45f) Color(0xFF141414) else Color.White
             LazyRow(
                 contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 14.dp),
+                    .padding(bottom = 12.dp),
             ) {
                 itemsIndexed(tabs) { index, tab ->
-                    val selected = tab == activeTab
+                    val selected = index == pagerState.currentPage
                     com.music.bitchord.ui.components.ExpressiveFilterChip(
                         label = tab.label,
                         selected = selected,
-                        onClick = { selectedTab = index },
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(index)
+                            }
+                        },
                         selectedContainerColor = palette.accent,
                         selectedContentColor = onAccent,
                         unselectedContainerColor = palette.elevated.copy(alpha = 0.85f),
@@ -2443,60 +2521,158 @@ private fun YouTubeChannelContent(
             }
         }
 
-        when (activeTab) {
-            ChannelTab.VIDEOS -> {
-                when (val s = page.songs) {
-                    is UiState.Loading -> detailSkeleton(true)
-                    is UiState.Error -> item { MessageState(s.message) }
-                    is UiState.Success -> {
-                        if (songs.isEmpty()) {
-                            item { MessageState("No videos uploaded yet") }
-                        } else if (videoColumns <= 1) {
-                            itemsIndexed(
-                                items = songs,
-                                key = { idx, song -> "ch-vid:$idx:${song.videoId}" },
-                            ) { index, song ->
-                                val isCurrent = currentSong?.videoId == song.videoId
-                                YouTubeVideoFeedCard(
-                                    item = ShelfItem(
-                                        title = song.title,
-                                        subtitle = song.artist,
-                                        thumbnailUrl = song.thumbnailUrl,
-                                        videoId = song.videoId,
-                                        browseId = null,
-                                        durationText = song.durationText,
-                                        channelId = song.artistId ?: page.browseId,
-                                        channelAvatarUrl = page.thumbnailUrl,
-                                        isVideo = true,
-                                    ),
-                                    onClick = { onSongClick(queue, index) },
-                                    onLongPress = { onSongLongPress(song) },
-                                    isCurrent = isCurrent,
-                                    isPlaying = isCurrent && isPlaying,
-                                    palette = palette,
-                                    modifier = Modifier.padding(bottom = 18.dp),
-                                )
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) { pageIndex ->
+            val tab = tabs.getOrElse(pageIndex) { ChannelTab.HOME }
+            val pageListState = listStateFor(tab)
+            LazyColumn(
+                state = pageListState,
+                contentPadding = pageContentPadding,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when (tab) {
+                    ChannelTab.VIDEOS -> {
+                        when (val s = page.songs) {
+                            is UiState.Loading -> detailSkeleton(true)
+                            is UiState.Error -> item { MessageState(s.message) }
+                            is UiState.Success -> {
+                                if (songs.isEmpty()) {
+                                    item { MessageState("No videos uploaded yet") }
+                                } else if (videoColumns <= 1) {
+                                    itemsIndexed(
+                                        items = songs,
+                                        key = { idx, song -> "ch-vid:$idx:${song.videoId}" },
+                                    ) { index, song ->
+                                        val isCurrent = currentSong?.videoId == song.videoId
+                                        YouTubeVideoFeedCard(
+                                            item = ShelfItem(
+                                                title = song.title,
+                                                subtitle = song.artist,
+                                                thumbnailUrl = song.thumbnailUrl,
+                                                videoId = song.videoId,
+                                                browseId = null,
+                                                durationText = song.durationText,
+                                                channelId = song.artistId ?: page.browseId,
+                                                channelAvatarUrl = page.thumbnailUrl,
+                                                isVideo = true,
+                                            ),
+                                            onClick = { onSongClick(queue, index) },
+                                            onLongPress = { onSongLongPress(song) },
+                                            isCurrent = isCurrent,
+                                            isPlaying = isCurrent && isPlaying,
+                                            palette = palette,
+                                            modifier = Modifier.padding(bottom = 18.dp),
+                                        )
+                                    }
+                                } else {
+                                    val rows = songs.chunked(videoColumns)
+                                    itemsIndexed(
+                                        items = rows,
+                                        key = { rIdx, row -> "ch-vgrid:$rIdx:${row.firstOrNull()?.videoId.orEmpty()}" },
+                                    ) { rowIdx, row ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = PAGE_GUTTER)
+                                                .padding(bottom = 18.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        ) {
+                                            for (col in 0 until videoColumns) {
+                                                val song = row.getOrNull(col)
+                                                if (song != null) {
+                                                    val absIndex = rowIdx * videoColumns + col
+                                                    val isCurrent = currentSong?.videoId == song.videoId
+                                                    YouTubeVideoFeedCard(
+                                                        item = ShelfItem(
+                                                            title = song.title,
+                                                            subtitle = song.artist,
+                                                            thumbnailUrl = song.thumbnailUrl,
+                                                            videoId = song.videoId,
+                                                            browseId = null,
+                                                            durationText = song.durationText,
+                                                            channelId = song.artistId ?: page.browseId,
+                                                            channelAvatarUrl = page.thumbnailUrl,
+                                                            isVideo = true,
+                                                        ),
+                                                        onClick = { onSongClick(queue, absIndex) },
+                                                        onLongPress = { onSongLongPress(song) },
+                                                        isCurrent = isCurrent,
+                                                        isPlaying = isCurrent && isPlaying,
+                                                        horizontalMargin = 0.dp,
+                                                        palette = palette,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                } else {
+                                                    Spacer(Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
+                        }
+                    }
+
+                    ChannelTab.HOME -> {
+                        if (page.sections.isEmpty() && page.songs is UiState.Loading) {
+                            detailSkeleton(true)
                         } else {
-                            val rows = songs.chunked(videoColumns)
                             itemsIndexed(
-                                items = rows,
-                                key = { rIdx, row -> "ch-vgrid:$rIdx:${row.firstOrNull()?.videoId.orEmpty()}" },
-                            ) { rowIdx, row ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = PAGE_GUTTER)
-                                        .padding(bottom = 18.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    for (col in 0 until videoColumns) {
-                                        val song = row.getOrNull(col)
-                                        if (song != null) {
-                                            val absIndex = rowIdx * videoColumns + col
-                                            val isCurrent = currentSong?.videoId == song.videoId
-                                            YouTubeVideoFeedCard(
-                                                item = ShelfItem(
+                                items = page.sections,
+                                key = { idx, shelf -> "ch-sec:$idx:${shelf.title}" },
+                            ) { _, shelf ->
+                                Column(Modifier.padding(bottom = 18.dp)) {
+                                    if (shelf.title.isNotBlank() && !shelf.title.equals("Home", ignoreCase = true)) {
+                                        SectionHeading(
+                                            title = shelf.title,
+                                            palette = palette,
+                                            horizontalPadding = PAGE_GUTTER,
+                                        )
+                                    }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        itemsIndexed(
+                                            items = shelf.items,
+                                            key = { idx, item -> "ch-item:${item.videoId ?: item.browseId ?: item.title}:$idx" },
+                                        ) { _, item ->
+                                            SectionCard(
+                                                item = if (item.isVideo && item.channelAvatarUrl.isNullOrBlank()) {
+                                                    item.copy(channelAvatarUrl = page.thumbnailUrl)
+                                                } else {
+                                                    item
+                                                },
+                                                palette = palette,
+                                                onClick = { onSectionItemClick(item) },
+                                                onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                                                modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val hasVideoSection = page.sections.any { it.items.any { item -> item.isVideo } }
+                            if ((page.sections.size < 2 || !hasVideoSection) && songs.isNotEmpty()) {
+                                item(key = "ch-home-latest") {
+                                    Column(Modifier.padding(bottom = 18.dp)) {
+                                        SectionHeading(
+                                            title = "Latest videos",
+                                            palette = palette,
+                                            horizontalPadding = PAGE_GUTTER,
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        ) {
+                                            val preview = songs.take(12)
+                                            itemsIndexed(preview) { idx, song ->
+                                                val videoItem = ShelfItem(
                                                     title = song.title,
                                                     subtitle = song.artist,
                                                     thumbnailUrl = song.thumbnailUrl,
@@ -2506,245 +2682,165 @@ private fun YouTubeChannelContent(
                                                     channelId = song.artistId ?: page.browseId,
                                                     channelAvatarUrl = page.thumbnailUrl,
                                                     isVideo = true,
-                                                ),
-                                                onClick = { onSongClick(queue, absIndex) },
-                                                onLongPress = { onSongLongPress(song) },
-                                                isCurrent = isCurrent,
-                                                isPlaying = isCurrent && isPlaying,
-                                                horizontalMargin = 0.dp,
-                                                palette = palette,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        } else {
-                                            Spacer(Modifier.weight(1f))
+                                                )
+                                                SectionCard(
+                                                    item = videoItem,
+                                                    palette = palette,
+                                                    onClick = { onSongClick(queue, idx) },
+                                                    onLongPress = { onSongLongPress(song) },
+                                                    modifier = Modifier.width(VIDEO_CARD_WIDTH),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (page.sections.isEmpty() && page.channelPlaylists.isNotEmpty()) {
+                                item(key = "ch-home-playlists") {
+                                    Column(Modifier.padding(bottom = 18.dp)) {
+                                        SectionHeading(
+                                            title = "Playlists",
+                                            palette = palette,
+                                            horizontalPadding = PAGE_GUTTER,
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        ) {
+                                            itemsIndexed(
+                                                items = page.channelPlaylists,
+                                                key = { idx, pl -> "ch-pl:${pl.browseId ?: pl.title}:$idx" },
+                                            ) { _, pl ->
+                                                SectionCard(
+                                                    item = pl,
+                                                    palette = palette,
+                                                    onClick = { onSectionItemClick(pl) },
+                                                    onLongPress = onSectionItemLongPress?.let { { it(pl) } },
+                                                    modifier = Modifier.width(SHELF_CARD_WIDTH),
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            ChannelTab.HOME -> {
-                if (page.sections.isEmpty() && page.songs is UiState.Loading) {
-                    detailSkeleton(true)
-                } else {
-                    itemsIndexed(
-                        items = page.sections,
-                        key = { idx, shelf -> "ch-sec:$idx:${shelf.title}" },
-                    ) { _, shelf ->
-                        Column(Modifier.padding(bottom = 18.dp)) {
-                            if (shelf.title.isNotBlank() && !shelf.title.equals("Home", ignoreCase = true)) {
-                                SectionHeading(
-                                    title = shelf.title,
-                                    palette = palette,
-                                    horizontalPadding = PAGE_GUTTER,
-                                )
+                    ChannelTab.SHORTS -> {
+                        val cols = if (maxWidth >= 600.dp) 4 else 3
+                        val shortRows = page.channelShorts.chunked(cols)
+                        val shortSongs = page.channelShorts.map { it.toSong() }
+                        itemsIndexed(shortRows) { rIdx, row ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = PAGE_GUTTER)
+                                    .padding(bottom = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                for (col in 0 until cols) {
+                                    val short = row.getOrNull(col)
+                                    if (short != null) {
+                                        val absIndex = rIdx * cols + col
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(9f / 16f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(palette.elevated)
+                                                .clickable {
+                                                    if (onShortClick != null) {
+                                                        onShortClick(page.channelShorts, absIndex)
+                                                    } else {
+                                                        onSongClick(shortSongs, absIndex)
+                                                    }
+                                                },
+                                        ) {
+                                            AsyncImage(
+                                                model = short.thumbnailUrl,
+                                                contentDescription = short.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            0.45f to Color.Transparent,
+                                                            1f to Color.Black.copy(alpha = 0.78f),
+                                                        ),
+                                                    ),
+                                            )
+                                            Text(
+                                                text = short.title,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = Color.White,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(8.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
                             }
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                        }
+                    }
+
+                    ChannelTab.PLAYLISTS -> {
+                        val rows = page.channelPlaylists.chunked(videoColumns.coerceAtLeast(2))
+                        itemsIndexed(rows) { _, row ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = PAGE_GUTTER)
+                                    .padding(bottom = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                itemsIndexed(
-                                    items = shelf.items,
-                                    key = { idx, item -> "ch-item:${item.videoId ?: item.browseId ?: item.title}:$idx" },
-                                ) { _, item ->
-                                    SectionCard(
-                                        item = if (item.isVideo && item.channelAvatarUrl.isNullOrBlank()) {
-                                            item.copy(channelAvatarUrl = page.thumbnailUrl)
-                                        } else {
-                                            item
-                                        },
-                                        palette = palette,
-                                        onClick = { onSectionItemClick(item) },
-                                        onLongPress = onSectionItemLongPress?.let { { it(item) } },
-                                        modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    val hasVideoSection = page.sections.any { it.items.any { item -> item.isVideo } }
-                    if ((page.sections.size < 2 || !hasVideoSection) && songs.isNotEmpty()) {
-                        item(key = "ch-home-latest") {
-                            Column(Modifier.padding(bottom = 18.dp)) {
-                                SectionHeading(
-                                    title = "Latest videos",
-                                    palette = palette,
-                                    horizontalPadding = PAGE_GUTTER,
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    val preview = songs.take(12)
-                                    itemsIndexed(preview) { idx, song ->
-                                        val videoItem = ShelfItem(
-                                            title = song.title,
-                                            subtitle = song.artist,
-                                            thumbnailUrl = song.thumbnailUrl,
-                                            videoId = song.videoId,
-                                            browseId = null,
-                                            durationText = song.durationText,
-                                            channelId = song.artistId ?: page.browseId,
-                                            channelAvatarUrl = page.thumbnailUrl,
-                                            isVideo = true,
-                                        )
+                                for (col in 0 until videoColumns.coerceAtLeast(2)) {
+                                    val item = row.getOrNull(col)
+                                    if (item != null) {
                                         SectionCard(
-                                            item = videoItem,
+                                            item = item,
                                             palette = palette,
-                                            onClick = { onSongClick(queue, idx) },
-                                            onLongPress = { onSongLongPress(song) },
-                                            modifier = Modifier.width(VIDEO_CARD_WIDTH),
+                                            onClick = { onSectionItemClick(item) },
+                                            onLongPress = onSectionItemLongPress?.let { { it(item) } },
+                                            modifier = Modifier.weight(1f),
                                         )
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                     }
-                    if (page.sections.isEmpty() && page.channelPlaylists.isNotEmpty()) {
-                        item(key = "ch-home-playlists") {
-                            Column(Modifier.padding(bottom = 18.dp)) {
-                                SectionHeading(
-                                    title = "Playlists",
-                                    palette = palette,
-                                    horizontalPadding = PAGE_GUTTER,
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    itemsIndexed(
-                                        items = page.channelPlaylists,
-                                        key = { idx, pl -> "ch-pl:${pl.browseId ?: pl.title}:$idx" },
-                                    ) { _, pl ->
-                                        SectionCard(
-                                            item = pl,
-                                            palette = palette,
-                                            onClick = { onSectionItemClick(pl) },
-                                            onLongPress = onSectionItemLongPress?.let { { it(pl) } },
-                                            modifier = Modifier.width(SHELF_CARD_WIDTH),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
-            ChannelTab.SHORTS -> {
-                val cols = if (maxWidth >= 600.dp) 4 else 3
-                val shortRows = page.channelShorts.chunked(cols)
-                val shortSongs = page.channelShorts.map { it.toSong() }
-                itemsIndexed(shortRows) { rIdx, row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PAGE_GUTTER)
-                            .padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        for (col in 0 until cols) {
-                            val short = row.getOrNull(col)
-                            if (short != null) {
-                                val absIndex = rIdx * cols + col
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(9f / 16f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(palette.elevated)
-                                        .clickable {
-                                            if (onShortClick != null) {
-                                                onShortClick(page.channelShorts, absIndex)
-                                            } else {
-                                                onSongClick(shortSongs, absIndex)
-                                            }
-                                        },
-                                ) {
-                                    AsyncImage(
-                                        model = short.thumbnailUrl,
-                                        contentDescription = short.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    0.45f to Color.Transparent,
-                                                    1f to Color.Black.copy(alpha = 0.78f),
-                                                ),
-                                            ),
-                                    )
-                                    Text(
-                                        text = short.title,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(8.dp),
-                                    )
-                                }
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            ChannelTab.PLAYLISTS -> {
-                val rows = page.channelPlaylists.chunked(videoColumns.coerceAtLeast(2))
-                itemsIndexed(rows) { _, row ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PAGE_GUTTER)
-                            .padding(bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        for (col in 0 until videoColumns.coerceAtLeast(2)) {
-                            val item = row.getOrNull(col)
-                            if (item != null) {
-                                SectionCard(
-                                    item = item,
-                                    palette = palette,
-                                    onClick = { onSectionItemClick(item) },
-                                    onLongPress = onSectionItemLongPress?.let { { it(item) } },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            ChannelTab.ABOUT -> {
-                item(key = "ch-about") {
-                    AboutSection(
-                        title = "About ${page.title}",
-                        text = page.description,
-                        palette = palette,
-                        horizontalPadding = PAGE_GUTTER,
-                        stats = {
-                            ArtistStatsRow(
-                                subscriberCountText = page.subscriberCountText,
-                                monthlyListenerCount = null,
+                    ChannelTab.ABOUT -> {
+                        item(key = "ch-about") {
+                            AboutSection(
+                                title = "About ${page.title}",
+                                text = page.description,
                                 palette = palette,
+                                horizontalPadding = PAGE_GUTTER,
+                                stats = {
+                                    ArtistStatsRow(
+                                        subscriberCountText = page.subscriberCountText,
+                                        monthlyListenerCount = null,
+                                        palette = palette,
+                                    )
+                                },
                             )
-                        },
-                    )
+                        }
+                    }
                 }
             }
         }
+
+
     }
 }
 

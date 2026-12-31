@@ -73,6 +73,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import com.music.bitchord.AppIcon
+import com.music.bitchord.AppLabel
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -346,6 +347,22 @@ fun SettingsScreen(
                     onClick = { AppSettings.setSkipSilence(!skipSilence) },
                 )
             }
+            val playerGesturesEnabled by AppSettings.playerGesturesEnabled.collectAsStateWithLifecycle()
+            val playerGesturesTitle = "Brightness & volume gestures"
+            row(playerGesturesTitle, "gesture", "swipe", "brightness", "volume", "player", "shorts") {
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = playerGesturesTitle,
+                    subtitle = "Swipe up/down along the outer left edge for brightness and right edge for volume in videos",
+                    trailing = {
+                        AndroidSwitch(
+                            checked = playerGesturesEnabled,
+                            onCheckedChange = AppSettings::setPlayerGesturesEnabled,
+                        )
+                    },
+                    onClick = { AppSettings.setPlayerGesturesEnabled(!playerGesturesEnabled) },
+                )
+            }
         }
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
@@ -479,6 +496,22 @@ fun SettingsScreen(
                     onClick = { AppSettings.setStopOnTaskRemoved(!stopOnTaskRemoved) },
                 )
             }
+            val doubleTapSeekSeconds by AppSettings.doubleTapSeekSeconds.collectAsStateWithLifecycle()
+            val doubleTapOptions = remember { listOf(5, 10, 15, 20, 30) }
+            val doubleTapSeekTitle = "Double-tap seek"
+            row(doubleTapSeekTitle, "seek", "rewind", "forward", "skip", "double tap", "seconds") {
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = doubleTapSeekTitle,
+                    subtitle = "Seconds skipped or rewound on double-tap in the video player",
+                )
+                SegmentedControl(
+                    options = doubleTapOptions.map { "${it}s" },
+                    selectedIndex = doubleTapOptions.indexOf(doubleTapSeekSeconds).coerceAtLeast(0),
+                    onSelect = { AppSettings.setDoubleTapSeekSeconds(doubleTapOptions[it]) },
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
+            }
             val appIconTitle = stringResource(R.string.app_icon)
             row(appIconTitle, "icon", "launcher", "logo") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
@@ -536,6 +569,25 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+            val appNameTitle = stringResource(R.string.app_name_setting)
+            row(appNameTitle, "name", "label", "youtube", "prismtube", "rename", "launcher") {
+                var selectedLabel by remember { mutableStateOf(AppLabel.current(context)) }
+                SettingsRow(
+                    icon = SfIcons.Apps,
+                    title = appNameTitle,
+                    subtitle = "Choose the name shown on your home screen",
+                )
+                SegmentedControl(
+                    options = AppLabel.entries.map { stringResource(it.labelRes) },
+                    selectedIndex = AppLabel.entries.indexOf(selectedLabel).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val next = AppLabel.entries[idx]
+                        selectedLabel = next
+                        AppLabel.apply(context, next)
+                    },
+                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                )
             }
         }
 

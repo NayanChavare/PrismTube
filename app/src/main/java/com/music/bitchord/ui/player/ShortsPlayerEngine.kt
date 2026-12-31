@@ -284,6 +284,15 @@ object ShortsPlayerEngine {
             streamCache.remove(videoId)
             return null
         }
+        val videoDead = SabrProtocol.isSabrUri(entry.video.url) &&
+            SabrProtocol.handleForUri(entry.video.url) == null
+        val audioDead = entry.audioUrl != null &&
+            SabrProtocol.isSabrUri(entry.audioUrl) &&
+            SabrProtocol.handleForUri(entry.audioUrl) == null
+        if (videoDead || audioDead) {
+            streamCache.remove(videoId)
+            return null
+        }
         return entry
     }
 

@@ -348,6 +348,52 @@ object InnertubeParser {
             normalized.contains("breaking news")
     }
 
+    private fun isHiddenHomeShortsShelf(title: String): Boolean {
+        val normalized = title.trim().lowercase(Locale.ROOT)
+        return normalized == "shorts" ||
+            normalized.startsWith("shorts ") ||
+            normalized.endsWith(" shorts") ||
+            normalized.contains("trending shorts") ||
+            normalized.contains("youtube shorts")
+    }
+
+    /** True for any YouTube Home/Subscriptions card that actually points to a vertical Short. */
+    private fun isHomeShortRenderer(renderer: JsonObject?): Boolean {
+        if (renderer == null) return false
+        val nav = renderer.o("navigationEndpoint")
+        if (nav?.o("reelWatchEndpoint") != null) return true
+        if (nav?.o("commandMetadata")?.o("webCommandMetadata")?.s("url")
+                ?.startsWith("/shorts/", ignoreCase = true) == true
+        ) {
+            return true
+        }
+        val onTap = renderer.o("rendererContext")?.o("commandContext")?.o("onTap")?.o("innertubeCommand")
+        if (onTap?.o("reelWatchEndpoint") != null) return true
+        if (onTap?.o("commandMetadata")?.o("webCommandMetadata")?.s("url")
+                ?.startsWith("/shorts/", ignoreCase = true) == true
+        ) {
+            return true
+        }
+        if (renderer.s("contentType")?.contains("SHORT", ignoreCase = true) == true) return true
+        for (overlay in collectRenderers(renderer, "thumbnailOverlayTimeStatusRenderer")) {
+            val style = overlay.s("style")
+            val text = overlay.o("text")?.webText()?.trim()
+            if (style.equals("SHORTS", ignoreCase = true) || text.equals("SHORTS", ignoreCase = true)) {
+                return true
+            }
+        }
+        for (badge in collectRenderers(renderer, "thumbnailBadgeViewModel")) {
+            val badgeStyle = badge.s("badgeStyle")
+            val text = badge.s("text")?.trim()
+            if (badgeStyle?.contains("SHORTS", ignoreCase = true) == true ||
+                text.equals("SHORTS", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     /**
      * Parses a regular YouTube `WEB` browse response (`FEwhat_to_watch`,
      * `FEsubscriptions`, channel/destination grids) into video [HomeShelf]s.
@@ -368,6 +414,12 @@ object InnertubeParser {
             when (root) {
                 is JsonObject -> {
                     if (root.keys.any { it in AD_CONTAINER_KEYS }) return
+                    if (root.containsKey("reelShelfRenderer") ||
+                        root.containsKey("shortsLockupViewModel") ||
+                        root.containsKey("reelItemRenderer")
+                    ) {
+                        return
+                    }
                     if (!descendIntoNamedShelves &&
                         (root.containsKey("shelfRenderer") || root.containsKey("richShelfRenderer"))
                     ) {
@@ -437,11 +489,13 @@ object InnertubeParser {
         fun appendNamedShelves() {
             for (shelf in collectRenderers(response, "shelfRenderer")) {
                 val title = shelf.o("title").webText().ifBlank { defaultTitle }
+                if (isHiddenHomeShortsShelf(title)) continue
                 if (excludeNewsShelves && isHiddenHomeNewsShelf(title)) continue
                 appendVideos(title, shelf)
             }
             for (richShelf in collectRenderers(response, "richShelfRenderer")) {
                 val title = richShelf.o("title").webText().ifBlank { defaultTitle }
+                if (isHiddenHomeShortsShelf(title)) continue
                 if (excludeNewsShelves && isHiddenHomeNewsShelf(title)) continue
                 appendVideos(title, richShelf)
             }
@@ -1050,6 +1104,35 @@ object InnertubeParser {
             val replyAct = extractReplyParams(toolbarSurface)
                 ?: commentSurface?.findString("createReplyParams")?.takeIf { it.isNotBlank() }
                 ?: model.findString("createReplyParams")?.takeIf { it.isNotBlank() }
+            val editAct = commentSurface?.findString("updateCommentParams")?.takeIf { it.isNotBlank() }
+                ?: model.findString("updateCommentParams")?.takeIf { it.isNotBlank() }
+                ?: toolbarSurface?.findString("updateCommentParams")?.takeIf { it.isNotBlank() }
+                ?: entity.findString("updateCommentParams")?.takeIf { it.isNotBlank() }
+            val menuContainers = listOfNotNull(
+                commentSurface?.o("menu"),
+                commentSurface?.o("actionMenu"),
+                model.o("actionMenu"),
+                toolbarSurface?.o("actionMenu"),
+                entity.o("actionMenu"),
+            )
+            val deleteAct = menuContainers.firstNotNullOfOrNull { container ->
+                collectRenderers(container, "menuServiceItemRenderer").firstNotNullOfOrNull { item ->
+                    val label = item.o("text").webText()
+                    if (label.contains("delete", ignoreCase = true)) {
+                        item.o("serviceEndpoint").o("performCommentActionEndpoint").s("action")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: item.o("serviceEndpoint").findString("action")?.takeIf { it.isNotBlank() }
+                    } else null
+                } ?: collectRenderers(container, "listItemViewModel").firstNotNullOfOrNull { item ->
+                    val label = item.o("title").s("content").orEmpty()
+                    if (label.contains("delete", ignoreCase = true)) {
+                        item.findString("action")?.takeIf { it.isNotBlank() }
+                    } else null
+                }
+            }
+            val replyLevel = props.s("replyLevel")?.toIntOrNull()
+                ?: model.s("replyLevel")?.toIntOrNull()
+                ?: 0
             if (likeAct == null && replyAct == null &&
                 toolbarSurface?.get("replyCommand")?.toString()?.contains("/create_channel") == true
             ) {
@@ -1075,6 +1158,10 @@ object InnertubeParser {
                 isPinned = isPinned,
                 isHearted = heartState == "TOOLBAR_HEART_STATE_HEARTED",
                 isCreator = author?.b("isCreator") == true,
+                editParams = editAct,
+                deleteActionToken = deleteAct,
+                isOwnComment = editAct != null || deleteAct != null,
+                replyLevel = replyLevel,
             )
         }
 
@@ -1096,6 +1183,15 @@ object InnertubeParser {
                 val legacyUndislikeAction = dislikeBtn?.o("toggledServiceEndpoint")
                     ?.o("performCommentActionEndpoint")?.s("action")?.takeIf { it.isNotBlank() }
                 val legacyReplyParams = replyBtn?.findString("createReplyParams")?.takeIf { it.isNotBlank() }
+                val legacyEditParams = r.o("actionMenu")?.findString("updateCommentParams")?.takeIf { it.isNotBlank() }
+                val legacyDeleteAct = r.o("actionMenu")?.o("menuRenderer")?.a("items").orEmpty()
+                    .firstNotNullOfOrNull { item ->
+                        val svc = item.o("menuServiceItemRenderer") ?: return@firstNotNullOfOrNull null
+                        if (svc.o("text").webText().contains("delete", ignoreCase = true)) {
+                            svc.o("serviceEndpoint").o("performCommentActionEndpoint").s("action")
+                                ?.takeIf { it.isNotBlank() }
+                        } else null
+                    }
                 val replyCountInt = r.s("replyCount")?.toIntOrNull()
                 comments += VideoComment(
                     id = id,
@@ -1116,6 +1212,9 @@ object InnertubeParser {
                     isPinned = r.o("pinnedCommentBadge") != null,
                     isHearted = buttons?.o("creatorHeart")?.o("creatorHeartRenderer")?.b("isHearted") == true,
                     isCreator = r.b("authorIsChannelOwner") == true,
+                    editParams = legacyEditParams,
+                    deleteActionToken = legacyDeleteAct,
+                    isOwnComment = legacyEditParams != null || legacyDeleteAct != null,
                 )
             }
         }
@@ -1200,6 +1299,7 @@ object InnertubeParser {
                                 artist = secondary.ifBlank { "Shorts" },
                                 thumbnailUrl = thumb,
                                 isVideo = true,
+                                isShort = true,
                             )
                         }
                         return
@@ -1218,6 +1318,7 @@ object InnertubeParser {
                                 artist = views.ifBlank { "Shorts" },
                                 thumbnailUrl = thumb,
                                 isVideo = true,
+                                isShort = true,
                             )
                         }
                         return
@@ -1329,25 +1430,31 @@ object InnertubeParser {
         val poster = entry.posterUrl
             ?.takeIf { it.isNotBlank() }
             ?: "https://i.ytimg.com/vi/${entry.videoId}/frame0.jpg"
+        val shortCollaborators = parseShortCollaboratorChannels(channelBar)
         val channelId = channelBar.o("channelName").a("commandRuns")
             ?.firstNotNullOfOrNull {
                 it.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
             }
             ?: header.o("channelNavigationEndpoint").o("browseEndpoint").s("browseId")
-        val commentsToken = response.a("engagementPanels").orEmpty()
-            .firstNotNullOfOrNull { panel ->
+            ?: shortCollaborators.firstOrNull()?.channelId
+        val resolvedChannelAvatar = channelAvatar ?: shortCollaborators.firstOrNull()?.avatarUrl
+        val commentPanel = response.a("engagementPanels").orEmpty()
+            .firstOrNull { panel ->
                 val p = panel.o("engagementPanelSectionListRenderer")
                 val panelId = p.s("panelIdentifier").orEmpty()
                 val headerTitle = p.o("header").o("engagementPanelTitleHeaderRenderer")
                     .o("title").webText()
-                if (panelId.contains("comments", ignoreCase = true) ||
+                panelId.contains("comments", ignoreCase = true) ||
                     headerTitle.contains("comment", ignoreCase = true)
-                ) {
-                    continuationToken(panel)
-                } else {
-                    null
-                }
             }
+        val commentsToken = commentPanel?.let { continuationToken(it) }
+        val commentCountText = commentPanel
+            ?.o("engagementPanelSectionListRenderer")
+            ?.o("header")
+            ?.o("engagementPanelTitleHeaderRenderer")
+            ?.o("contextualInfo")
+            ?.webText()
+            ?.takeIf { it.isNotBlank() }
         var descObj: JsonObject? = null
         val desc = response.a("engagementPanels").orEmpty()
             .firstNotNullOfOrNull { panel ->
@@ -1365,22 +1472,45 @@ object InnertubeParser {
             title = title,
             channelName = channelName,
             channelId = channelId,
-            channelAvatarUrl = channelAvatar,
+            channelAvatarUrl = resolvedChannelAvatar,
             thumbnailUrl = poster,
             likeCountText = likeCountText,
             likedCountText = likedCountText,
+            commentCountText = commentCountText,
             playerParams = entry.playerParams,
             description = desc,
             descriptionLinks = shortDescLinks,
             commentsContinuation = commentsToken,
             likeStatus = shortLikeStatus,
+            channels = shortCollaborators,
         )
+    }
+
+    private fun parseShortCollaboratorChannels(channelBar: JsonObject?): List<WatchChannel> {
+        if (channelBar == null) return emptyList()
+        val dialogRoot = channelBar.o("channelName").a("commandRuns")
+            ?.firstNotNullOfOrNull { it.o("onTap").o("innertubeCommand").o("showDialogCommand") }
+            ?: channelBar.o("avatarStackViewModel").o("avatarStackViewModel")
+                .o("rendererContext").o("commandContext").o("onTap")
+                .o("innertubeCommand").o("showDialogCommand")
+            ?: return emptyList()
+        val stackAvatars = channelBar.o("avatarStackViewModel").o("avatarStackViewModel")
+            .a("avatars").orEmpty()
+            .mapNotNull { it.o("avatarViewModel").o("image").a("sources").best() }
+        return parseCollaboratorListItems(dialogRoot, stackAvatars)
     }
 
     private fun parseCollaboratorChannels(owner: JsonObject?): List<WatchChannel> {
         val dialogRoot = owner?.o("navigationEndpoint")?.o("showDialogCommand") ?: return emptyList()
         val stackAvatars = owner.o("avatarStack").o("avatarStackViewModel").a("avatars").orEmpty()
             .mapNotNull { it.o("avatarViewModel").o("image").a("sources").best() }
+        return parseCollaboratorListItems(dialogRoot, stackAvatars)
+    }
+
+    private fun parseCollaboratorListItems(
+        dialogRoot: JsonObject,
+        stackAvatars: List<String>,
+    ): List<WatchChannel> {
         val out = mutableListOf<WatchChannel>()
         val seen = HashSet<String>()
         for (item in collectRenderers(dialogRoot, "listItemViewModel")) {
@@ -1466,6 +1596,7 @@ object InnertubeParser {
     }
 
     private fun parseWebVideoItem(renderer: JsonObject?): ShelfItem? {
+        if (isHomeShortRenderer(renderer)) return null
         val song = parseWebVideoRenderer(renderer) ?: return null
         val avatar = song.channelAvatarUrl
             ?: renderer.o("channelThumbnailSupportedRenderers")
@@ -1490,9 +1621,7 @@ object InnertubeParser {
     private fun parseLockupVideoItem(renderer: JsonObject?): ShelfItem? {
         if (renderer == null) return null
         // Skip vertical Shorts inside home lockups so Shorts live in the Shorts tab.
-        val isShort = renderer.o("rendererContext").o("commandContext").o("onTap")
-            .o("innertubeCommand").o("reelWatchEndpoint") != null
-        if (isShort) return null
+        if (isHomeShortRenderer(renderer)) return null
         val song = parseLockupVideo(renderer) ?: return null
         val metadata = renderer.o("metadata").o("lockupMetadataViewModel")
         val rows = metadata.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
@@ -2466,6 +2595,30 @@ object InnertubeParser {
                 item.browseId,
                 ShelfItem(item.title, item.subtitle, item.thumbnailUrl, null, item.browseId),
             )
+        }
+        collectRenderers(root, "gridPlaylistRenderer").forEach { renderer ->
+            val id = renderer.s("playlistId")
+                ?: renderer.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                ?: return@forEach
+            val browseId = if (id.startsWith("VL")) id else "VL$id"
+            val title = renderer.o("title").webText().ifBlank { return@forEach }
+            val thumb = renderer.o("thumbnail").a("thumbnails").best()
+                ?: renderer.o("thumbnailRenderer").o("playlistVideoThumbnailRenderer").o("thumbnail").a("thumbnails").best()
+            val subtitle = renderer.o("videoCountShortText").webText()
+                .ifBlank { renderer.o("videoCountText").webText() }
+            out.putIfAbsent(browseId, ShelfItem(title, subtitle, thumb, null, browseId))
+        }
+        collectRenderers(root, "playlistRenderer").forEach { renderer ->
+            val id = renderer.s("playlistId")
+                ?: renderer.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                ?: return@forEach
+            val browseId = if (id.startsWith("VL")) id else "VL$id"
+            val title = renderer.o("title").webText().ifBlank { return@forEach }
+            val thumb = renderer.a("thumbnails")?.firstOrNull().a("thumbnails").best()
+                ?: renderer.o("thumbnail").a("thumbnails").best()
+            val subtitle = renderer.o("shortBylineText").webText()
+                .ifBlank { renderer.o("videoCountText").webText() }
+            out.putIfAbsent(browseId, ShelfItem(title, subtitle, thumb, null, browseId))
         }
         return LibraryItemPage(out.values.toList(), continuationToken(root))
     }

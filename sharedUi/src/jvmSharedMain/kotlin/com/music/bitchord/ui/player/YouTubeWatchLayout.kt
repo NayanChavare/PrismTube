@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +37,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
@@ -76,6 +76,9 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionOff
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
@@ -96,7 +99,10 @@ import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -114,8 +120,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
@@ -263,10 +273,43 @@ internal fun YouTubeWatchLayout(
     val watchHeaderSurfaceColor = MaterialTheme.colorScheme.surfaceContainer
     val onWatchSurface = MaterialTheme.colorScheme.onSurface
     val onWatchSurfaceMuted = MaterialTheme.colorScheme.onSurfaceVariant
+    val playerGesturesEnabled by PlayerSettings.playerGesturesEnabled.collectAsStateWithLifecycle()
+    val doubleTapSeekSeconds by PlayerSettings.doubleTapSeekSeconds.collectAsStateWithLifecycle()
+    var adjustHud by remember { mutableStateOf<PlayerAdjustHud?>(null) }
+    LaunchedEffect(adjustHud?.dragging, adjustHud?.level, adjustHud?.kind) {
+        val current = adjustHud ?: return@LaunchedEffect
+        if (!current.dragging) {
+            delay(650L)
+            if (adjustHud?.dragging == false) adjustHud = null
+        }
+    }
+    var descriptionCollapsePullY by remember { mutableStateOf(0f) }
+    var swallowPullAfterDescCollapse by remember { mutableStateOf(false) }
+    val latestDescriptionExpanded by rememberUpdatedState(descriptionExpanded)
     val watchPullNestedScroll = remember(onDragDown, onDragEnd) {
+        val descCollapseThresholdPx = 56f
         object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (swallowPullAfterDescCollapse && source == NestedScrollSource.UserInput && available.y > 0f) {
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    if (swallowPullAfterDescCollapse) return available
+                    // When the full video's description is expanded, swiping down collapses
+                    // the description first instead of minimizing the whole video player.
+                    if (latestDescriptionExpanded) {
+                        descriptionCollapsePullY += available.y
+                        if (descriptionCollapsePullY >= descCollapseThresholdPx) {
+                            descriptionCollapsePullY = 0f
+                            swallowPullAfterDescCollapse = true
+                            descriptionExpanded = false
+                        }
+                        return available
+                    }
                     onDragDown(available.y)
                     return available
                 }
@@ -274,6 +317,11 @@ internal fun YouTubeWatchLayout(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                descriptionCollapsePullY = 0f
+                if (swallowPullAfterDescCollapse) {
+                    swallowPullAfterDescCollapse = false
+                    return available
+                }
                 onDragEnd(available.y)
                 return Velocity.Zero
             }
@@ -459,17 +507,22 @@ internal fun YouTubeWatchLayout(
                         },
                     )
                 }
+                .playerBrightnessVolumeGestures(
+                    enabled = playerGesturesEnabled && expandFraction > 0.7f,
+                    onHudChanged = { adjustHud = it },
+                )
                 .videoPlayerGestures(
                     enabled = expandFraction > 0.7f,
                     onTap = { controlsVisible = !controlsVisible },
                     onDoubleTapSeek = { forward ->
                         if (!isLive) {
-                            onSeekBy(if (forward) 10_000L else -10_000L)
+                            val stepSec = doubleTapSeekSeconds
+                            onSeekBy(if (forward) stepSec * 1_000L else -stepSec * 1_000L)
                             val prev = seekFeedback
                             seekFeedback = VideoSeekFeedback(
                                 id = (prev?.id ?: 0) + 1,
                                 forward = forward,
-                                seconds = if (prev != null && prev.forward == forward) prev.seconds + 10 else 10,
+                                seconds = if (prev != null && prev.forward == forward) prev.seconds + stepSec else stepSec,
                             )
                         }
                     },
@@ -570,6 +623,10 @@ internal fun YouTubeWatchLayout(
                 holding2x = holding2x,
                 seekFeedback = seekFeedback,
                 topPadding = 12.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
+            PlayerAdjustHudOverlay(
+                hud = adjustHud,
                 modifier = Modifier.fillMaxSize(),
             )
             if (!(compactPhoneVideo && showControlsOverlay)) {
@@ -1586,9 +1643,13 @@ fun VideoCommentsContent(
     var threadNextToken by remember(contentKey) { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var threadLoading by remember(contentKey) { mutableStateOf<Set<String>>(emptySet()) }
 
-    // Bottom composer state (new comment or reply to [replyTarget]).
+    // Bottom composer state (new comment, reply to [replyTarget], or edit [editingTarget]).
+    val copyToClipboard = rememberCopyToClipboard()
     var draftText by remember(contentKey) { mutableStateOf("") }
     var replyTarget by remember(contentKey) { mutableStateOf<VideoComment?>(null) }
+    var replyParentId by remember(contentKey) { mutableStateOf<String?>(null) }
+    var editingTarget by remember(contentKey) { mutableStateOf<VideoComment?>(null) }
+    var pendingDelete by remember(contentKey) { mutableStateOf<VideoComment?>(null) }
     var posting by remember(contentKey) { mutableStateOf(false) }
     var actionStatus by remember(contentKey) { mutableStateOf<String?>(null) }
 
@@ -1680,26 +1741,88 @@ fun VideoCommentsContent(
         }
     }
 
-    fun startReply(target: VideoComment) {
+    fun startReply(target: VideoComment, parentId: String = target.id, fallbackParams: String? = null) {
         if (!signedIn) {
             actionStatus = "Sign in to reply to comments"
             return
         }
-        if (target.replyParams.isNullOrBlank()) {
+        val effectiveParams = target.replyParams ?: fallbackParams
+        if (effectiveParams.isNullOrBlank()) {
             actionStatus = if (needsChannelCreation) createChannelMessage else "Replies are unavailable for this comment"
             return
         }
-        replyTarget = target
+        editingTarget = null
+        replyTarget = if (target.replyParams != null) target else target.copy(replyParams = effectiveParams)
+        replyParentId = parentId
+        if (target.id != parentId && target.author.isNotBlank()) {
+            val handle = "@${target.author.removePrefix("@").trim()} "
+            if (draftText.isBlank() || draftText.startsWith("@")) {
+                draftText = handle
+            }
+        }
         try { composerFocus.requestFocus() } catch (_: Throwable) {}
+    }
+
+    fun startEdit(target: VideoComment) {
+        if (target.editParams.isNullOrBlank()) {
+            actionStatus = "Editing is unavailable for this comment"
+            return
+        }
+        replyTarget = null
+        replyParentId = null
+        editingTarget = target
+        draftText = target.text
+        try { composerFocus.requestFocus() } catch (_: Throwable) {}
+    }
+
+    fun removeCommentById(targetId: String) {
+        comments = comments.filterNot { it.id == targetId }
+        threadReplies = threadReplies.mapValues { (_, list) -> list.filterNot { it.id == targetId } }
+    }
+
+    fun confirmDelete(target: VideoComment) {
+        val token = target.deleteActionToken ?: return
+        pendingDelete = null
+        scope.launch {
+            YtMusicRepository.youtubeCommentAction(token).onSuccess {
+                removeCommentById(target.id)
+                actionStatus = "Comment deleted"
+            }.onFailure { err ->
+                actionStatus = "Couldn't delete comment${err.message?.take(60)?.let { ": $it" }.orEmpty()}"
+            }
+        }
     }
 
     fun submitComposer() {
         val body = draftText.trim()
         if (body.isEmpty() || posting) return
+        val editing = editingTarget
         val target = replyTarget
+        val parentThreadId = replyParentId ?: target?.id
         posting = true
         scope.launch {
-            if (target != null) {
+            if (editing != null) {
+                val params = editing.editParams
+                if (params.isNullOrBlank()) {
+                    actionStatus = "Editing is unavailable for this comment"
+                    posting = false
+                    return@launch
+                }
+                YtMusicRepository.youtubeUpdateComment(params, body).onSuccess { updated ->
+                    updateCommentById(editing.id) { current ->
+                        updated?.copy(
+                            editParams = updated.editParams ?: current.editParams,
+                            deleteActionToken = updated.deleteActionToken ?: current.deleteActionToken,
+                            isOwnComment = true,
+                        ) ?: current.copy(text = body)
+                    }
+                    draftText = ""
+                    editingTarget = null
+                    actionStatus = "Comment updated"
+                }.onFailure { err ->
+                    actionStatus = "Couldn't update comment${err.message?.take(60)?.let { ": $it" }.orEmpty()}"
+                }
+            } else if (target != null && parentThreadId != null) {
                 val params = target.replyParams
                 if (params.isNullOrBlank()) {
                     actionStatus = "Replies are unavailable for this comment"
@@ -1707,17 +1830,35 @@ fun VideoCommentsContent(
                     return@launch
                 }
                 YtMusicRepository.youtubeCreateCommentReply(params, body).onSuccess { created ->
-                    val fallback = created ?: VideoComment(
+                    val nestedLevel = if (target.id != parentThreadId) {
+                        (target.replyLevel + 1).coerceAtLeast(2)
+                    } else {
+                        1
+                    }
+                    val fallback = (created ?: VideoComment(
                         id = "local-reply-${System.currentTimeMillis()}",
                         author = "You",
                         publishedText = "Just now",
                         text = body,
-                    )
-                    val existing = threadReplies[target.id].orEmpty()
-                    threadReplies = threadReplies + (target.id to (listOf(fallback) + existing).distinctBy { it.id })
-                    expandedThreads = expandedThreads + target.id
+                        isOwnComment = true,
+                    )).copy(replyLevel = maxOf(created?.replyLevel ?: 0, nestedLevel))
+                    val existing = threadReplies[parentThreadId].orEmpty()
+                    val updatedList = if (target.id != parentThreadId) {
+                        val insertAfter = existing.indexOfFirst { it.id == target.id }
+                        if (insertAfter >= 0) {
+                            (existing.subList(0, insertAfter + 1) + fallback + existing.subList(insertAfter + 1, existing.size))
+                                .distinctBy { it.id }
+                        } else {
+                            (existing + fallback).distinctBy { it.id }
+                        }
+                    } else {
+                        (listOf(fallback) + existing).distinctBy { it.id }
+                    }
+                    threadReplies = threadReplies + (parentThreadId to updatedList)
+                    expandedThreads = expandedThreads + parentThreadId
                     draftText = ""
                     replyTarget = null
+                    replyParentId = null
                     actionStatus = "Reply posted"
                 }.onFailure { err ->
                     actionStatus = "Couldn't post reply${err.message?.take(60)?.let { ": $it" }.orEmpty()}"
@@ -1735,6 +1876,7 @@ fun VideoCommentsContent(
                         author = "You",
                         publishedText = "Just now",
                         text = body,
+                        isOwnComment = true,
                     )
                     comments = (listOf(fallback) + comments).distinctBy { it.id }
                     draftText = ""
@@ -1825,10 +1967,16 @@ fun VideoCommentsContent(
                                 isReply = false,
                                 onToggleLike = { toggleLike(comment) },
                                 onReply = if (comment.replyParams != null) {
-                                    { startReply(comment) }
+                                    { startReply(comment, parentId = comment.id) }
                                 } else {
                                     null
                                 },
+                                onCopy = {
+                                    copyToClipboard(comment.text)
+                                    actionStatus = "Copied comment"
+                                },
+                                onEdit = comment.editParams?.let { { startEdit(comment) } },
+                                onDelete = comment.deleteActionToken?.let { { pendingDelete = comment } },
                             )
 
                             val hasReplies = comment.repliesContinuation != null || replies.isNotEmpty() || comment.replyCountText != null
@@ -1865,45 +2013,130 @@ fun VideoCommentsContent(
                             }
 
                             if (isExpanded) {
-                                Column(
+                                val nestedReplies = remember(replies, comment.author) {
+                                    buildNestedReplyList(replies, comment.author)
+                                }
+                                val lineColor = scheme.outlineVariant.copy(alpha = 0.55f)
+                                val indentStep = 22.dp
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 42.dp, top = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        .padding(start = 16.dp, top = 6.dp),
                                 ) {
-                                    replies.forEach { reply ->
-                                        CommentItemRow(
-                                            comment = reply,
-                                            isReply = true,
-                                            onToggleLike = { toggleLike(reply) },
-                                            onReply = if (comment.replyParams != null) {
-                                                { startReply(comment) }
-                                            } else {
-                                                null
-                                            },
+                                    // Outer vertical Reddit/YouTube-style thread line; tapping collapses the thread.
+                                    Box(
+                                        modifier = Modifier.matchParentSize(),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .width(18.dp)
+                                                .clickable { toggleReplies(comment) }
+                                                .drawBehind {
+                                                    val x = size.width / 2f
+                                                    drawLine(
+                                                        color = lineColor,
+                                                        start = Offset(x, 0f),
+                                                        end = Offset(x, (size.height - 10.dp.toPx()).coerceAtLeast(0f)),
+                                                        strokeWidth = 1.5.dp.toPx(),
+                                                        cap = StrokeCap.Round,
+                                                    )
+                                                },
                                         )
                                     }
-                                    if (loadingReplies) {
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                            contentAlignment = Alignment.CenterStart,
-                                        ) {
-                                            com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
-                                                size = 20.dp,
-                                                color = scheme.primary,
-                                                delayMillis = 200L,
-                                            )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 26.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        nestedReplies.forEachIndexed { rIdx, (reply, depth) ->
+                                            val nextDepth = nestedReplies.getOrNull(rIdx + 1)?.second ?: -1
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = indentStep * depth)
+                                                    .drawBehind {
+                                                        val stepPx = indentStep.toPx()
+                                                        val strokeW = 1.5.dp.toPx()
+                                                        // Draw ancestor vertical guide lines for nested sub-replies.
+                                                        for (d in 1..depth) {
+                                                            val gx = -(stepPx * (depth - d)) - 13.dp.toPx()
+                                                            val lineBottom = if (nextDepth >= d) size.height + 12.dp.toPx() else size.height
+                                                            drawLine(
+                                                                color = lineColor,
+                                                                start = Offset(gx, -12.dp.toPx()),
+                                                                end = Offset(gx, if (d == depth) 13.dp.toPx() else lineBottom),
+                                                                strokeWidth = strokeW,
+                                                                cap = StrokeCap.Round,
+                                                            )
+                                                        }
+                                                        val elbowStartX = if (depth == 0) (-17).dp.toPx() else (-13).dp.toPx()
+                                                        val elbowY = 13.dp.toPx()
+                                                        val radius = 8.dp.toPx()
+                                                        val path = Path().apply {
+                                                            moveTo(elbowStartX, elbowY - radius)
+                                                            quadraticTo(
+                                                                elbowStartX,
+                                                                elbowY,
+                                                                elbowStartX + radius,
+                                                                elbowY,
+                                                            )
+                                                            lineTo((-4).dp.toPx(), elbowY)
+                                                        }
+                                                        drawPath(
+                                                            path = path,
+                                                            color = lineColor,
+                                                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                                                        )
+                                                    },
+                                            ) {
+                                                CommentItemRow(
+                                                    comment = reply,
+                                                    isReply = true,
+                                                    onToggleLike = { toggleLike(reply) },
+                                                    onReply = if (reply.replyParams != null || comment.replyParams != null) {
+                                                        {
+                                                            startReply(
+                                                                target = reply,
+                                                                parentId = comment.id,
+                                                                fallbackParams = comment.replyParams,
+                                                            )
+                                                        }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    onCopy = {
+                                                        copyToClipboard(reply.text)
+                                                        actionStatus = "Copied reply"
+                                                    },
+                                                    onEdit = reply.editParams?.let { { startEdit(reply) } },
+                                                    onDelete = reply.deleteActionToken?.let { { pendingDelete = reply } },
+                                                )
+                                            }
                                         }
-                                    } else if (moreRepliesToken != null) {
-                                        TextButton(
-                                            onClick = { loadThreadReplies(comment, more = true) },
-                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                        ) {
-                                            Text(
-                                                text = "Show more replies",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                color = scheme.primary,
-                                            )
+                                        if (loadingReplies) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                contentAlignment = Alignment.CenterStart,
+                                            ) {
+                                                com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                                                    size = 20.dp,
+                                                    color = scheme.primary,
+                                                    delayMillis = 200L,
+                                                )
+                                            }
+                                        } else if (moreRepliesToken != null) {
+                                            TextButton(
+                                                onClick = { loadThreadReplies(comment, more = true) },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Show more replies",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = scheme.primary,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1974,7 +2207,7 @@ fun VideoCommentsContent(
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
-            } else if (replyTarget == null && createCommentParams == null) {
+            } else if (editingTarget == null && replyTarget == null && createCommentParams == null) {
                 Text(
                     text = "Tap Reply on a comment to join the thread",
                     style = MaterialTheme.typography.bodySmall,
@@ -1988,6 +2221,39 @@ fun VideoCommentsContent(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    editingTarget?.let {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(scheme.surfaceContainerHighest)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Editing comment",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    editingTarget = null
+                                    draftText = ""
+                                },
+                                modifier = Modifier.size(24.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cancel edit",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
                     replyTarget?.let { target ->
                         Row(
                             modifier = Modifier
@@ -2006,7 +2272,10 @@ fun VideoCommentsContent(
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(
-                                onClick = { replyTarget = null },
+                                onClick = {
+                                    replyTarget = null
+                                    replyParentId = null
+                                },
                                 modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
@@ -2032,7 +2301,11 @@ fun VideoCommentsContent(
                         ) {
                             if (draftText.isEmpty()) {
                                 Text(
-                                    text = if (replyTarget != null) "Add a reply..." else "Add a comment...",
+                                    text = when {
+                                        editingTarget != null -> "Edit comment..."
+                                        replyTarget != null -> "Add a reply..."
+                                        else -> "Add a comment..."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -2042,9 +2315,9 @@ fun VideoCommentsContent(
                                 onValueChange = { draftText = it },
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                                 cursorBrush = SolidColor(scheme.primary),
+                                singleLine = false,
                                 maxLines = 4,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(onSend = { submitComposer() }),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(composerFocus),
@@ -2063,7 +2336,7 @@ fun VideoCommentsContent(
                             } else {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Post",
+                                    contentDescription = if (editingTarget != null) "Save" else "Post",
                                     tint = if (draftText.isNotBlank()) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f),
                                 )
                             }
@@ -2073,6 +2346,73 @@ fun VideoCommentsContent(
             }
         }
     }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete comment?") },
+            text = { Text("This will permanently remove your comment from YouTube.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete(target) }) {
+                    Text("Delete", color = scheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+private val LEADING_MENTION_REGEX = Regex("^@([\\w.-]+)")
+
+/**
+ * Arranges replies inside a comment thread into a Reddit/YouTube-style nested tree
+ * (depth `0..3`, where `0` is a direct reply to the top-level comment).
+ * Uses YouTube's server `replyLevel` whenever present (`>= 2`); otherwise nests
+ * flat replies by matching leading `@handle` mentions to earlier replies in the thread.
+ */
+private fun buildNestedReplyList(
+    replies: List<VideoComment>,
+    topAuthor: String,
+): List<Pair<VideoComment, Int>> {
+    if (replies.isEmpty()) return emptyList()
+    if (replies.any { it.replyLevel >= 2 }) {
+        return replies.map { it to (it.replyLevel - 1).coerceIn(0, 3) }
+    }
+    val topHandle = topAuthor.removePrefix("@").trim().lowercase()
+    val handleToIndex = LinkedHashMap<String, Int>()
+    val children = HashMap<Int, MutableList<Int>>()
+    val roots = mutableListOf<Int>()
+
+    replies.forEachIndexed { idx, reply ->
+        val mention = LEADING_MENTION_REGEX.find(reply.text.trimStart())
+            ?.groupValues?.getOrNull(1)?.lowercase()
+        val parentIdx = if (mention != null && mention != topHandle) {
+            handleToIndex[mention]
+        } else {
+            null
+        }
+        if (parentIdx != null) {
+            children.getOrPut(parentIdx) { mutableListOf() }.add(idx)
+        } else {
+            roots.add(idx)
+        }
+        val authorHandle = reply.author.removePrefix("@").trim().lowercase()
+        if (authorHandle.isNotEmpty()) {
+            handleToIndex[authorHandle] = idx
+        }
+    }
+
+    val result = ArrayList<Pair<VideoComment, Int>>(replies.size)
+    fun visit(index: Int, depth: Int) {
+        result.add(replies[index] to depth.coerceAtMost(3))
+        children[index]?.forEach { childIdx -> visit(childIdx, depth + 1) }
+    }
+    roots.forEach { visit(it, 0) }
+    return result
 }
 
 @Composable
@@ -2081,9 +2421,94 @@ private fun CommentItemRow(
     isReply: Boolean,
     onToggleLike: () -> Unit,
     onReply: (() -> Unit)?,
+    onCopy: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val avatarSize = if (isReply) 26.dp else 34.dp
+    var likePopVisible by remember(comment.id) { mutableStateOf(false) }
+    var menuExpanded by remember(comment.id) { mutableStateOf(false) }
+    val latestIsLiked by rememberUpdatedState(comment.isLiked)
+    val latestOnToggleLike by rememberUpdatedState(onToggleLike)
+    LaunchedEffect(likePopVisible) {
+        if (likePopVisible) {
+            delay(550L)
+            likePopVisible = false
+        }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(comment.id) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (!latestIsLiked) latestOnToggleLike()
+                        likePopVisible = true
+                    },
+                    onLongPress = {
+                        menuExpanded = true
+                    },
+                )
+            },
+    ) {
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            DropdownMenuItem(
+                text = { Text("Copy") },
+                leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                onClick = {
+                    menuExpanded = false
+                    onCopy()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(if (comment.isLiked) "Unlike" else "Like") },
+                leadingIcon = {
+                    Icon(
+                        if (comment.isLiked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onToggleLike()
+                },
+            )
+            if (onReply != null) {
+                DropdownMenuItem(
+                    text = { Text("Reply") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Comment, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onReply()
+                    },
+                )
+            }
+            if (onEdit != null) {
+                DropdownMenuItem(
+                    text = { Text("Edit") },
+                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onEdit()
+                    },
+                )
+            }
+            if (onDelete != null) {
+                DropdownMenuItem(
+                    text = { Text("Delete", color = scheme.error) },
+                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = scheme.error) },
+                    onClick = {
+                        menuExpanded = false
+                        onDelete()
+                    },
+                )
+            }
+        }
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         if (!comment.authorAvatarUrl.isNullOrBlank()) {
             AsyncImage(
@@ -2235,6 +2660,20 @@ private fun CommentItemRow(
                 }
             }
         }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = likePopVisible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.Center),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.ThumbUp,
+            contentDescription = null,
+            tint = scheme.primary.copy(alpha = 0.85f),
+            modifier = Modifier.size(34.dp),
+        )
+    }
     }
 }
 

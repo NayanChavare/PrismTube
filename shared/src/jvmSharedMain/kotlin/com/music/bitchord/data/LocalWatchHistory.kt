@@ -31,6 +31,7 @@ object LocalWatchHistory {
         val durationText: String? = null,
         val artistId: String? = null,
         val isVideo: Boolean = false,
+        val isShort: Boolean = false,
         val recordedAtMs: Long = 0L,
     ) {
         fun toSong(): Song = Song(
@@ -42,6 +43,7 @@ object LocalWatchHistory {
             artistId = artistId,
             artists = if (artist.isNotBlank()) listOf(ArtistRef(artist, artistId)) else emptyList(),
             isVideo = isVideo,
+            isShort = isShort,
             feedbackToken = "local:$videoId",
         )
     }
@@ -86,6 +88,7 @@ object LocalWatchHistory {
             durationText = song.durationText,
             artistId = song.artistId,
             isVideo = song.isVideo,
+            isShort = song.isShort,
             recordedAtMs = System.currentTimeMillis(),
         )
         synchronized(this) {
@@ -133,7 +136,10 @@ object LocalWatchHistory {
             if (now - item.recordedAtMs <= 15 * 60 * 1000L && seen.add(item.videoId)) {
                 val match = remoteById[item.videoId]
                 result += if (match != null) {
-                    match.copy(isVideo = item.isVideo || match.isVideo)
+                    match.copy(
+                        isVideo = item.isVideo || match.isVideo,
+                        isShort = item.isShort || match.isShort,
+                    )
                 } else {
                     item.toSong()
                 }

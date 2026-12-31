@@ -26,6 +26,16 @@ private val startNanos = System.nanoTime()
 
 internal actual fun uptimeMillis(): Long = (System.nanoTime() - startNanos) / 1_000_000L
 
+@Composable
+internal actual fun rememberCopyToClipboard(): (String) -> Unit = remember {
+    { text ->
+        runCatching {
+            java.awt.Toolkit.getDefaultToolkit().systemClipboard
+                .setContents(java.awt.datatransfer.StringSelection(text), null)
+        }.isSuccess
+    }
+}
+
 // Skia blurs at every size; there is no platform floor to check.
 internal actual val renderEffectBlurSupported: Boolean = true
 
@@ -38,6 +48,18 @@ internal actual fun VideoControlBackdrop(
     glassTint: Color,
     modifier: Modifier,
 ) = Unit
+
+@Composable
+actual fun rememberScreenBrightnessController(): ScreenBrightnessController =
+    remember {
+        object : ScreenBrightnessController {
+            private var level = 1f
+            override fun current(): Float = level
+            override fun set(level: Float) {
+                this.level = level.coerceIn(0.01f, 1.0f)
+            }
+        }
+    }
 
 // A desktop display's idle timeout is the user's own business.
 @Composable

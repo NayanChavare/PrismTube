@@ -143,6 +143,7 @@ interface PlayerSettingsSource {
     val audioQualityWifi: StateFlow<AudioQuality>
     val fullBleedArtwork: StateFlow<Boolean>
     val showTotalDuration: StateFlow<Boolean>
+    val doubleTapSeekSeconds: StateFlow<Int> get() = defaultDoubleTapSeekSeconds
     val hideSongStatus: StateFlow<Boolean>
     val showQueueHistory: StateFlow<Boolean>
     val hideVolumeBar: StateFlow<Boolean>
@@ -156,9 +157,11 @@ interface PlayerSettingsSource {
     val disableBlendEffects: StateFlow<Boolean>
     val showNerdStats: StateFlow<Boolean>
     val playbackSpeed: StateFlow<Float> get() = defaultPlaybackSpeed
+    val playerGesturesEnabled: StateFlow<Boolean> get() = defaultPlayerGesturesEnabled
 
     fun setLastPlayerScreen(value: LastPlayerScreen)
     fun setPlaybackSpeed(value: Float, persist: Boolean = true) = Unit
+    fun setShowTotalDuration(value: Boolean) = Unit
 }
 
 /** The player's name for the installed host's settings, read where AppSettings used to be. */
@@ -166,6 +169,8 @@ internal val PlayerSettings: PlayerSettingsSource
     get() = PlayerPlatform.host.settings
 
 private val defaultPlaybackSpeed: StateFlow<Float> = MutableStateFlow(1.0f)
+private val defaultPlayerGesturesEnabled: StateFlow<Boolean> = MutableStateFlow(false)
+private val defaultDoubleTapSeekSeconds: StateFlow<Int> = MutableStateFlow(10)
 
 /** A system output level, 0..1, and the means to set it. */
 interface SystemVolume {

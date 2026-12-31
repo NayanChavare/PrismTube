@@ -47,6 +47,9 @@ class SabrDataSource(
         }
         val handle = SabrProtocol.handleForUri(uriString)
         if (handle == null) {
+            if (SabrProtocol.isSabrUri(uriString)) {
+                throw IOException("SABR stream handle expired")
+            }
             openedHttp = true
             activeUri = dataSpec.uri
             return httpUpstream.open(dataSpec)

@@ -127,12 +127,23 @@ internal fun FullscreenVideoPlayer(
     renderVideoSurface: Boolean = true,
 ) {
     if (renderVideoSurface) HideSystemBars(true)
+    val playerGesturesEnabled by PlayerSettings.playerGesturesEnabled.collectAsStateWithLifecycle()
+    val doubleTapSeekSeconds by PlayerSettings.doubleTapSeekSeconds.collectAsStateWithLifecycle()
+    var adjustHud by remember { mutableStateOf<PlayerAdjustHud?>(null) }
     var controlsShown by remember { mutableStateOf(true) }
     // Bumped by every touch on the controls, so the idle timer starts over.
     var touches by remember { mutableIntStateOf(0) }
     var holding2x by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<VideoSeekFeedback?>(null) }
     val latestOnHoldSpeed2x by rememberUpdatedState(onHoldSpeed2x)
+
+    LaunchedEffect(adjustHud?.dragging, adjustHud?.level, adjustHud?.kind) {
+        val current = adjustHud ?: return@LaunchedEffect
+        if (!current.dragging) {
+            delay(650L)
+            if (adjustHud?.dragging == false) adjustHud = null
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -156,51 +167,42 @@ internal fun FullscreenVideoPlayer(
         }
     }
 
+    val exitDownThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.toPx() }
+    var exitTotalDownY by remember { mutableStateOf(0f) }
+    var exitTriggered by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxSize()
             .then(if (renderVideoSurface) Modifier.background(Color.Black) else Modifier)
-            .pointerInput(Unit) {
-                val exitDownThresholdPx = 72.dp.toPx()
-                val topEdgeGuardPx = 72.dp.toPx()
-                val bottomEdgeGuardPx = 48.dp.toPx()
-                val sideEdgeGuardPx = 24.dp.toPx()
-                var totalDownY = 0f
-                var triggered = false
-                var ignoreGesture = false
-                detectVerticalDragGestures(
-                    onDragStart = { startOffset ->
-                        totalDownY = 0f
-                        triggered = false
-                        // Never exit fullscreen when pulling down the status bar / notification shade
-                        // or using system back / home edge gestures.
-                        ignoreGesture = startOffset.y <= topEdgeGuardPx ||
-                            startOffset.y >= size.height - bottomEdgeGuardPx ||
-                            startOffset.x <= sideEdgeGuardPx ||
-                            startOffset.x >= size.width - sideEdgeGuardPx
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        if (ignoreGesture || triggered) return@detectVerticalDragGestures
-                        totalDownY += dragAmount
-                        if (totalDownY >= exitDownThresholdPx) {
-                            triggered = true
-                            change.consume()
+            .playerBrightnessVolumeGestures(
+                enabled = playerGesturesEnabled,
+                onHudChanged = { adjustHud = it },
+                onVerticalDragFallbackStart = {
+                    exitTotalDownY = 0f
+                    exitTriggered = false
+                },
+                onVerticalDragFallback = { dragAmount ->
+                    if (!exitTriggered) {
+                        exitTotalDownY += dragAmount
+                        if (exitTotalDownY >= exitDownThresholdPx) {
+                            exitTriggered = true
                             onExitFullscreen()
                         }
-                    },
-                )
-            }
+                    }
+                },
+            )
             .videoPlayerGestures(
                 enabled = true,
                 onTap = { controlsShown = !controlsShown },
                 onDoubleTapSeek = { forward ->
                     if (!isLive) {
-                        onSeekBy(if (forward) 10_000L else -10_000L)
+                        val stepSec = doubleTapSeekSeconds
+                        onSeekBy(if (forward) stepSec * 1_000L else -stepSec * 1_000L)
                         val prev = seekFeedback
                         seekFeedback = VideoSeekFeedback(
                             id = (prev?.id ?: 0) + 1,
                             forward = forward,
-                            seconds = if (prev != null && prev.forward == forward) prev.seconds + 10 else 10,
+                            seconds = if (prev != null && prev.forward == forward) prev.seconds + stepSec else stepSec,
                         )
                     }
                 },
@@ -253,6 +255,10 @@ internal fun FullscreenVideoPlayer(
             holding2x = holding2x,
             seekFeedback = seekFeedback,
             topPadding = 20.dp,
+            modifier = Modifier.fillMaxSize(),
+        )
+        PlayerAdjustHudOverlay(
+            hud = adjustHud,
             modifier = Modifier.fillMaxSize(),
         )
 

@@ -1408,6 +1408,15 @@ object Innertube {
         }
     }
 
+    /** Edits an existing comment authored by the signed-in account. */
+    suspend fun webUpdateComment(updateCommentParams: String, text: String): JsonObject {
+        requireSession()
+        return postWeb("comment/update_comment", anonymous = false) {
+            put("updateCommentParams", updateCommentParams)
+            put("commentText", text)
+        }
+    }
+
     /**
      * Creates a playlist and returns its id.
      *

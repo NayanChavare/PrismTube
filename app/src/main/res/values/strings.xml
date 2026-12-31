@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">PrismTube</string>
+    <string name="app_label_youtube" translatable="false">YouTube</string>
+    <string name="app_name_setting" translatable="false">App name</string>
     <string name="playback_channel_name">Now playing</string>
     <string name="download_channel_name">Downloads</string>
     <string name="download_channel_description">Videos being saved offline</string>

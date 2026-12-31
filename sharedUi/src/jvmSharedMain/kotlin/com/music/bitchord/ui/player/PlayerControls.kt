@@ -267,10 +267,19 @@ internal fun VideoCapsuleProgressBar(
     fullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
 ) {
+    val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
     val progress = shown().coerceIn(0f, 1f)
     val elapsedMs = if (durationMs > 0L) (progress * durationMs).toLong() else 0L
     val elapsedLabel = formatTime(elapsedMs)
-    val totalLabel = if (durationMs > 0L) formatTime(durationMs) else null
+    val totalLabel = if (durationMs > 0L) {
+        if (showTotalDuration) {
+            formatTime(durationMs)
+        } else {
+            "-${formatTime((durationMs - elapsedMs).coerceAtLeast(0L))}"
+        }
+    } else {
+        null
+    }
     val scheme = MaterialTheme.colorScheme
     val barHeight = when {
         dense -> 32.dp
@@ -352,6 +361,7 @@ internal fun VideoCapsuleProgressBar(
                 VideoControlBox(
                     shape = RoundedCornerShape(50),
                     cornerRadius = (-1).dp,
+                    onClick = { PlayerSettings.setShowTotalDuration(!showTotalDuration) },
                     modifier = Modifier.height(pillHeight),
                 ) {
                     Text(

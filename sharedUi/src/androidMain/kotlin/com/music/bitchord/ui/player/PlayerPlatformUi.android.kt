@@ -31,6 +31,17 @@ import java.lang.reflect.Method
 
 internal actual fun uptimeMillis(): Long = SystemClock.uptimeMillis()
 
+@Composable
+internal actual fun rememberCopyToClipboard(): (String) -> Unit {
+    val context = LocalContext.current
+    return androidx.compose.runtime.remember(context) {
+        { text ->
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            manager?.setPrimaryClip(android.content.ClipData.newPlainText("comment", text))
+        }
+    }
+}
+
 // RenderEffect, API 31+; `Modifier.blur` is a no-op below it.
 internal actual val renderEffectBlurSupported: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -127,6 +138,38 @@ private object Qpr2BackdropBlur {
             recording.drawColor(tintColor)
             backdropNode.endRecording()
             canvas.drawRenderNode(backdropNode)
+        }
+    }
+}
+
+@Composable
+actual fun rememberScreenBrightnessController(): ScreenBrightnessController {
+    val view = LocalView.current
+    val context = LocalContext.current
+    return androidx.compose.runtime.remember(view, context) {
+        object : ScreenBrightnessController {
+            override fun current(): Float {
+                val window = com.music.bitchord.ui.theme.findWindow(view)
+                val attr = window?.attributes?.screenBrightness ?: -1f
+                if (attr in 0.01f..1.0f) return attr
+                val sys = try {
+                    android.provider.Settings.System.getInt(
+                        context.contentResolver,
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                        128,
+                    )
+                } catch (_: Throwable) {
+                    128
+                }
+                return (sys / 255f).coerceIn(0.01f, 1.0f)
+            }
+
+            override fun set(level: Float) {
+                val window = com.music.bitchord.ui.theme.findWindow(view) ?: return
+                val lp = window.attributes
+                lp.screenBrightness = level.coerceIn(0.01f, 1.0f)
+                window.attributes = lp
+            }
         }
     }
 }

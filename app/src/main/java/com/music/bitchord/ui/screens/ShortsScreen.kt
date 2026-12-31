@@ -90,10 +90,12 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import android.os.Build
 import com.music.bitchord.ui.player.LocalVideoBackdrop
+import com.music.bitchord.ui.player.nativeVideoBackdropBlur
 import com.music.bitchord.ui.player.ShortsPlayerEngine
 import com.music.bitchord.ui.player.ShortsVideoSurface
 import com.music.bitchord.ui.player.VideoCommentsContent
 import com.music.bitchord.ui.player.VideoControlBox
+import kotlinx.coroutines.delay
 
 /**
  * Full-bleed vertical-swipe YouTube Shorts player with frosted right-hand
@@ -113,6 +115,7 @@ fun ShortsScreen(
     feedVersion: Int = 0,
     onLoadMore: (() -> Unit)? = null,
     onPageChanged: ((Int, ShortVideo) -> Unit)? = null,
+    isTabActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val isPlaying by ShortsPlayerEngine.isPlaying.collectAsStateWithLifecycle()
@@ -129,6 +132,9 @@ fun ShortsScreen(
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { ShortsPlayerEngine.setCaptionsTickerActive(false) }
+    }
+    LaunchedEffect(isTabActive) {
+        if (!isTabActive) ShortsPlayerEngine.stop()
     }
 
     when (state) {
@@ -187,8 +193,10 @@ fun ShortsScreen(
             val latestOnActive by rememberUpdatedState(onActiveShortChanged)
             val latestLoadMore by rememberUpdatedState(onLoadMore)
             val latestOnPageChanged by rememberUpdatedState(onPageChanged)
+            val latestIsTabActive by rememberUpdatedState(isTabActive)
 
-            LaunchedEffect(pagerState.currentPage, shorts.size, feedVersion) {
+            LaunchedEffect(pagerState.currentPage, shorts.size, feedVersion, isTabActive) {
+                if (!isTabActive) return@LaunchedEffect
                 val idx = pagerState.currentPage
                 shorts.getOrNull(idx)?.let { current ->
                     latestOnPageChanged?.invoke(idx, current)
@@ -213,14 +221,17 @@ fun ShortsScreen(
                     .background(Color.Black),
             ) { page ->
                 val rawShort = shorts[page]
-                val isActive = page == pagerState.currentPage
+                val isActive = isTabActive && page == pagerState.currentPage
                 var detailOverride by remember(rawShort.videoId) { mutableStateOf<ShortVideo?>(null) }
                 val short = detailOverride ?: rawShort
                 LaunchedEffect(rawShort.videoId, isActive) {
                     if (!isActive || detailOverride != null) return@LaunchedEffect
-                    if (rawShort.likeCountText == null && rawShort.description == null) {
+                    if (rawShort.likeCountText == null || rawShort.description == null || rawShort.commentCountText == null) {
                         YtMusicRepository.youtubeShortDetails(rawShort).getOrNull()?.let { enriched ->
                             detailOverride = enriched
+                            if (latestIsTabActive && page == pagerState.currentPage) {
+                                latestOnActive(enriched)
+                            }
                         }
                     }
                 }
@@ -300,7 +311,7 @@ fun ShortsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Comments",
+                        text = listOfNotNull("Comments", target.commentCountText?.takeIf { it.isNotBlank() }).joinToString(" • "),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
@@ -596,10 +607,20 @@ private fun ShortVideoPage(
         }
 
         val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-        val useLiveBlur = isActive && !reduceDynamicBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val useLiveBlur = !reduceDynamicBlur && !nativeVideoBackdropBlur &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val shortsHaze = remember { HazeState() }
         var holding2x by remember(short.videoId) { mutableStateOf(false) }
+        var likeBurstVisible by remember(short.videoId) { mutableStateOf(false) }
         val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+        val latestOnToggleLike by rememberUpdatedState(onToggleLike)
+        val latestIsLiked by rememberUpdatedState(isLiked)
+        LaunchedEffect(likeBurstVisible) {
+            if (likeBurstVisible) {
+                delay(650L)
+                likeBurstVisible = false
+            }
+        }
         androidx.compose.runtime.DisposableEffect(short.videoId, isActive) {
             onDispose {
                 if (holding2x) {
@@ -617,6 +638,10 @@ private fun ShortVideoPage(
                     var activated2x = false
                     detectTapGestures(
                         onTap = { latestOnTogglePlayPause() },
+                        onDoubleTap = {
+                            if (!latestIsLiked) latestOnToggleLike()
+                            likeBurstVisible = true
+                        },
                         onLongPress = {
                             activated2x = true
                             holding2x = true
@@ -686,7 +711,7 @@ private fun ShortVideoPage(
                         cornerRadius = 20.dp,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(horizontal = 24.dp),
+                            .padding(start = 20.dp, end = 78.dp),
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -794,6 +819,20 @@ private fun ShortVideoPage(
                 )
             }
 
+            AnimatedVisibility(
+                visible = isActive && likeBurstVisible,
+                enter = fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()),
+                exit = fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.defaultEffects()),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ThumbUp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(92.dp),
+                )
+            }
+
             // Right-hand M3E frosted action stack (Like, Comments, Captions, Share, Save — no Remix).
             Column(
                 modifier = Modifier
@@ -810,7 +849,7 @@ private fun ShortVideoPage(
                 )
                 ShortGlassAction(
                     icon = Icons.AutoMirrored.Rounded.Comment,
-                    label = "Comments",
+                    label = short.commentCountText?.takeIf { it.isNotBlank() } ?: "Comments",
                     highlighted = false,
                     onClick = onOpenComments,
                 )

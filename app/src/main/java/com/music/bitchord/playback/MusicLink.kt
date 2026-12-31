@@ -134,7 +134,7 @@ object MusicLink {
             return null
         }
         val isVideoHost = true
-        val firstSeg = segments.firstOrNull()
+        val firstSeg = segments.firstOrNull()?.lowercase()
         return when (firstSeg) {
             "attribution_link" -> {
                 val nested = uri.getQueryParameter("u")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -148,7 +148,8 @@ object MusicLink {
                 ?: playlist(list)
             "playlist" -> playlist(list)
             // A Short, live stream, embed, or `/e/` link carries the id as segment 1.
-            "shorts" -> segments.getOrNull(1)?.let { track(it, isVideoHost = true, isShort = true) }
+            "shorts" -> (segments.getOrNull(1) ?: uri.getQueryParameter("v"))
+                ?.let { track(it, isVideoHost = true, isShort = true) }
             "live", "embed", "e", "v" -> segments.getOrNull(1)?.let { track(it, isVideoHost = true) }
             // `channel/UC…` is an artist; `browse/MPREb…` is a release. Both
             // are browse ids already, so neither needs rewriting.
@@ -189,7 +190,8 @@ object MusicLink {
             "watch", "" -> uri.getQueryParameter("v")?.let { track(it, isVideoHost = true) }
                 ?: first?.let { track(it, isVideoHost = true) }
                 ?: playlist(list)
-            "shorts" -> first?.let { track(it, isVideoHost = true, isShort = true) }
+            "shorts" -> (first ?: uri.getQueryParameter("v"))
+                ?.let { track(it, isVideoHost = true, isShort = true) }
             "live", "embed", "v" -> first?.let { track(it, isVideoHost = true) }
             "playlist" -> playlist(list)
             "channel", "browse" -> first?.takeIf { it.isNotBlank() }?.let(LinkRequest::Page)

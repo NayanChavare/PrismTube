@@ -65,9 +65,11 @@ object AppSettings {
     val meteredConnection = MutableStateFlow<Boolean?>(null)
 
     val skipSilence = MutableStateFlow(false)
+    val playerGesturesEnabled = MutableStateFlow(false)
     val youtubePremiumAudio = MutableStateFlow(false)
 
     val playbackSpeed = MutableStateFlow(1.0f)
+    val doubleTapSeekSeconds = MutableStateFlow(10)
     val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val amoledTheme = MutableStateFlow(false)
 
@@ -144,8 +146,10 @@ object AppSettings {
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         skipSilence.value = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+        playerGesturesEnabled.value = prefs.getBoolean(KEY_PLAYER_GESTURES_ENABLED, false)
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
+        doubleTapSeekSeconds.value = prefs.getInt(KEY_DOUBLE_TAP_SEEK_SECONDS, 10).coerceIn(5, 60)
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "SYSTEM")
         }.getOrDefault(ThemeMode.SYSTEM)
@@ -319,6 +323,17 @@ object AppSettings {
     fun setSkipSilence(value: Boolean) {
         skipSilence.value = value
         prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
+    }
+
+    fun setPlayerGesturesEnabled(value: Boolean) {
+        playerGesturesEnabled.value = value
+        prefs.edit().putBoolean(KEY_PLAYER_GESTURES_ENABLED, value).apply()
+    }
+
+    fun setDoubleTapSeekSeconds(value: Int) {
+        val clamped = value.coerceIn(5, 60)
+        doubleTapSeekSeconds.value = clamped
+        prefs.edit().putInt(KEY_DOUBLE_TAP_SEEK_SECONDS, clamped).apply()
     }
 
     fun setYoutubePremiumAudio(value: Boolean) {
@@ -512,8 +527,10 @@ object AppSettings {
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_SKIP_SILENCE = "skip_silence"
+    private const val KEY_PLAYER_GESTURES_ENABLED = "player_gestures_enabled"
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
     private const val KEY_SPEED = "playback_speed"
+    private const val KEY_DOUBLE_TAP_SEEK_SECONDS = "double_tap_seek_seconds"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_AMOLED_THEME = "amoled_theme"
     private const val KEY_MATERIAL_EXPRESSIVE_LEGACY = "material_expressive"
