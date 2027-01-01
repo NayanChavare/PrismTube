@@ -65,7 +65,7 @@ private val SubtitleWidths = listOf(0.34f, 0.44f, 0.27f, 0.38f, 0.31f)
 fun ShimmerBox(modifier: Modifier = Modifier, shape: Shape = BlockShape) {
     val base = MaterialTheme.colorScheme.surfaceVariant
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-    if (reduceAnimation) {
+    if (reduceAnimation || !LocalPlayingBarsMotion.current) {
         Box(modifier.clip(shape).background(base))
         return
     }

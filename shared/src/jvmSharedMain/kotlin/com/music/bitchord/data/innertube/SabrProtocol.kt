@@ -1099,38 +1099,47 @@ object SabrProtocol {
         }
     }
 
-    private fun readUmpVarInt(input: InputStream): Long? = readUmpVarIntWithSize(input)?.first
+    private fun readUmpVarInt(input: InputStream): Long? {
+        val first = input.read()
+        if (first < 0) return null
+        return readUmpVarIntValue(input, first)
+    }
 
     private fun readUmpVarIntWithSize(input: InputStream): Pair<Long, Int>? {
         val first = input.read()
         if (first < 0) return null
-        val size = when {
-            first < 0x80 -> 1
-            first < 0xC0 -> 2
-            first < 0xE0 -> 3
-            first < 0xF0 -> 4
-            else -> 5
-        }
-        val buf = ByteArray(size)
-        buf[0] = first.toByte()
-        var off = 1
-        while (off < size) {
-            val r = input.read(buf, off, size - off)
-            if (r < 0) return null
-            off += r
-        }
-        if (size == 5) {
-            val v = (buf[1].toLong() and 0xFF) or
-                ((buf[2].toLong() and 0xFF) shl 8) or
-                ((buf[3].toLong() and 0xFF) shl 16) or
-                ((buf[4].toLong() and 0xFF) shl 24)
-            return v to 5
-        }
-        var value = (first and (0xFF ushr size)).toLong()
-        for (i in 1 until size) {
-            value = value or ((buf[i].toLong() and 0xFF) shl (8 - size + 8 * (i - 1)))
-        }
+        val size = umpVarIntSize(first)
+        val value = readUmpVarIntValue(input, first, size) ?: return null
         return value to size
+    }
+
+    private fun umpVarIntSize(first: Int): Int = when {
+        first < 0x80 -> 1
+        first < 0xC0 -> 2
+        first < 0xE0 -> 3
+        first < 0xF0 -> 4
+        else -> 5
+    }
+
+    private fun readUmpVarIntValue(input: InputStream, first: Int, size: Int = umpVarIntSize(first)): Long? {
+        if (size == 1) return first.toLong()
+        val b1 = input.read()
+        if (b1 < 0) return null
+        if (size == 2) return (first and 0x3F).toLong() or (b1.toLong() shl 6)
+        val b2 = input.read()
+        if (b2 < 0) return null
+        if (size == 3) return (first and 0x1F).toLong() or (b1.toLong() shl 5) or (b2.toLong() shl 13)
+        val b3 = input.read()
+        if (b3 < 0) return null
+        if (size == 4) {
+            return (first and 0x0F).toLong() or
+                (b1.toLong() shl 4) or
+                (b2.toLong() shl 12) or
+                (b3.toLong() shl 20)
+        }
+        val b4 = input.read()
+        if (b4 < 0) return null
+        return b1.toLong() or (b2.toLong() shl 8) or (b3.toLong() shl 16) or (b4.toLong() shl 24)
     }
 
     private fun readExact(input: InputStream, count: Int): ByteArray? {

@@ -678,6 +678,7 @@ object ShortsPlayerEngine {
 fun ShortsVideoSurface(
     videoId: String,
     holdLastFrame: Boolean = false,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var textureView by remember(videoId) { mutableStateOf<TextureView?>(null) }
@@ -694,7 +695,8 @@ fun ShortsVideoSurface(
     val surfaceAlpha = if (rendered) 1f else 0f
     val aspect = videoAspect.coerceIn(0.25f, 3f)
 
-    DisposableEffect(textureView, videoId) {
+    DisposableEffect(textureView, videoId, isActive) {
+        if (!isActive) return@DisposableEffect onDispose {}
         val view = textureView ?: return@DisposableEffect onDispose {}
         val detach = ShortsPlayerEngine.attachSurface(view, videoId)
         onDispose {

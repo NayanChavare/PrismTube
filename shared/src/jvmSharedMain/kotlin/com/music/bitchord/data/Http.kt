@@ -39,7 +39,7 @@ object Http {
         .writeTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
-        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
         .build()
 
     val transportClient: OkHttpClient = baseClient

@@ -108,6 +108,9 @@ object YtMusicRepository {
     fun clearWatchInfoCache() {
         watchInfoCache.clear()
         artistPageCache.clear()
+        moodGenreShelfCache.clear()
+        captionsCache.clear()
+        attemptedAvatarLookups.clear()
     }
 
     fun cachedWatchInfo(videoId: String): VideoWatchInfo? {
@@ -802,7 +805,12 @@ object YtMusicRepository {
         moodGenreShelfCache[key]?.let { return Result.success(it) }
         return call("mood-genre:$browseId") {
             InnertubeParser.parseHome(Innertube.browse(browseId, params))
-        }.also { result -> result.getOrNull()?.let { moodGenreShelfCache.putIfAbsent(key, it) } }
+        }.also { result ->
+            result.getOrNull()?.let {
+                trimMapFraction(moodGenreShelfCache, MAX_WATCH_INFO_CACHE)
+                moodGenreShelfCache.putIfAbsent(key, it)
+            }
+        }
     }
 
     /** A category card borrows the first real cover from the playlists it opens. */

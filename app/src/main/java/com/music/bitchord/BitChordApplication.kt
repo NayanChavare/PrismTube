@@ -202,7 +202,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.20)
+                    .maxSizePercent(context, 0.12)
                     .build()
             }
             .diskCache {
@@ -240,6 +240,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
         val aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = aggressive)
         com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)

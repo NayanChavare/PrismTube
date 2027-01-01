@@ -1106,7 +1106,24 @@ private fun BitChordApp(
     }
 
     /** Plays a Short in the isolated [ShortsPlayerEngine] without creating or touching any Mini Player. */
-    val playShortInPlace: (ShortVideo) -> Unit = { short ->
+    val playShortInPlace: (ShortVideo) -> Unit = { incoming ->
+        // Keep already-enriched metadata when the pager re-emits the stub row
+        // (e.g. after background feed append or pagination changes shorts.size).
+        val prev = activeShort
+        val short = if (prev != null && prev.videoId == incoming.videoId) {
+            incoming.copy(
+                title = incoming.title.ifBlank { prev.title },
+                channelName = incoming.channelName.ifBlank { prev.channelName },
+                channelId = incoming.channelId ?: prev.channelId,
+                channelAvatarUrl = incoming.channelAvatarUrl ?: prev.channelAvatarUrl,
+                description = incoming.description ?: prev.description,
+                likeCountText = incoming.likeCountText ?: prev.likeCountText,
+                likedCountText = incoming.likedCountText ?: prev.likedCountText,
+                commentCountText = incoming.commentCountText ?: prev.commentCountText,
+            )
+        } else {
+            incoming
+        }
         activeShort = short
         com.music.bitchord.data.LocalWatchHistory.record(short.toSong())
         YtMusicRepository.invalidateHistoryCache()
@@ -1383,7 +1400,7 @@ private fun BitChordApp(
         dismissPlayer()
         androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
             shortsReturnState = returnTo
-            viewModel.openChannelShort(listOf(short), 0)
+            viewModel.openShortWithFeed(short)
             navigator.clear()
             selectedTab = TAB_SHORTS
             mainTabPagerState.requestScrollToPage(TAB_SHORTS)
@@ -2868,12 +2885,16 @@ private fun BitChordApp(
                         } else HorizontalPager(
                             state = mainTabPagerState,
                             userScrollEnabled = visibleEntry == null && detail == null && !(showNowPlaying && !playerSheetMotion.closing),
-                            beyondViewportPageCount = 1,
+                            beyondViewportPageCount = 3,
                             pageSpacing = 0.dp,
                             key = { page -> mapVisualToTab(page) },
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
                             val tabPage = mapVisualToTab(page)
+                            val tabVisible = tabPage == mainTabPagerState.currentPage ||
+                                tabPage == mainTabPagerState.targetPage ||
+                                tabSwap?.second == tabPage
+                            CompositionLocalProvider(LocalPlayingBarsMotion provides (LocalPlayingBarsMotion.current && tabVisible)) {
                             when (tabPage) {
                             TAB_HOME -> HomeScreen(
                                 state = visibleHomeState,
@@ -3121,6 +3142,7 @@ private fun BitChordApp(
                                 },
                                 contentPadding = listPadding,
                             )
+                            }
                             }
                         }
                     }
@@ -3511,7 +3533,7 @@ private fun BitChordApp(
                             try {
                                 mainTabPagerState.animateScrollToPage(
                                     page = adjacentSlot,
-                                    animationSpec = spring(dampingRatio = 0.94f, stiffness = 480f),
+                                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
                                 )
                                 if (tabJumpToken == token) {
                                     androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
@@ -3538,7 +3560,7 @@ private fun BitChordApp(
                             try {
                                 mainTabPagerState.animateScrollToPage(
                                     page = index,
-                                    animationSpec = spring(dampingRatio = 0.94f, stiffness = 480f),
+                                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
                                 )
                             } finally {
                                 if (tabJumpToken == token) tabClickTarget = null

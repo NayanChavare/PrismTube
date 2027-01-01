@@ -92,25 +92,34 @@ fun ExpressiveLoadingIndicator(
         return
     }
 
-    val transition = rememberInfiniteTransition(label = "m3eLoading")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4550, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "m3eLoadingPhase",
-    )
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4550, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "m3eLoadingSpin",
-    )
+    val animate = LocalPlayingBarsMotion.current
+    val transition = if (animate) rememberInfiniteTransition(label = "m3eLoading") else null
+    val phase = if (transition != null) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 7f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4550, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "m3eLoadingPhase",
+        ).value
+    } else {
+        0f
+    }
+    val rotation = if (transition != null) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4550, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "m3eLoadingSpin",
+        ).value
+    } else {
+        0f
+    }
 
     // Lobe count & depth morphing loosely inspired by M3E's 7-shape sequence.
     val lobes = remember { floatArrayOf(4f, 6f, 8f, 12f, 5f, 3f, 7f) }

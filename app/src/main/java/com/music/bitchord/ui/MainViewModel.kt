@@ -1503,6 +1503,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _shorts.value = UiState.Success(channelShorts)
     }
 
+    /**
+     * Opens a single Short (from a deep link, History, Watch Later, or Liked)
+     * immediately at page 0 while appending the Shorts feed behind it so the
+     * user can keep scrolling without interrupting playback.
+     */
+    fun openShortWithFeed(short: ShortVideo) {
+        shortsRequested = true
+        viewingChannelShorts = true
+        _shortsLoadingMore.value = false
+        _shortsInitialPage.value = 0
+        _shortsFeedVersion.update { it + 1 }
+        val version = _shortsFeedVersion.value
+        val existingFeed = mainShortsItems.filter { it.videoId != short.videoId }
+        if (existingFeed.isNotEmpty()) {
+            shortsContinuation = mainShortsContinuation
+            _shorts.value = UiState.Success(listOf(short) + existingFeed)
+            return
+        }
+        shortsContinuation = null
+        _shorts.value = UiState.Success(listOf(short))
+        viewModelScope.launch {
+            YtMusicRepository.youtubeShorts()
+                .onSuccess { feed ->
+                    if (_shortsFeedVersion.value != version) return@onSuccess
+                    val unique = feed.items.distinctBy { it.videoId }
+                    val unseen = unique.filterNot { it.videoId in watchedShortIds }
+                    val ordered = if (unseen.isNotEmpty()) unseen else unique
+                    val tail = ordered.filter { it.videoId != short.videoId }
+                    if (mainShortsItems.isEmpty()) {
+                        mainShortsItems = ordered
+                        mainShortsContinuation = feed.continuation
+                    }
+                    shortsContinuation = feed.continuation
+                    if (tail.isNotEmpty()) {
+                        _shorts.value = UiState.Success(listOf(short) + tail)
+                    }
+                }
+        }
+    }
+
     fun loadShorts() {
         shortsRequested = true
         viewingChannelShorts = false

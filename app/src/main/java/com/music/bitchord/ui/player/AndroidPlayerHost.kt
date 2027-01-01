@@ -142,7 +142,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 }
 
 private val VIDEO_CONTROL_BLUR = 34.dp
-private const val VIDEO_CONTROL_BACKDROP_SCALE = 0.25f
+private const val VIDEO_CONTROL_BACKDROP_SCALE = 0.125f
 
 private class MusicStreamVolume(context: Context) : SystemVolume {
     private val manager = context.getSystemService(AudioManager::class.java)

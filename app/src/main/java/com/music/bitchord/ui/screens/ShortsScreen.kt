@@ -187,9 +187,8 @@ fun ShortsScreen(
             }
 
             val clampedInitial = initialPage.coerceIn(0, (shorts.size - 1).coerceAtLeast(0))
-            val pagerState = androidx.compose.runtime.key(feedVersion) {
-                rememberPagerState(initialPage = clampedInitial, pageCount = { shorts.size })
-            }
+            androidx.compose.runtime.key(feedVersion) {
+            val pagerState = rememberPagerState(initialPage = clampedInitial, pageCount = { shorts.size })
             val latestOnActive by rememberUpdatedState(onActiveShortChanged)
             val latestLoadMore by rememberUpdatedState(onLoadMore)
             val latestOnPageChanged by rememberUpdatedState(onPageChanged)
@@ -215,12 +214,12 @@ fun ShortsScreen(
             VerticalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                key = { index -> "${feedVersion}:${shorts[index].videoId}#$index" },
+                key = { index -> "${feedVersion}:${shorts.getOrNull(index)?.videoId.orEmpty()}#$index" },
                 modifier = modifier
                     .fillMaxSize()
                     .background(Color.Black),
             ) { page ->
-                val rawShort = shorts[page]
+                val rawShort = shorts.getOrNull(page) ?: return@VerticalPager
                 val isCurrentPage = page == pagerState.currentPage
                 val isActive = isTabActive && isCurrentPage
                 var detailOverride by remember(rawShort.videoId) { mutableStateOf<ShortVideo?>(null) }
@@ -284,6 +283,7 @@ fun ShortsScreen(
                     onShare = { onShare(short) },
                     onSave = { onSave(short) },
                 )
+            }
             }
         }
     }
@@ -676,6 +676,7 @@ private fun ShortVideoPage(
                 ShortsVideoSurface(
                     videoId = short.videoId,
                     holdLastFrame = holdingFrame,
+                    isActive = isActive,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
