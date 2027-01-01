@@ -1471,20 +1471,28 @@ private fun BitChordApp(
                 }
             }
             is LinkRequest.Search -> {
-                val songs = if (!request.play) null else {
-                    YtMusicRepository.search(request.query, SearchFilter.SONGS).getOrNull()
-                        ?.filterIsInstance<SearchResult.Track>()
+                val resolved = if (!request.play) null else {
+                    MusicLink.resolveVoiceSearch(request.query, request.voice)
                 }
-                val top = songs?.firstOrNull()?.song
-                if (top != null) {
-                    playRadio(top, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+                val songs = resolved?.songs.orEmpty()
+                if (resolved?.collectionTitle != null && songs.isNotEmpty()) {
+                    playFrom(
+                        songs,
+                        0,
+                        QueueSource(resolved.collectionTitle, PlaybackSourceType.SEARCH),
+                    )
                 } else {
-                    // Either the link was a search to look at, or "play X"
-                    // found nothing to start — and the results are a better
-                    // answer to a spoken request than silence is.
-                    dismissPlayer()
-                    navigator.reset(AppRoute.Search)
-                    viewModel.searchFor(request.query)
+                    val top = songs.firstOrNull()
+                    if (top != null) {
+                        playRadio(top, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+                    } else {
+                        // Either the link was a search to look at, or "play X"
+                        // found nothing to start — and the results are a better
+                        // answer to a spoken request than silence is.
+                        dismissPlayer()
+                        navigator.reset(AppRoute.Search)
+                        viewModel.searchFor(request.query)
+                    }
                 }
             }
             // "Play music", nothing named. The playback service restores its

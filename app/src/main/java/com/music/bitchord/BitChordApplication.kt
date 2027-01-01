@@ -244,10 +244,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         val aggressive = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         com.music.bitchord.data.innertube.SabrProtocol.trimMemory(aggressive = aggressive)
         com.music.bitchord.data.innertube.MorpheStreamResolver.trimMemory(aggressive = aggressive)
+        com.music.bitchord.data.innertube.MorpheJavaScript.trimMemory(aggressive = aggressive)
+        com.music.bitchord.data.YtMusicRepository.trimMemory(aggressive = aggressive)
         com.music.bitchord.ui.player.ShortsPlayerEngine.trimMemory(aggressive = aggressive)
         com.music.bitchord.ui.player.MusicVideoEngine.trimMemory(aggressive = aggressive)
         if (aggressive) {
-            com.music.bitchord.data.YtMusicRepository.clearWatchInfoCache()
             SingletonImageLoader.get(this).memoryCache?.clear()
         }
     }

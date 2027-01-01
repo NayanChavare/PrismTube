@@ -113,6 +113,21 @@ object YtMusicRepository {
         attemptedAvatarLookups.clear()
     }
 
+    fun trimMemory(aggressive: Boolean = false) {
+        if (aggressive) {
+            clearWatchInfoCache()
+            showByToken.clear()
+            webContinuationTokens.clear()
+            channelAvatarCache.clear()
+            videoAvatarCache.clear()
+        } else {
+            if (moodGenreShelfCache.size > MAX_WATCH_INFO_CACHE) moodGenreShelfCache.clear()
+            if (captionsCache.size > MAX_WATCH_INFO_CACHE) captionsCache.clear()
+            if (showByToken.size > MAX_CONTINUATION_TOKENS) showByToken.clear()
+            if (attemptedAvatarLookups.size > 128) attemptedAvatarLookups.clear()
+        }
+    }
+
     fun cachedWatchInfo(videoId: String): VideoWatchInfo? {
         val entry = watchInfoCache[videoId] ?: return null
         if (com.music.bitchord.data.MonotonicClock.nowMs() - entry.second > WATCH_INFO_TTL_MS) {
