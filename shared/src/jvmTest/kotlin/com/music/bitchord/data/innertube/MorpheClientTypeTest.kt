@@ -34,21 +34,16 @@ class MorpheClientTypeTest {
     }
 
     @Test
-    fun signedInFallbackPrioritizesSignedInClientsFirst() {
+    fun signedInFallbackFollowsMorpheV290Order() {
         val visionSignedIn = MorpheClientType.fallbackOrder(
             preferred = MorpheClientType.VISIONOS_1_02,
             signedIn = true,
             tvCookieRejected = false,
         )
-        assertEquals(MorpheClientType.VISIONOS_1_02, visionSignedIn.first())
-        assertTrue(
-            visionSignedIn.indexOf(MorpheClientType.TV_SABR) <
-                visionSignedIn.indexOf(MorpheClientType.ANDROID_CREATOR),
-        )
-        assertTrue(
-            visionSignedIn.indexOf(MorpheClientType.TV_SABR) <
-                visionSignedIn.indexOf(MorpheClientType.ANDROID_CREATOR),
-        )
+        assertEquals(MorpheClientType.VISIONOS_1_02, visionSignedIn[0])
+        assertEquals(MorpheClientType.TV_SABR, visionSignedIn[1])
+        assertEquals(MorpheClientType.TV_SABR_WII_U, visionSignedIn[2])
+        assertEquals(MorpheClientType.ANDROID_CREATOR, visionSignedIn[3])
         assertFalse(MorpheClientType.VISIONOS_1_06 in visionSignedIn)
         assertFalse(MorpheClientType.VISIONOS_1_03 in visionSignedIn)
         assertFalse(MorpheClientType.VISIONOS_1_06_AV1 in visionSignedIn)
@@ -60,6 +55,17 @@ class MorpheClientTypeTest {
         )
         assertEquals(MorpheClientType.TV_SABR, tvSabrSignedIn[0])
         assertEquals(MorpheClientType.TV_SABR_WII_U, tvSabrSignedIn[1])
-        assertEquals(MorpheClientType.TV_DASH, tvSabrSignedIn[2])
+        assertEquals(MorpheClientType.ANDROID_CREATOR, tvSabrSignedIn[2])
+        assertEquals(MorpheClientType.TV_DASH, tvSabrSignedIn[3])
+
+        val tvRejected = MorpheClientType.fallbackOrder(
+            preferred = MorpheClientType.TV_SABR,
+            signedIn = true,
+            tvCookieRejected = true,
+        )
+        assertEquals(MorpheClientType.ANDROID_CREATOR, tvRejected[0])
+        assertFalse(MorpheClientType.TV_SABR in tvRejected)
+        assertFalse(MorpheClientType.TV_SABR_WII_U in tvRejected)
+        assertFalse(MorpheClientType.TV_DASH in tvRejected)
     }
 }

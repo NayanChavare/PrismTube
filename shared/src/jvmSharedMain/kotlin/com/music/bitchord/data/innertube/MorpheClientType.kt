@@ -2,10 +2,11 @@ package com.music.bitchord.data.innertube
 
 /**
  * Pure Morphe spoofing client catalog mirroring
- * `app.morphe.extension.shared.spoof.ClientType` and `SpoofVideoStreamsPatch` (`v2.6.0`).
+ * `app.morphe.extension.shared.spoof.ClientType` and `SpoofVideoStreamsPatch` (`v2.9.0`).
  *
- * Defaults to signed-in [TV_SABR] matching Morphe YouTube's default, and automatically steps
- * through [TV_SABR_WII_U], [TV_DASH], [VISIONOS_1_02], and Web/VR fallbacks if needed.
+ * Defaults to signed-in [TV_SABR] matching Morphe YouTube's default, and follows Morphe
+ * `v2.9.0`'s YouTube client fallback chain ([TV_SABR], [TV_SABR_WII_U], [ANDROID_CREATOR])
+ * before stepping through secondary/anonymous fallbacks when needed.
  */
 enum class MorpheClientType(
     val id: Int,
@@ -292,13 +293,15 @@ enum class MorpheClientType(
             entries.firstOrNull { it.name == key && it.userSelectable } ?: TV_SABR
 
         /**
-         * Morphe fallback chain starting at [preferred].
+         * Morphe `v2.9.0` YouTube fallback chain starting at [preferred].
          *
-         * Always tries [preferred] first (paired with [TV_SABR_WII_U] when [preferred] is
-         * [TV_SABR]). When signed in, prioritizes signed-in clients ([TV_SABR], [TV_SABR_WII_U],
-         * [TV_DASH], [MWEB], [WEB], [ANDROID_CREATOR]) before falling back to anonymous clients
-         * ([VISIONOS_1_02], [ANDROID_VR_DASH], ...). Experimental visionOS variants removed per
-         * Morphe v2.7.0 (653aa6af).
+         * Mirrors `StreamingDataRequest.buildClientOrder` with YouTube's
+         * `availableClients = [TV_SABR, ANDROID_CREATOR]`: tries [preferred] first
+         * (paired with [TV_SABR_WII_U] when [preferred] is [TV_SABR]), then
+         * [TV_SABR] -> [TV_SABR_WII_U] -> [ANDROID_CREATOR] when signed in,
+         * followed by secondary/anonymous fallbacks ([TV_DASH], [VISIONOS_1_02],
+         * [ANDROID_VR_DASH], [MWEB], [WEB], ...) for signed-out, TV-rejected, or
+         * non-SABR download paths.
          */
         fun fallbackOrder(
             preferred: MorpheClientType,
@@ -306,21 +309,26 @@ enum class MorpheClientType(
             tvCookieRejected: Boolean = false,
         ): List<MorpheClientType> {
             val ordered = LinkedHashSet<MorpheClientType>()
-            ordered += preferred
-            if (preferred == TV_SABR) {
-                ordered += TV_SABR_WII_U
+            val skipTv = signedIn && tvCookieRejected
+            if (!skipTv || (preferred != TV_SABR && preferred != TV_SABR_WII_U && preferred != TV_DASH)) {
+                ordered += preferred
+                if (preferred == TV_SABR && !skipTv) {
+                    ordered += TV_SABR_WII_U
+                }
             }
             if (signedIn) {
-                if (!tvCookieRejected) {
+                if (!skipTv) {
                     ordered += TV_SABR
                     ordered += TV_SABR_WII_U
+                }
+                ordered += ANDROID_CREATOR
+                if (!skipTv) {
                     ordered += TV_DASH
                 }
                 ordered += VISIONOS_1_02
                 ordered += ANDROID_VR_DASH
                 ordered += MWEB
                 ordered += WEB
-                ordered += ANDROID_CREATOR
             } else {
                 ordered += TV_SABR
                 ordered += TV_SABR_WII_U
