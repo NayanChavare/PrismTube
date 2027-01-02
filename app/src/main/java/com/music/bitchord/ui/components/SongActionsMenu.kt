@@ -1,16 +1,20 @@
 package com.music.bitchord.ui.components
 
-import com.music.bitchord.ui.icons.BrokenHeart
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.R
 
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,13 +25,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbDownOffAlt
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.theme.ExpressiveMotion
+import com.music.bitchord.ui.theme.ExpressiveShapeTokens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -169,82 +184,29 @@ fun SongActionsMenu(
     // Neutral rather than the sleeve's colours: the panel floats over the page
     // or the player, and an accent pitched against the artwork's tint is not
     // guaranteed to read against the panel.
-    val palette = neutralMenuPalette()
     val liked = likeStatus == LikeStatus.LIKE
     val disliked = likeStatus == LikeStatus.DISLIKE
-    // A local file or a finished download has no YouTube identity behind it to
-    // rate, save, queue into a playlist, fetch again, or share a link for.
     val isOffline = song.localUri != null
+    val canRate = isOffline || signedIn
+    val shareAction = onShare?.takeIf { !isOffline }
+    val insideDrawer = LocalInsidePlayerDrawer.current
 
-    val rows: @Composable ColumnScope.() -> Unit = {
-        // Groups are drawn as they turn out to have something in them, and the
-        // separator goes *before* a group, never after — so a menu whose last
-        // group is empty doesn't end on a stray line.
-        var drawnAny = false
-        fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
-        val canRate = isOffline || signedIn
-        val shareAction = onShare?.takeIf { !isOffline }
-
-        // Leads with the actions it is opened for most, as tiles: the rating
-        // — kept up after a tap, so the new state shows in place — and Share.
-        if (canRate || shareAction != null) {
-            if (startsGroup()) IosMenuSeparator()
-            IosMenuQuickActions {
-                if (canRate) {
-                    IosMenuQuickAction(
-                        icon = if (liked) SfIcons.StarFill else SfIcons.Star,
-                        label = stringResource(R.string.like),
-                        tint = if (liked) palette.accent else null,
-                        onClick = onToggleLike,
-                    )
-                }
-                // No dislike for a device file: there is no recommendation
-                // feed on the device for one to steer.
-                if (signedIn && !isOffline) {
-                    IosMenuQuickAction(
-                        icon = if (disliked) BrokenHeart.Fill else BrokenHeart.Outline,
-                        label = stringResource(R.string.dislike),
-                        tint = if (disliked) palette.accent else null,
-                        onClick = onToggleDislike,
-                    )
-                }
-                shareAction?.let {
-                    IosMenuQuickAction(icon = SfIcons.Share, label = stringResource(R.string.share), onClick = it)
-                }
-            }
-        }
-
-        // Leads the list whenever it's available: which recording is playing
-        // is the one question that has to be answered before any of the rows
-        // below mean anything — there is no point rating, queueing or
-        // downloading the wrong version of a song.
-        //
-        // The two are never both present — one is offered for a track playing
-        // a substituted copy, the other for a track held on YouTube's own —
-        // and between them they are the whole of the choice, which is why they
-        // sit in the same group.
-        if (onRollbackToOriginal != null || onUpgradeQuality != null || onToggleAudioVersion != null) {
-            if (startsGroup()) IosMenuSeparator()
-            (onRollbackToOriginal ?: onUpgradeQuality)?.let {
-                ActionRow(
+    val versionGroup = buildList<M3eActionItem> {
+        (onRollbackToOriginal ?: onUpgradeQuality)?.let { action ->
+            add(
+                M3eActionItem(
                     icon = if (onRollbackToOriginal != null) SfIcons.Revert else SfIcons.Upgrade,
                     label = stringResource(
-                        if (onRollbackToOriginal != null) {
-                            R.string.revert_to_original
-                        } else {
-                            R.string.upgrade_quality
-                        },
+                        if (onRollbackToOriginal != null) R.string.revert_to_original else R.string.upgrade_quality,
                     ),
-                    accent = palette.accent,
                     enabled = onRollbackToOriginal != null || !upgradeQualityInProgress,
-                    onClick = it,
-                )
-            }
-            // Which recording, not which quality — a different question from
-            // the row above, so it sits right under it rather than merged
-            // into it.
-            onToggleAudioVersion?.let {
-                ActionRow(
+                    onClick = action,
+                ),
+            )
+        }
+        onToggleAudioVersion?.let { action ->
+            add(
+                M3eActionItem(
                     icon = if (isAudioVersion) SfIcons.Video else SfIcons.MusicNote,
                     label = stringResource(
                         when {
@@ -254,141 +216,461 @@ fun SongActionsMenu(
                             else -> R.string.convert_to_audio
                         },
                     ),
-                    accent = palette.accent,
                     enabled = !audioVersionMissing,
-                    onClick = it,
-                )
-            }
-        }
-
-        // The account's rows, or for a local file or download the offline
-        // player's own pair: a heart that files the track under this device's
-        // Liked playlist, and the device's playlists. [likeStatus] is that
-        // playlist's answer there, not YouTube's, and neither needs an account.
-        // Remove stands without an account too: a playlist imported onto
-        // this device is the user's to edit while signed out.
-        if (canRate || onRemoveFromPlaylist != null || onToggleWatchLater != null) {
-            if (startsGroup()) IosMenuSeparator()
-            onToggleWatchLater?.let { toggle ->
-                ActionRow(
-                    icon = SfIcons.Clock,
-                    label = if (inWatchLater) "Remove from Watch later" else "Save to Watch later",
-                    accent = palette.accent,
-                    onClick = toggle,
-                )
-            }
-            if (canRate) {
-                ActionRow(
-                    icon = SfIcons.AddToPlaylist,
-                    label = stringResource(R.string.add_to_playlist),
-                    accent = palette.accent,
-                    onClick = onAddToPlaylist,
-                )
-            }
-            onRemoveFromPlaylist?.let {
-                ActionRow(
-                    icon = SfIcons.RemoveFromPlaylist,
-                    label = stringResource(R.string.remove_from_playlist),
-                    accent = palette.accent,
-                    onClick = it,
-                )
-            }
-        }
-
-        // Where the track goes next, and what is kept of it. The file rows
-        // ride in this group rather than one of their own because for a
-        // device file they can all be absent, and a group may not be empty.
-        if (startsGroup()) IosMenuSeparator()
-        if (!song.isVideo) {
-            ActionRow(
-                icon = SfIcons.Radio,
-                label = stringResource(R.string.start_radio),
-                accent = palette.accent,
-                onClick = onStartRadio,
+                    onClick = action,
+                ),
             )
-        }
-        if (!fromQueue) {
-            ActionRow(
-                icon = SfIcons.PlayNext,
-                label = stringResource(R.string.play_next),
-                accent = palette.accent,
-                onClick = onPlayNext,
-            )
-            ActionRow(
-                icon = SfIcons.PlayLast,
-                label = stringResource(R.string.add_to_queue),
-                accent = palette.accent,
-                onClick = onAddToQueue,
-            )
-        }
-        DownloadRow(song, palette, isOffline, onDownload)
-        onRemoveFromHistory?.let {
-            ActionRow(
-                icon = SfIcons.History,
-                label = stringResource(R.string.remove_from_history),
-                accent = palette.accent,
-                onClick = it,
-            )
-        }
-        onNotInterested?.let {
-            ActionRow(
-                icon = SfIcons.VisibilityOff,
-                label = stringResource(R.string.not_interested),
-                accent = palette.accent,
-                onClick = it,
-            )
-        }
-        onDontSuggestChannel?.let {
-            ActionRow(
-                icon = SfIcons.Close,
-                label = stringResource(R.string.dont_suggest_channel),
-                accent = palette.accent,
-                onClick = it,
-            )
-        }
-
-        if (!song.isVideo) {
-            if (startsGroup()) IosMenuSeparator()
-            // Names where each one leads under it, as a menu's "Go to" does.
-            when (val id = song.albumId) {
-                null -> if (resolvingLinks) {
-                    LoadingActionRow(SfIcons.Album, stringResource(R.string.open_album), palette)
-                }
-                else -> ActionRow(
-                    SfIcons.Album,
-                    stringResource(R.string.open_album),
-                    accent = palette.accent,
-                    description = song.albumName,
-                ) { onOpenAlbum(id) }
-            }
-            when (val id = song.artistId) {
-                null -> if (resolvingLinks) {
-                    LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
-                }
-                else -> ActionRow(
-                    SfIcons.Artist,
-                    stringResource(R.string.open_artist),
-                    accent = palette.accent,
-                    description = song.artist.takeIf { it.isNotBlank() },
-                ) { onOpenArtist(id) }
-            }
-            ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
-                showingSongInfo = true
-            }
-        }
-
-        // The player's own: about the track playing right now rather than
-        // about the song as a thing in a library.
-        onCopyLog?.let {
-            if (startsGroup()) IosMenuSeparator()
-            // Last: the one row here nobody reaches for by accident.
-            ActionRow(SfIcons.Bug, stringResource(R.string.copy_log), accent = palette.accent, onClick = it)
         }
     }
 
-    CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
-        Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            rows()
+    val saveGroup = buildList<M3eActionItem> {
+        onToggleWatchLater?.let { toggle ->
+            add(
+                M3eActionItem(
+                    icon = SfIcons.Clock,
+                    label = if (inWatchLater) "Remove from Watch later" else "Save to Watch later",
+                    active = inWatchLater,
+                    onClick = toggle,
+                ),
+            )
+        }
+        if (canRate) {
+            add(
+                M3eActionItem(
+                    icon = Icons.Rounded.BookmarkAdd,
+                    label = stringResource(R.string.add_to_playlist),
+                    onClick = onAddToPlaylist,
+                ),
+            )
+        }
+        onRemoveFromPlaylist?.let { remove ->
+            add(
+                M3eActionItem(
+                    icon = SfIcons.RemoveFromPlaylist,
+                    label = stringResource(R.string.remove_from_playlist),
+                    onClick = remove,
+                ),
+            )
+        }
+    }
+
+    val downloadItem = rememberDownloadActionItem(song, isOffline, onDownload)
+    val playbackGroup = buildList<M3eActionItem> {
+        if (!song.isVideo) {
+            add(
+                M3eActionItem(
+                    icon = SfIcons.Radio,
+                    label = stringResource(R.string.start_radio),
+                    onClick = onStartRadio,
+                ),
+            )
+        }
+        downloadItem?.let(::add)
+        onRemoveFromHistory?.let { remove ->
+            add(
+                M3eActionItem(
+                    icon = SfIcons.History,
+                    label = stringResource(R.string.remove_from_history),
+                    onClick = remove,
+                ),
+            )
+        }
+        onNotInterested?.let { action ->
+            add(
+                M3eActionItem(
+                    icon = SfIcons.VisibilityOff,
+                    label = stringResource(R.string.not_interested),
+                    onClick = action,
+                ),
+            )
+        }
+        onDontSuggestChannel?.let { action ->
+            add(
+                M3eActionItem(
+                    icon = SfIcons.Close,
+                    label = stringResource(R.string.dont_suggest_channel),
+                    onClick = action,
+                ),
+            )
+        }
+    }
+
+    val infoGroup = buildList<M3eActionItem> {
+        if (!song.isVideo) {
+            when (val id = song.albumId) {
+                null -> if (resolvingLinks) {
+                    add(M3eActionItem(icon = SfIcons.Album, label = stringResource(R.string.open_album), enabled = false, loading = true))
+                }
+                else -> add(
+                    M3eActionItem(
+                        icon = SfIcons.Album,
+                        label = stringResource(R.string.open_album),
+                        description = song.albumName,
+                        onClick = { onOpenAlbum(id) },
+                    ),
+                )
+            }
+            when (val id = song.artistId) {
+                null -> if (resolvingLinks) {
+                    add(M3eActionItem(icon = SfIcons.Artist, label = stringResource(R.string.open_artist), enabled = false, loading = true))
+                }
+                else -> add(
+                    M3eActionItem(
+                        icon = SfIcons.Artist,
+                        label = stringResource(R.string.open_artist),
+                        description = song.artist.takeIf { it.isNotBlank() },
+                        onClick = { onOpenArtist(id) },
+                    ),
+                )
+            }
+            add(
+                M3eActionItem(
+                    icon = SfIcons.Info,
+                    label = stringResource(R.string.song_info),
+                    onClick = { showingSongInfo = true },
+                ),
+            )
+        }
+        onCopyLog?.let { action ->
+            add(M3eActionItem(icon = SfIcons.Bug, label = stringResource(R.string.copy_log), onClick = action))
+        }
+    }
+
+    val quickActions = buildList<M3eQuickAction> {
+        if (canRate) {
+            add(
+                M3eQuickAction(
+                    icon = if (liked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                    label = stringResource(R.string.like),
+                    active = liked,
+                    onClick = onToggleLike,
+                ),
+            )
+        }
+        if (signedIn && !isOffline) {
+            add(
+                M3eQuickAction(
+                    icon = if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
+                    label = stringResource(R.string.dislike),
+                    active = disliked,
+                    onClick = onToggleDislike,
+                ),
+            )
+        }
+        shareAction?.let { share ->
+            add(
+                M3eQuickAction(
+                    icon = Icons.Rounded.Share,
+                    label = stringResource(R.string.share),
+                    active = false,
+                    onClick = share,
+                ),
+            )
+        }
+    }
+
+    val scrollMod = if (insideDrawer) Modifier else Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(scrollMod),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (song.artist.isNotBlank() && insideDrawer) {
+            Text(
+                text = song.artist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+            )
+        }
+        if (quickActions.isNotEmpty()) {
+            M3eQuickActionsRow(quickActions)
+        }
+        if (versionGroup.isNotEmpty()) M3eMenuGroup(versionGroup)
+        if (saveGroup.isNotEmpty()) M3eMenuGroup(saveGroup)
+        if (playbackGroup.isNotEmpty()) M3eMenuGroup(playbackGroup)
+        if (infoGroup.isNotEmpty()) M3eMenuGroup(infoGroup)
+    }
+}
+
+/** True when rendered inside a [com.music.bitchord.ui.player.PlayerDrawer] that already scrolls. */
+internal val LocalInsidePlayerDrawer = staticCompositionLocalOf { false }
+
+private data class M3eQuickAction(
+    val icon: ImageVector,
+    val label: String,
+    val active: Boolean,
+    val onClick: () -> Unit,
+)
+
+private data class M3eActionItem(
+    val icon: ImageVector,
+    val label: String,
+    val description: String? = null,
+    val value: String? = null,
+    val active: Boolean = false,
+    val isError: Boolean = false,
+    val enabled: Boolean = true,
+    val loading: Boolean = false,
+    val onClick: (() -> Unit)? = null,
+)
+
+@Composable
+private fun M3eQuickActionsRow(actions: List<M3eQuickAction>) {
+    val haptics = rememberHaptics()
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+    ) {
+        actions.forEachIndexed { index, action ->
+            val shape = when {
+                actions.size <= 1 -> RoundedCornerShape(18.dp)
+                index == 0 -> RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 4.dp, bottomEnd = 4.dp)
+                index == actions.lastIndex -> RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 18.dp, bottomEnd = 18.dp)
+                else -> RoundedCornerShape(4.dp)
+            }
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.96f else 1f,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "songQuickScale",
+            )
+            val bg by animateColorAsState(
+                targetValue = if (action.active) {
+                    lerp(scheme.primaryContainer, scheme.primary, 0.22f).copy(alpha = 0.92f)
+                } else {
+                    scheme.surfaceContainerHighest.copy(alpha = 0.56f)
+                },
+                animationSpec = ExpressiveMotion.fastEffects(),
+                label = "songQuickBg",
+            )
+            val border by animateColorAsState(
+                targetValue = if (action.active) {
+                    scheme.primary.copy(alpha = 0.42f)
+                } else {
+                    scheme.outlineVariant.copy(alpha = 0.24f)
+                },
+                animationSpec = ExpressiveMotion.fastEffects(),
+                label = "songQuickBorder",
+            )
+            val tint = if (action.active) scheme.onPrimaryContainer else scheme.onSurface
+            val itemShape = if (action.active) RoundedCornerShape(ExpressiveShapeTokens.Medium) else shape
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(itemShape)
+                    .background(bg)
+                    .border(if (action.active) 1.dp else 0.75.dp, border, itemShape)
+                    .clickable(interactionSource = interaction, indication = null) {
+                        haptics.play(Haptic.Select)
+                        action.onClick()
+                    }
+                    .padding(vertical = 9.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    imageVector = action.icon,
+                    contentDescription = action.label,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = action.label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (action.active) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = tint,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun M3eMenuGroup(items: List<M3eActionItem>) {
+    val haptics = rememberHaptics()
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+    ) {
+        items.forEachIndexed { index, item ->
+            val top = if (index == 0) 18.dp else 4.dp
+            val bottom = if (index == items.lastIndex) 18.dp else 4.dp
+            val baseShape = if (items.size <= 1) {
+                RoundedCornerShape(18.dp)
+            } else {
+                RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+            }
+            val rowShape = if (item.active) RoundedCornerShape(ExpressiveShapeTokens.Medium) else baseShape
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed && item.enabled) 0.96f else 1f,
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                label = "songMenuRowScale",
+            )
+            val bg by animateColorAsState(
+                targetValue = if (item.active) {
+                    lerp(scheme.primaryContainer, scheme.primary, 0.22f).copy(alpha = 0.92f)
+                } else {
+                    scheme.surfaceContainerHighest.copy(alpha = 0.56f)
+                },
+                animationSpec = ExpressiveMotion.fastEffects(),
+                label = "songMenuRowBg",
+            )
+            val border by animateColorAsState(
+                targetValue = if (item.active) {
+                    scheme.primary.copy(alpha = 0.42f)
+                } else {
+                    scheme.outlineVariant.copy(alpha = 0.24f)
+                },
+                animationSpec = ExpressiveMotion.fastEffects(),
+                label = "songMenuRowBorder",
+            )
+            val alpha = if (item.enabled) 1f else 0.45f
+            val fg = when {
+                item.isError -> scheme.error
+                item.active -> scheme.onPrimaryContainer
+                else -> scheme.onSurface
+            }.copy(alpha = alpha)
+            val subFg = (if (item.active) scheme.onPrimaryContainer.copy(alpha = 0.80f) else scheme.onSurfaceVariant).copy(alpha = alpha)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(rowShape)
+                    .background(bg)
+                    .border(if (item.active) 1.dp else 0.75.dp, border, rowShape)
+                    .clickable(
+                        enabled = item.enabled && item.onClick != null,
+                        interactionSource = interaction,
+                        indication = null,
+                    ) {
+                        haptics.play(Haptic.Select)
+                        item.onClick?.invoke()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (item.active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!item.description.isNullOrBlank()) {
+                        Text(
+                            text = item.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = subFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                when {
+                    item.loading -> ExpressiveLoadingIndicator(
+                        size = 16.dp,
+                        color = subFg,
+                        delayMillis = 200L,
+                    )
+                    item.value != null -> Text(
+                        text = item.value,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (item.isError) scheme.error else scheme.primary,
+                        maxLines = 1,
+                    )
+                    item.active -> Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberDownloadActionItem(
+    song: Song,
+    isOffline: Boolean,
+    onDownload: () -> Unit,
+): M3eActionItem? {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val active by Downloads.active.collectAsStateWithLifecycle()
+    val saved by Downloads.saved.collectAsStateWithLifecycle()
+    val recorded = saved[song.videoId]
+    val file by produceState(recorded?.let(Uri::parse), song.videoId, recorded) {
+        value = Downloads.savedUri(context, song.videoId)
+    }
+    DisposableEffect(song.videoId) {
+        onDispose { Downloads.dismissFailure(song.videoId) }
+    }
+    return when (val state = active[song.videoId]) {
+        is DownloadState.Queued -> M3eActionItem(
+            icon = SfIcons.Download,
+            label = stringResource(R.string.queued),
+            value = stringResource(R.string.cancel),
+            onClick = { Downloads.cancel(song.videoId) },
+        )
+        is DownloadState.Running -> M3eActionItem(
+            icon = SfIcons.Download,
+            label = stringResource(R.string.download_notification_title),
+            value = if (state.fraction > 0f) "${(state.fraction * 100).toInt()}%" else null,
+            onClick = { Downloads.cancel(song.videoId) },
+        )
+        is DownloadState.Failed -> M3eActionItem(
+            icon = SfIcons.ErrorOutline,
+            label = state.reason,
+            value = stringResource(R.string.retry),
+            isError = true,
+            onClick = onDownload,
+        )
+        null -> if (file != null) {
+            M3eActionItem(
+                icon = SfIcons.Downloaded,
+                label = stringResource(R.string.saved_to_downloads),
+                value = stringResource(R.string.delete),
+                active = true,
+                onClick = { scope.launch { Downloads.delete(context, song.videoId) } },
+            )
+        } else if (!isOffline) {
+            M3eActionItem(
+                icon = SfIcons.Download,
+                label = stringResource(R.string.download),
+                onClick = onDownload,
+            )
+        } else {
+            null
         }
     }
 }
@@ -400,118 +682,6 @@ fun SongActionsMenu(
 internal enum class ActionRowStyle { Sheet, Menu }
 
 internal val LocalActionRowStyle = staticCompositionLocalOf { ActionRowStyle.Sheet }
-
-/**
- * The popup's colours: the iOS menu panel's own, so the menu reads the same in
- * light and dark whatever the artwork is. Shaped as an [ArtworkPalette] so every
- * row below takes it exactly as it takes a sleeve's.
- */
-@Composable
-private fun neutralMenuPalette(): ArtworkPalette {
-    val accent = MaterialTheme.colorScheme.primary
-    val colors = iosMenuColors()
-    return remember(accent, colors) {
-        ArtworkPalette(
-            background = colors.fill,
-            wash = colors.fill,
-            elevated = colors.fill,
-            accent = accent,
-            onBackground = colors.label,
-            onBackgroundVariant = colors.secondaryLabel,
-            divider = colors.separator,
-        )
-    }
-}
-
-/**
- * One row carrying the whole life of a download: start it, watch it, cancel it,
- * and delete what it produced.
- *
- * A row rather than a screen because that is the size of the decision. The
- * files land in the device's own Music folder, which already has a manager
- * — the Files app — and building a second one inside this app would be
- * duplicating it in a worse place. What this app uniquely knows is which *song*
- * a file belongs to, and that is exactly what this row says.
- *
- * The state comes straight from [Downloads] rather than through the caller: it
- * changes while the menu is open, and threading a flow through the menu's
- * signature would buy nothing over reading it where it's drawn — the same
- * arrangement the sleep timer row already uses.
- */
-@Composable
-private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean, onDownload: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val active by Downloads.active.collectAsStateWithLifecycle()
-    val saved by Downloads.saved.collectAsStateWithLifecycle()
-
-    // The record is a claim about a folder the user manages themselves, so it
-    // is checked against the disk rather than trusted — re-checked whenever the
-    // record for this track changes, which is what makes the row settle onto
-    // "Saved" the moment a download finishes.
-    //
-    // Seeded with the record rather than with null so that moment isn't a
-    // flicker: a finished download clears the running state and writes the
-    // record in the same breath, and starting pessimistic would show "Download"
-    // again for as long as the check off the main thread takes.
-    val recorded = saved[song.videoId]
-    val file by produceState(recorded?.let(Uri::parse), song.videoId, recorded) {
-        value = Downloads.savedUri(context, song.videoId)
-    }
-
-    // A failure is worth stating once. Leaving it set would have the row still
-    // reporting last week's dead connection the next time the menu is opened.
-    DisposableEffect(song.videoId) {
-        onDispose { Downloads.dismissFailure(song.videoId) }
-    }
-
-    when (val state = active[song.videoId]) {
-        is DownloadState.Queued -> ActionRow(
-            icon = SfIcons.Download,
-            label = stringResource(R.string.queued),
-            value = stringResource(R.string.cancel),
-            accent = palette.accent,
-        ) { Downloads.cancel(song.videoId) }
-
-        is DownloadState.Running -> ActionRow(
-            icon = SfIcons.Download,
-            label = stringResource(R.string.download_notification_title),
-            // Indeterminate until the first response names a length; a
-            // stuck "0%" reads as broken where a bare label reads as starting.
-            value = if (state.fraction > 0f) "${(state.fraction * 100).toInt()}%" else null,
-            tint = palette.accent,
-            accent = palette.accent,
-        ) { Downloads.cancel(song.videoId) }
-
-        is DownloadState.Failed -> ActionRow(
-            icon = SfIcons.ErrorOutline,
-            label = state.reason,
-            value = stringResource(R.string.retry),
-            // Not the artwork's colour: a failure has to stay legible as a
-            // failure whatever the sleeve happens to be tinted.
-            tint = MaterialTheme.colorScheme.error,
-            accent = MaterialTheme.colorScheme.error,
-            onClick = onDownload,
-        )
-
-        null -> if (file != null) {
-            ActionRow(
-                icon = SfIcons.Downloaded,
-                label = stringResource(R.string.saved_to_downloads),
-                value = stringResource(R.string.delete),
-                tint = palette.accent,
-                accent = palette.accent,
-            ) { scope.launch { Downloads.delete(context, song.videoId) } }
-        } else if (!isOffline) {
-            ActionRow(
-                icon = SfIcons.Download,
-                label = stringResource(R.string.download),
-                accent = palette.accent,
-                onClick = onDownload,
-            )
-        }
-    }
-}
 
 /**
  * One line of an actions list: an iOS menu row on a menu panel, a full-width
@@ -580,23 +750,6 @@ internal fun ActionRow(
                 maxLines = 1,
             )
         }
-    }
-}
-
-/**
- * Stands in for [ActionRow] while whether it belongs on the menu at all is
- * still unknown — "Open album" or "Open artist" before the lookup for their
- * ids has come back. A spinner rather than the row simply being missing, so
- * it doesn't read as decided against until it actually is.
- */
-@Composable
-private fun LoadingActionRow(icon: ImageVector, label: String, palette: ArtworkPalette) {
-    IosMenuRow(label = label, icon = icon, onClick = null, enabled = false) {
-        ExpressiveLoadingIndicator(
-            size = 18.dp,
-            color = palette.onBackgroundVariant,
-            delayMillis = 200L,
-        )
     }
 }
 

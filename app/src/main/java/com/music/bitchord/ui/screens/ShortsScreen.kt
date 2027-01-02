@@ -115,6 +115,9 @@ fun ShortsScreen(
     feedVersion: Int = 0,
     onLoadMore: (() -> Unit)? = null,
     onPageChanged: ((Int, ShortVideo) -> Unit)? = null,
+    onOpenComments: ((ShortVideo) -> Unit)? = null,
+    onOpenCaptions: ((ShortVideo) -> Unit)? = null,
+    externalCaptionLang: String? = null,
     isTabActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -127,8 +130,9 @@ fun ShortsScreen(
     var commentsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var captionsShort by remember { mutableStateOf<ShortVideo?>(null) }
     var preferredCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(preferredCaptionLang) {
-        ShortsPlayerEngine.setCaptionsTickerActive(preferredCaptionLang != null)
+    val activeCaptionLang = if (onOpenCaptions != null) externalCaptionLang else preferredCaptionLang
+    LaunchedEffect(activeCaptionLang) {
+        ShortsPlayerEngine.setCaptionsTickerActive(activeCaptionLang != null)
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { ShortsPlayerEngine.setCaptionsTickerActive(false) }
@@ -244,8 +248,8 @@ fun ShortsScreen(
                 var captionCues by remember(selectedCaption?.baseUrl) {
                     mutableStateOf<List<VideoCaptionCue>>(emptyList())
                 }
-                LaunchedEffect(short.videoId, isActive, preferredCaptionLang) {
-                    val lang = preferredCaptionLang
+                LaunchedEffect(short.videoId, isActive, activeCaptionLang) {
+                    val lang = activeCaptionLang
                     if (!isActive || lang == null) {
                         selectedCaption = null
                         return@LaunchedEffect
@@ -276,10 +280,22 @@ fun ShortsScreen(
                     bottomInset = contentPadding.calculateBottomPadding(),
                     captionCues = captionCues,
                     captionsActive = selectedCaption != null,
-                    onOpenCaptions = { captionsShort = short },
+                    onOpenCaptions = {
+                        if (onOpenCaptions != null) {
+                            onOpenCaptions(short)
+                        } else {
+                            captionsShort = short
+                        }
+                    },
                     onTogglePlayPause = ShortsPlayerEngine::togglePlayPause,
                     onToggleLike = { onToggleLike(short) },
-                    onOpenComments = { commentsShort = short },
+                    onOpenComments = {
+                        if (onOpenComments != null) {
+                            onOpenComments(short)
+                        } else {
+                            commentsShort = short
+                        }
+                    },
                     onShare = { onShare(short) },
                     onSave = { onSave(short) },
                 )

@@ -129,7 +129,7 @@ internal fun FrostedPlayerFrame(
 private const val FROST_RELEASE_DELAY_MS = 400L
 
 /** Material 3 Expressive frosted panel base tint matching Android 17 QPR2 glass surfaces. */
-internal fun expressivePlayerFrostFill(scheme: ColorScheme): Color {
+fun expressivePlayerFrostFill(scheme: ColorScheme): Color {
     val isLight = scheme.surface.luminance() >= 0.5f
     return if (isLight) {
         lerp(scheme.surfaceContainerLowest, scheme.primaryContainer, 0.42f)
@@ -139,7 +139,7 @@ internal fun expressivePlayerFrostFill(scheme: ColorScheme): Color {
 }
 
 /** Material 3 Expressive hairline rim for frosted player drawers and sheets. */
-internal fun expressivePlayerFrostRim(scheme: ColorScheme): Color = lerp(
+fun expressivePlayerFrostRim(scheme: ColorScheme): Color = lerp(
     scheme.onPrimaryContainer.copy(alpha = 0.10f),
     scheme.primary.copy(alpha = 0.20f),
     0.45f,

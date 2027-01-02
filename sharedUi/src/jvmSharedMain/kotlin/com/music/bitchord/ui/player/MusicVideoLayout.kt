@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,22 +34,26 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ClosedCaption
-import androidx.compose.material.icons.rounded.ClosedCaptionOff
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbDownOffAlt
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.data.model.AudioTrackOption
+import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.VideoCaptionTrack
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -106,23 +111,14 @@ internal fun FullscreenVideoPlayer(
     onRenderedChanged: (Boolean) -> Unit,
     rendered: Boolean,
     onExitFullscreen: () -> Unit,
-    onOpenQuality: () -> Unit,
+    onOpenSettings: () -> Unit,
     scrubber: @Composable () -> Unit,
     transport: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
-    playbackSpeed: Float = 1f,
-    onOpenSpeed: () -> Unit = {},
     onSeekBy: (Long) -> Unit = {},
     onHoldSpeed2x: (Boolean) -> Unit = {},
     activeCaptionText: () -> String? = { null },
-    captionsAvailable: Boolean = false,
-    captionsActive: Boolean = false,
-    onOpenCaptions: () -> Unit = {},
-    audioTracksAvailable: Boolean = false,
-    onOpenAudioTrack: () -> Unit = {},
-    loopEnabled: Boolean = false,
-    onToggleLoop: (() -> Unit)? = null,
     isLive: Boolean = false,
     renderVideoSurface: Boolean = true,
 ) {
@@ -328,14 +324,7 @@ internal fun FullscreenVideoPlayer(
                     VideoCornerControls(
                         fullscreen = true,
                         onToggleFullscreen = onExitFullscreen,
-                        onOpenQuality = onOpenQuality,
-                        playbackSpeed = playbackSpeed,
-                        onOpenSpeed = onOpenSpeed,
-                        captionsActive = captionsActive,
-                        onOpenCaptions = onOpenCaptions,
-                        onOpenAudioTrack = if (audioTracksAvailable) onOpenAudioTrack else null,
-                        loopEnabled = loopEnabled,
-                        onToggleLoop = onToggleLoop,
+                        onOpenSettings = onOpenSettings,
                     )
                 }
                 Box(
@@ -509,106 +498,33 @@ fun VideoLoadingBackdrop(modifier: Modifier = Modifier) {
 }
 
 /**
- * The two glass boxes in a music video's top-right corner: the quality box —
- * the web player's VideoQuality, which reads the rendition on screen and opens
- * the quality drawer — and the full-screen button beside it.
+ * The two glass boxes in a music video's top-right corner: the settings button
+ * and the full-screen toggle beside it.
  */
 @Composable
 internal fun VideoCornerControls(
     fullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
-    onOpenQuality: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    playbackSpeed: Float = 1f,
-    onOpenSpeed: (() -> Unit)? = null,
-    captionsActive: Boolean = false,
-    onOpenCaptions: (() -> Unit)? = null,
-    onOpenAudioTrack: (() -> Unit)? = null,
-    loopEnabled: Boolean = false,
-    onToggleLoop: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VideoQualityBox(onClick = onOpenQuality)
-        if (onOpenSpeed != null) {
-            VideoControlBox(
-                shape = RoundedCornerShape(50),
-                cornerRadius = (-1).dp,
-                active = playbackSpeed != 1f,
-                onClick = onOpenSpeed,
-                modifier = Modifier
-                    .height(32.dp)
-                    .widthIn(min = 42.dp),
-            ) {
-                Text(
-                    text = formatPlaybackSpeed(playbackSpeed),
-                    color = if (playbackSpeed != 1f) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.94f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                )
-            }
-        }
-        if (onOpenAudioTrack != null) {
-            VideoControlBox(
-                shape = RoundedCornerShape(50),
-                cornerRadius = (-1).dp,
-                onClick = onOpenAudioTrack,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Language,
-                    contentDescription = "Audio language",
-                    tint = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        if (onOpenCaptions != null) {
-            val ccRadius by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (captionsActive) 10.dp else 16.dp,
-                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                label = "ccShape",
+        VideoControlBox(
+            shape = RoundedCornerShape(50),
+            cornerRadius = (-1).dp,
+            onClick = onOpenSettings,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "Settings",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
             )
-            VideoControlBox(
-                shape = RoundedCornerShape(ccRadius.coerceAtLeast(0.dp)),
-                cornerRadius = ccRadius.coerceAtLeast(0.dp),
-                active = captionsActive,
-                onClick = onOpenCaptions,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
-                    contentDescription = "Captions",
-                    tint = if (captionsActive) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        if (onToggleLoop != null) {
-            val loopRadius by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (loopEnabled) 10.dp else 16.dp,
-                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                label = "loopShape",
-            )
-            VideoControlBox(
-                shape = RoundedCornerShape(loopRadius.coerceAtLeast(0.dp)),
-                cornerRadius = loopRadius.coerceAtLeast(0.dp),
-                active = loopEnabled,
-                onClick = onToggleLoop,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = if (loopEnabled) "Looping video" else "Loop video",
-                    tint = if (loopEnabled) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
         }
         VideoControlBox(
             shape = RoundedCornerShape(50),
@@ -626,46 +542,200 @@ internal fun VideoCornerControls(
     }
 }
 
-/** What the quality box and drawer say is playing: the held height, else the one on screen. */
+/** What the quality sheet says is playing: the held height, else the one on screen. */
 private fun MusicVideoQualityUi.selected(): Int? =
     if (held == null || held !in heights) activeHeight else held
 
 /**
- * The playing video's quality: 360p, 480p, HD, FullHD, 2K, 4K — what is on
- * screen, which is not always what was picked (4K held, then a video shot in
- * 1080p). Nothing until the renditions are known and there is a choice to make.
+ * Video settings menu opened from the single Settings icon on the watch and
+ * fullscreen players. Speed, quality, and captions open their own sub-menus;
+ * fullscreen additionally exposes Like, Dislike, Save, and Loop quick actions.
  */
 @Composable
-private fun VideoQualityBox(onClick: () -> Unit) {
+internal fun VideoSettingsSheet(
+    hazeState: HazeState,
+    fullscreen: Boolean,
+    playbackSpeed: Float,
+    captionLabel: String,
+    audioTracksAvailable: Boolean,
+    audioTrackLabel: String,
+    loopEnabled: Boolean,
+    likeStatus: LikeStatus,
+    onOpenSpeed: () -> Unit,
+    onOpenQuality: () -> Unit,
+    onOpenCaptions: () -> Unit,
+    onOpenAudioTrack: () -> Unit,
+    onToggleLoop: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+    bottomPadding: Dp = 0.dp,
+) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
-    if (quality.heights.size < 2) return
-    val label = quality.selected()?.let(::videoQualityLabel) ?: "Auto"
-    VideoControlBox(
-        shape = RoundedCornerShape(50),
-        cornerRadius = (-1).dp,
-        onClick = onClick,
-        modifier = Modifier
-            .height(32.dp)
-            .widthIn(min = 48.dp),
+    val selectedQualityLabel = quality.selected()?.let(::videoQualityLabel)
+    val qualityDetail = when {
+        quality.held == null && selectedQualityLabel != null -> "Auto ($selectedQualityLabel)"
+        quality.held == null -> stringResource(Res.string.video_quality_auto)
+        else -> selectedQualityLabel ?: stringResource(Res.string.video_quality_auto)
+    }
+    val speedDetail = if (kotlin.math.abs(playbackSpeed - 1.0f) < 0.01f) {
+        "Normal"
+    } else {
+        formatPlaybackSpeed(playbackSpeed)
+    }
+
+    PlayerDrawer(
+        hazeState = hazeState,
+        title = "Settings",
+        onDismiss = onDismiss,
+        bottomPadding = bottomPadding,
     ) {
-        AnimatedContent(
-            targetState = label,
-            transitionSpec = {
-                fadeIn(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects()) togetherWith
-                    fadeOut(com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects())
-            },
-            label = "videoQualityLabel",
-            modifier = Modifier.padding(horizontal = 10.dp),
-        ) { text ->
-            Text(
-                text = text,
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.4.sp,
-                maxLines = 1,
-            )
+        if (fullscreen) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+            ) {
+                VideoSettingsQuickAction(
+                    icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                    label = "Like",
+                    active = likeStatus == LikeStatus.LIKE,
+                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
+                    onClick = onToggleLike,
+                    modifier = Modifier.weight(1f),
+                )
+                VideoSettingsQuickAction(
+                    icon = if (likeStatus == LikeStatus.DISLIKE) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
+                    label = "Dislike",
+                    active = likeStatus == LikeStatus.DISLIKE,
+                    shape = RoundedCornerShape(4.dp),
+                    onClick = onToggleDislike,
+                    modifier = Modifier.weight(1f),
+                )
+                VideoSettingsQuickAction(
+                    icon = Icons.Rounded.BookmarkAdd,
+                    label = "Save",
+                    active = false,
+                    shape = RoundedCornerShape(4.dp),
+                    onClick = onSave,
+                    modifier = Modifier.weight(1f),
+                )
+                VideoSettingsQuickAction(
+                    icon = if (loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    label = "Loop",
+                    active = loopEnabled,
+                    shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                    onClick = onToggleLoop,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
         }
+        val options = buildList<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>> {
+            add(
+                Triple(
+                    "Playback speed",
+                    speedDetail,
+                    false to (true to onOpenSpeed),
+                ),
+            )
+            add(
+                Triple(
+                    stringResource(Res.string.video_quality),
+                    qualityDetail,
+                    false to (true to onOpenQuality),
+                ),
+            )
+            add(
+                Triple(
+                    "Captions",
+                    captionLabel,
+                    false to (true to onOpenCaptions),
+                ),
+            )
+            if (audioTracksAvailable) {
+                add(
+                    Triple(
+                        "Audio language",
+                        audioTrackLabel,
+                        false to (true to onOpenAudioTrack),
+                    ),
+                )
+            }
+        }
+        SegmentedSheetGroup(options)
+    }
+}
+
+@Composable
+private fun VideoSettingsQuickAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "videoQuickActionScale",
+    )
+    val bg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) {
+            lerp(scheme.primaryContainer, scheme.primary, 0.20f).copy(alpha = 0.88f)
+        } else {
+            scheme.surfaceContainerHighest.copy(alpha = 0.42f)
+        },
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "videoQuickActionBg",
+    )
+    val border by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) {
+            scheme.primary.copy(alpha = 0.36f)
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.16f)
+        },
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "videoQuickActionBorder",
+    )
+    val tint = if (active) scheme.onPrimaryContainer else scheme.onSurface
+    val actionShape = if (active) RoundedCornerShape(com.music.bitchord.ui.theme.ExpressiveShapeTokens.Large) else shape
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(actionShape)
+            .background(bg)
+            .border(if (active) 1.dp else 0.5.dp, border, actionShape)
+            .clickable(interactionSource = interaction, indication = null) {
+                haptics.play(Haptic.Select)
+                onClick()
+            }
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
 
@@ -679,6 +749,7 @@ internal fun VideoQualitySheet(
     hazeState: HazeState,
     onDismiss: () -> Unit,
     bottomPadding: Dp = 0.dp,
+    onBack: (() -> Unit)? = null,
 ) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
     val selected = quality.selected()
@@ -687,6 +758,7 @@ internal fun VideoQualitySheet(
         title = stringResource(Res.string.video_quality),
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
+        onBack = onBack,
     ) {
         val options = buildList<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>> {
             add(
@@ -723,12 +795,14 @@ internal fun VideoSpeedSheet(
     onSelect: (Float) -> Unit,
     onDismiss: () -> Unit,
     bottomPadding: Dp = 0.dp,
+    onBack: (() -> Unit)? = null,
 ) {
     PlayerDrawer(
         hazeState = hazeState,
         title = "Playback speed",
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
+        onBack = onBack,
     ) {
         val options = PLAYBACK_SPEED_OPTIONS.map { speed ->
             Triple(
@@ -752,6 +826,7 @@ fun VideoAudioTracksSheet(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
     bottomPadding: Dp = 0.dp,
+    onBack: (() -> Unit)? = null,
 ) {
     val originalTrack = tracks.firstOrNull { it.isOriginal }
     val dubbedTracks = tracks.filterNot { it.isOriginal }
@@ -761,6 +836,7 @@ fun VideoAudioTracksSheet(
         title = "Audio language",
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
+        onBack = onBack,
     ) {
         val options = buildList<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>> {
             add(
@@ -847,12 +923,14 @@ fun VideoCaptionsSheet(
     onSelect: (VideoCaptionTrack?) -> Unit,
     onDismiss: () -> Unit,
     bottomPadding: Dp = 0.dp,
+    onBack: (() -> Unit)? = null,
 ) {
     PlayerDrawer(
         hazeState = hazeState,
         title = "Captions",
         onDismiss = onDismiss,
         bottomPadding = bottomPadding,
+        onBack = onBack,
     ) {
         val options = buildList<Triple<String, String?, Pair<Boolean, Pair<Boolean, () -> Unit>>>> {
             add(
@@ -885,6 +963,173 @@ fun VideoCaptionsSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Frosted Material 3 Expressive Save drawer shared by Watch, fullscreen video
+ * Settings (with [onBack]), and Shorts.
+ */
+@Composable
+fun VideoSaveSheet(
+    hazeState: HazeState,
+    title: String,
+    signedIn: Boolean,
+    inWatchLater: Boolean,
+    onDismiss: () -> Unit,
+    onToggleWatchLater: () -> Unit,
+    onSaveToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    bottomPadding: Dp = 0.dp,
+    onBack: (() -> Unit)? = null,
+) {
+    PlayerDrawer(
+        hazeState = hazeState,
+        title = "Save",
+        onDismiss = onDismiss,
+        bottomPadding = bottomPadding,
+        onBack = onBack,
+        titleGap = 4.dp,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, bottom = 12.dp),
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.5.dp),
+        ) {
+            VideoSaveRow(
+                icon = Icons.Rounded.Schedule,
+                label = when {
+                    !signedIn -> "Sign in to save to Watch later"
+                    inWatchLater -> "Remove from Watch later"
+                    else -> "Save to Watch later"
+                },
+                subtitle = when {
+                    !signedIn -> "Sign in with Google to sync your Watch later list"
+                    inWatchLater -> "Saved in your YouTube Watch later list"
+                    else -> "Add to your YouTube Watch later list"
+                },
+                active = inWatchLater,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
+                onClick = onToggleWatchLater,
+            )
+            VideoSaveRow(
+                icon = Icons.Rounded.BookmarkAdd,
+                label = if (signedIn) "Add to playlist" else "Sign in to save to playlist",
+                subtitle = if (signedIn) "Add to your YouTube playlists" else "Sign in with Google to access YouTube playlists",
+                active = false,
+                shape = RoundedCornerShape(4.dp),
+                onClick = onSaveToPlaylist,
+            )
+            VideoSaveRow(
+                icon = Icons.Rounded.Download,
+                label = "Save offline (Download)",
+                subtitle = "Store on this device for offline playback",
+                active = false,
+                shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
+                onClick = onDownload,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoSaveRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    subtitle: String,
+    active: Boolean,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "videoSaveRowScale",
+    )
+    val rowShape = if (active) RoundedCornerShape(com.music.bitchord.ui.theme.ExpressiveShapeTokens.Large) else shape
+    val bg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) {
+            lerp(scheme.primaryContainer, scheme.primary, 0.20f).copy(alpha = 0.88f)
+        } else {
+            scheme.surfaceContainerHighest.copy(alpha = 0.42f)
+        },
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "videoSaveRowBg",
+    )
+    val border by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) {
+            scheme.primary.copy(alpha = 0.36f)
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.16f)
+        },
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+        label = "videoSaveRowBorder",
+    )
+    val tint = if (active) scheme.onPrimaryContainer else scheme.onSurface
+    val subTint = if (active) scheme.onPrimaryContainer.copy(alpha = 0.80f) else scheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(rowShape)
+            .background(bg)
+            .border(if (active) 1.dp else 0.5.dp, border, rowShape)
+            .clickable(interactionSource = interaction, indication = null) {
+                haptics.play(Haptic.Select)
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = subTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (active) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

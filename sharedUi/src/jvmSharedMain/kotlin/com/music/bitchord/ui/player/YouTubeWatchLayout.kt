@@ -74,8 +74,6 @@ import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ClosedCaption
-import androidx.compose.material.icons.rounded.ClosedCaptionOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -84,7 +82,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -181,7 +178,7 @@ internal fun YouTubeWatchLayout(
     onToggleLike: () -> Unit,
     onPlayPause: () -> Unit,
     onEnterFullscreen: () -> Unit,
-    onOpenQuality: () -> Unit,
+    onOpenSettings: () -> Unit,
     onEnterPip: () -> Unit,
     onOpenMenu: () -> Unit,
     onSave: () -> Unit = onOpenMenu,
@@ -192,8 +189,6 @@ internal fun YouTubeWatchLayout(
     fallbackQueue: List<Song>,
     scrubber: @Composable () -> Unit,
     isLoading: Boolean = false,
-    playbackSpeed: Float = 1f,
-    onOpenSpeed: () -> Unit = {},
     onSeekBy: (Long) -> Unit = {},
     onSeekToMs: (Long) -> Unit = {},
     onHoldSpeed2x: (Boolean) -> Unit = {},
@@ -205,12 +200,6 @@ internal fun YouTubeWatchLayout(
     onDragDown: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
     activeCaptionText: () -> String? = { null },
-    captionsAvailable: Boolean = false,
-    captionsActive: Boolean = false,
-    onOpenCaptions: () -> Unit = {},
-    audioTracksAvailable: Boolean = false,
-    audioOverrideActive: Boolean = false,
-    onOpenAudioTrack: () -> Unit = {},
     autoplayEnabled: Boolean = true,
     onToggleAutoplay: () -> Unit = {},
     loopEnabled: Boolean = false,
@@ -684,59 +673,12 @@ internal fun YouTubeWatchLayout(
                         VideoControlBox(
                             shape = RoundedCornerShape(50),
                             cornerRadius = (-1).dp,
-                            active = captionsActive,
-                            onClick = onOpenCaptions,
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (captionsActive) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionOff,
-                                contentDescription = "Captions",
-                                tint = if (captionsActive) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        if (audioTracksAvailable) {
-                            VideoControlBox(
-                                shape = RoundedCornerShape(50),
-                                cornerRadius = (-1).dp,
-                                active = audioOverrideActive,
-                                onClick = onOpenAudioTrack,
-                                modifier = Modifier.size(34.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Language,
-                                    contentDescription = "Audio language",
-                                    tint = if (audioOverrideActive) MaterialTheme.colorScheme.onPrimaryContainer else Color.White.copy(alpha = 0.88f),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        VideoControlBox(
-                            shape = RoundedCornerShape(50),
-                            cornerRadius = (-1).dp,
-                            active = playbackSpeed != 1f,
-                            onClick = onOpenSpeed,
-                            modifier = Modifier
-                                .height(34.dp)
-                                .widthIn(min = 42.dp),
-                        ) {
-                            Text(
-                                text = formatPlaybackSpeed(playbackSpeed),
-                                color = if (playbackSpeed != 1f) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                            )
-                        }
-                        VideoControlBox(
-                            shape = RoundedCornerShape(50),
-                            cornerRadius = (-1).dp,
-                            onClick = onOpenQuality,
+                            onClick = onOpenSettings,
                             modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.Settings,
-                                contentDescription = "Quality",
+                                contentDescription = "Settings",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -2186,48 +2128,52 @@ fun VideoCommentsContent(
             }
         }
 
-        // Sticky bottom composer (new comment or reply).
-        Surface(
-            color = scheme.surfaceContainerHigh,
-            tonalElevation = 2.dp,
-            border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        // Floating M3E bottom composer (no opaque rectangular box over frosted sheets).
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(0.5.dp)
+                    .background(scheme.outlineVariant.copy(alpha = 0.22f)),
+            )
             if (!signedIn) {
                 Text(
                     text = "Sign in to add a comment or reply",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             } else if (needsChannelCreation) {
                 Text(
                     text = createChannelMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             } else if (editingTarget == null && replyTarget == null && createCommentParams == null) {
                 Text(
                     text = "Tap Reply on a comment to join the thread",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 10.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     editingTarget?.let {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(scheme.surfaceContainerHighest)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceContainerHighest.copy(alpha = 0.45f))
+                                .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -2258,9 +2204,10 @@ fun VideoCommentsContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(scheme.surfaceContainerHighest)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceContainerHighest.copy(alpha = 0.45f))
+                                .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -2296,8 +2243,9 @@ fun VideoCommentsContent(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(scheme.surfaceContainerHighest)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .background(scheme.surfaceContainerHighest.copy(alpha = 0.46f))
+                                .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.24f), RoundedCornerShape(24.dp))
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
                         ) {
                             if (draftText.isEmpty()) {
                                 Text(
@@ -2323,13 +2271,29 @@ fun VideoCommentsContent(
                                     .focusRequester(composerFocus),
                             )
                         }
-                        IconButton(
-                            enabled = draftText.isNotBlank() && !posting,
-                            onClick = ::submitComposer,
+                        val canPost = draftText.isNotBlank() && !posting
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (canPost) {
+                                        scheme.primary
+                                    } else {
+                                        scheme.surfaceContainerHighest.copy(alpha = 0.46f)
+                                    },
+                                )
+                                .border(
+                                    0.75.dp,
+                                    if (canPost) scheme.primary else scheme.outlineVariant.copy(alpha = 0.24f),
+                                    CircleShape,
+                                )
+                                .clickable(enabled = canPost, onClick = ::submitComposer),
+                            contentAlignment = Alignment.Center,
                         ) {
                             if (posting) {
                                 com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
-                                    size = 22.dp,
+                                    size = 20.dp,
                                     color = scheme.primary,
                                     delayMillis = 200L,
                                 )
@@ -2337,7 +2301,8 @@ fun VideoCommentsContent(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = if (editingTarget != null) "Save" else "Post",
-                                    tint = if (draftText.isNotBlank()) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                    tint = if (canPost) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }

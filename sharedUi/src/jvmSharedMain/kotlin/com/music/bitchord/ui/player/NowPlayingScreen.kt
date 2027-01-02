@@ -184,6 +184,7 @@ fun NowPlayingScreen(
     signedIn: Boolean,
     likeStatus: LikeStatus,
     onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit = {},
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -206,6 +207,10 @@ fun NowPlayingScreen(
     onQueueAddAllToPlaylist: (List<Song>) -> Unit = {},
     onOpenMenu: () -> Unit,
     onSave: () -> Unit = onOpenMenu,
+    inWatchLater: Boolean = false,
+    onToggleWatchLater: (() -> Unit)? = null,
+    onSaveToPlaylist: (() -> Unit)? = null,
+    onDownloadVideo: (() -> Unit)? = null,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (browseId: String?, name: String) -> Unit,
     windowWidth: Dp,
@@ -235,10 +240,13 @@ fun NowPlayingScreen(
     val playerHaze = remember { HazeState() }
     val queueHaze = remember { HazeState() }
 
+    var showVideoSettings by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
     var showVideoSpeed by remember { mutableStateOf(false) }
     var showCaptionsSheet by remember { mutableStateOf(false) }
     var showAudioTrackSheet by remember { mutableStateOf(false) }
+    var showVideoSave by remember { mutableStateOf(false) }
+    var returnToVideoSettings by remember { mutableStateOf(false) }
 
     val playbackSpeed by PlayerSettings.playbackSpeed.collectAsStateWithLifecycle()
     var preHoldSpeed by remember { mutableStateOf<Float?>(null) }
@@ -371,9 +379,23 @@ fun NowPlayingScreen(
     val currentMenuOpen by rememberUpdatedState(menuOpen)
     val overlayOpen = remember {
         derivedStateOf {
-            currentMenuOpen() || showVideoQuality || showVideoSpeed || showCaptionsSheet || showAudioTrackSheet
+            currentMenuOpen() || showVideoSettings || showVideoQuality || showVideoSpeed || showCaptionsSheet || showAudioTrackSheet || showVideoSave
         }
     }
+
+    val closeSubMenus: () -> Unit = {
+        showVideoQuality = false
+        showVideoSpeed = false
+        showCaptionsSheet = false
+        showAudioTrackSheet = false
+        showVideoSave = false
+        returnToVideoSettings = false
+    }
+    val backToVideoSettings: () -> Unit = {
+        closeSubMenus()
+        showVideoSettings = true
+    }
+    val canInlineSave = onToggleWatchLater != null && onSaveToPlaylist != null && onDownloadVideo != null
 
     PlayerBackHandler(
         enabled = if (fullscreenInPlace) videoFullscreen else sideways && (videoMode || fullscreenRequested),
@@ -382,10 +404,12 @@ fun NowPlayingScreen(
     PlayerBackHandler(enabled = !videoMode && queueOpen) {
         if (queueSelection.active) queueSelection.clear() else queueOpen = false
     }
-    PlayerBackHandler(enabled = showVideoQuality) { showVideoQuality = false }
-    PlayerBackHandler(enabled = showVideoSpeed) { showVideoSpeed = false }
-    PlayerBackHandler(enabled = showCaptionsSheet) { showCaptionsSheet = false }
-    PlayerBackHandler(enabled = showAudioTrackSheet) { showAudioTrackSheet = false }
+    PlayerBackHandler(enabled = showVideoSettings) { showVideoSettings = false }
+    PlayerBackHandler(enabled = showVideoQuality) { if (returnToVideoSettings) backToVideoSettings() else closeSubMenus() }
+    PlayerBackHandler(enabled = showVideoSpeed) { if (returnToVideoSettings) backToVideoSettings() else closeSubMenus() }
+    PlayerBackHandler(enabled = showCaptionsSheet) { if (returnToVideoSettings) backToVideoSettings() else closeSubMenus() }
+    PlayerBackHandler(enabled = showAudioTrackSheet) { if (returnToVideoSettings) backToVideoSettings() else closeSubMenus() }
+    PlayerBackHandler(enabled = showVideoSave) { if (returnToVideoSettings) backToVideoSettings() else closeSubMenus() }
 
     val onScrub: (Float) -> Unit = scrub::drag
     val onScrubFinished: () -> Unit = {
@@ -398,18 +422,70 @@ fun NowPlayingScreen(
         // Keep floating player sheets clear of the bottom nav bar pill even when
         // bottomInset is halved while the Watch surface is open.
         val drawerBottomPadding = if (videoFullscreen) {
-            0.dp
+            16.dp
         } else {
             // Only the bottom nav bar pill is visible over Watch (no mini-player),
             // so anchor directly above the nav bar rather than `bottomInset` (which
             // can include the hidden mini-player's height).
             navBarBottom.coerceAtLeast(15.dp) + 76.dp
         }
+        if (showVideoSettings) {
+            val activeAudioTrackLabel = audioTracks
+                .firstOrNull { it.trackId == selectedAudioTrackId }
+                ?.displayName
+                ?: audioTracks.firstOrNull { it.isOriginal }?.displayName
+                ?: "Original"
+            VideoSettingsSheet(
+                hazeState = playerHaze,
+                fullscreen = videoFullscreen,
+                playbackSpeed = playbackSpeed,
+                captionLabel = selectedCaption?.label ?: "Off",
+                audioTracksAvailable = audioTracks.size > 1,
+                audioTrackLabel = activeAudioTrackLabel,
+                loopEnabled = repeatMode == RepeatModes.ONE,
+                likeStatus = likeStatus,
+                onOpenSpeed = {
+                    showVideoSettings = false
+                    returnToVideoSettings = true
+                    showVideoSpeed = true
+                },
+                onOpenQuality = {
+                    showVideoSettings = false
+                    returnToVideoSettings = true
+                    showVideoQuality = true
+                },
+                onOpenCaptions = {
+                    showVideoSettings = false
+                    returnToVideoSettings = true
+                    showCaptionsSheet = true
+                },
+                onOpenAudioTrack = {
+                    showVideoSettings = false
+                    returnToVideoSettings = true
+                    showAudioTrackSheet = true
+                },
+                onToggleLoop = onToggleLoopVideo,
+                onToggleLike = onToggleLike,
+                onToggleDislike = onToggleDislike,
+                onSave = {
+                    showVideoSettings = false
+                    if (canInlineSave) {
+                        returnToVideoSettings = true
+                        showVideoSave = true
+                    } else {
+                        onSave()
+                    }
+                },
+                onDismiss = { showVideoSettings = false },
+                bottomPadding = drawerBottomPadding,
+            )
+        }
         if (showVideoQuality) {
             VideoQualitySheet(
                 hazeState = playerHaze,
-                onDismiss = { showVideoQuality = false },
+                onDismiss = closeSubMenus,
                 bottomPadding = drawerBottomPadding,
+                onBack = if (returnToVideoSettings) backToVideoSettings else null,
             )
         }
         if (showVideoSpeed) {
@@ -417,8 +493,9 @@ fun NowPlayingScreen(
                 hazeState = playerHaze,
                 selectedSpeed = playbackSpeed,
                 onSelect = { speed -> PlayerSettings.setPlaybackSpeed(speed, persist = true) },
-                onDismiss = { showVideoSpeed = false },
+                onDismiss = closeSubMenus,
                 bottomPadding = drawerBottomPadding,
+                onBack = if (returnToVideoSettings) backToVideoSettings else null,
             )
         }
         if (showAudioTrackSheet) {
@@ -430,8 +507,9 @@ fun NowPlayingScreen(
                     selectedAudioTrackId = chosen
                     onSelectAudioTrack(chosen)
                 },
-                onDismiss = { showAudioTrackSheet = false },
+                onDismiss = closeSubMenus,
                 bottomPadding = drawerBottomPadding,
+                onBack = if (returnToVideoSettings) backToVideoSettings else null,
             )
         }
         if (showCaptionsSheet) {
@@ -443,8 +521,32 @@ fun NowPlayingScreen(
                     selectedCaption = chosen
                     preferredCaptionLang = chosen?.languageCode
                 },
-                onDismiss = { showCaptionsSheet = false },
+                onDismiss = closeSubMenus,
                 bottomPadding = drawerBottomPadding,
+                onBack = if (returnToVideoSettings) backToVideoSettings else null,
+            )
+        }
+        if (showVideoSave && canInlineSave) {
+            VideoSaveSheet(
+                hazeState = playerHaze,
+                title = song.title,
+                signedIn = signedIn,
+                inWatchLater = inWatchLater,
+                onDismiss = closeSubMenus,
+                onToggleWatchLater = {
+                    closeSubMenus()
+                    onToggleWatchLater()
+                },
+                onSaveToPlaylist = {
+                    closeSubMenus()
+                    onSaveToPlaylist()
+                },
+                onDownload = {
+                    closeSubMenus()
+                    onDownloadVideo()
+                },
+                bottomPadding = drawerBottomPadding,
+                onBack = if (returnToVideoSettings) backToVideoSettings else null,
             )
         }
     }
@@ -514,7 +616,6 @@ fun NowPlayingScreen(
         }
         val pastRestartPoint = previousRestarts()
         val art = rememberPlayerArtwork(remoteArt)
-        val loopCurrentVideo = repeatMode == RepeatModes.ONE
         val nextUpRelated = if (song.isMixPlayback()) {
             null
         } else {
@@ -738,10 +839,17 @@ fun NowPlayingScreen(
                         onToggleLike = onToggleLike,
                         onPlayPause = onPlayPause,
                         onEnterFullscreen = enterFullscreen,
-                        onOpenQuality = { showVideoQuality = true },
+                        onOpenSettings = { showVideoSettings = true },
                         onEnterPip = PlayerPlatform.host::requestPip,
                         onOpenMenu = onOpenMenu,
-                        onSave = onSave,
+                        onSave = {
+                            if (canInlineSave) {
+                                returnToVideoSettings = false
+                                showVideoSave = true
+                            } else {
+                                onSave()
+                            }
+                        },
                         onMinimize = onMinimize,
                         onShare = onShare,
                         onOpenChannel = onOpenArtist,
@@ -749,11 +857,9 @@ fun NowPlayingScreen(
                         fallbackQueue = queue,
                         autoplayEnabled = autoplayEnabled,
                         onToggleAutoplay = onToggleAutoplay,
-                        loopEnabled = loopCurrentVideo,
+                        loopEnabled = repeatMode == RepeatModes.ONE,
                         onToggleLoop = onToggleLoopVideo,
                         isLoading = isLoading,
-                        playbackSpeed = playbackSpeed,
-                        onOpenSpeed = { showVideoSpeed = true },
                         onSeekBy = onSeekBy,
                         onSeekToMs = { targetMs ->
                             haptics.play(Haptic.Select)
@@ -780,12 +886,6 @@ fun NowPlayingScreen(
                         onDragDown = onDragDown,
                         onDragEnd = onDragEnd,
                         activeCaptionText = activeCaptionText,
-                        captionsAvailable = captionTracks.isNotEmpty(),
-                        captionsActive = selectedCaption != null,
-                        onOpenCaptions = { showCaptionsSheet = true },
-                        audioTracksAvailable = audioTracks.size > 1,
-                        audioOverrideActive = selectedAudioTrackId != null,
-                        onOpenAudioTrack = { showAudioTrackSheet = true },
                         watchState = watchSheetState,
                         renderVideoSurface = false,
                         onVideoBoundsInRoot = { bounds, corner ->
@@ -827,20 +927,11 @@ fun NowPlayingScreen(
                             rendered = videoRendered,
                             onRenderedChanged = { videoRendered = it },
                             onExitFullscreen = exitFullscreen,
-                            onOpenQuality = { showVideoQuality = true },
+                            onOpenSettings = { showVideoSettings = true },
                             isLoading = isLoading,
-                            playbackSpeed = playbackSpeed,
-                            onOpenSpeed = { showVideoSpeed = true },
                             onSeekBy = onSeekBy,
                             onHoldSpeed2x = onHoldSpeed2x,
                             activeCaptionText = activeCaptionText,
-                            captionsAvailable = captionTracks.isNotEmpty(),
-                            captionsActive = selectedCaption != null,
-                            onOpenCaptions = { showCaptionsSheet = true },
-                            audioTracksAvailable = audioTracks.size > 1,
-                            onOpenAudioTrack = { showAudioTrackSheet = true },
-                            loopEnabled = loopCurrentVideo,
-                            onToggleLoop = onToggleLoopVideo,
                             isLive = isLiveStream,
                             renderVideoSurface = false,
                             scrubber = {

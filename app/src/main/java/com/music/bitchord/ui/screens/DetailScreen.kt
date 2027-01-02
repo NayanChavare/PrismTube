@@ -6,6 +6,10 @@ import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import com.music.bitchord.ui.components.SmoothFluidEasing
+import com.music.bitchord.ui.components.consumeHorizontalOverscroll
+import com.music.bitchord.ui.components.pagerHorizontalResistance
+import com.music.bitchord.ui.components.rememberResistantPagerFlingBehavior
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -2502,13 +2506,16 @@ private fun YouTubeChannelContent(
                     .padding(bottom = 12.dp),
             ) {
                 itemsIndexed(tabs) { index, tab ->
-                    val selected = index == pagerState.currentPage
+                    val selected = index == pagerState.targetPage
                     com.music.bitchord.ui.components.ExpressiveFilterChip(
                         label = tab.label,
                         selected = selected,
                         onClick = {
                             scope.launch {
-                                pagerState.animateScrollToPage(index)
+                                pagerState.animateScrollToPage(
+                                    page = index,
+                                    animationSpec = tween(durationMillis = 290, easing = SmoothFluidEasing),
+                                )
                             }
                         },
                         selectedContainerColor = palette.accent,
@@ -2524,6 +2531,7 @@ private fun YouTubeChannelContent(
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
+            flingBehavior = rememberResistantPagerFlingBehavior(pagerState),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
@@ -2533,7 +2541,9 @@ private fun YouTubeChannelContent(
             LazyColumn(
                 state = pageListState,
                 contentPadding = pageContentPadding,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pagerHorizontalResistance(),
             ) {
                 when (tab) {
                     ChannelTab.VIDEOS -> {
@@ -2635,6 +2645,7 @@ private fun YouTubeChannelContent(
                                         )
                                     }
                                     LazyRow(
+                                        modifier = Modifier.consumeHorizontalOverscroll(),
                                         contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
@@ -2667,6 +2678,7 @@ private fun YouTubeChannelContent(
                                             horizontalPadding = PAGE_GUTTER,
                                         )
                                         LazyRow(
+                                            modifier = Modifier.consumeHorizontalOverscroll(),
                                             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         ) {
@@ -2704,6 +2716,7 @@ private fun YouTubeChannelContent(
                                             horizontalPadding = PAGE_GUTTER,
                                         )
                                         LazyRow(
+                                            modifier = Modifier.consumeHorizontalOverscroll(),
                                             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         ) {

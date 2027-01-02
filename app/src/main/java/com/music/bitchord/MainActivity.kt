@@ -38,6 +38,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -261,6 +264,7 @@ import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.components.topBarContentPadding
 import com.music.bitchord.ui.components.topBarHeight
 import com.music.bitchord.ui.components.AppLanguageDialog
+import com.music.bitchord.ui.components.pagerHorizontalResistance
 import com.music.bitchord.ui.components.UpdateAvailableDialog
 import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.media3.common.Player
@@ -622,6 +626,9 @@ private fun BitChordApp(
     // is the next step, not a second sheet stacked on the first.
     var playlistTarget by remember { mutableStateOf<Song?>(null) }
     var saveSheetTarget by remember { mutableStateOf<Song?>(null) }
+    var shortCommentsTarget by remember { mutableStateOf<ShortVideo?>(null) }
+    var shortCaptionsTarget by remember { mutableStateOf<ShortVideo?>(null) }
+    var shortsCaptionLang by rememberSaveable { mutableStateOf<String?>(null) }
     // The album whose complete track list is being added to selected playlists.
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
     var queuePlaylistSongs by remember { mutableStateOf<List<Song>?>(null) }
@@ -1111,15 +1118,21 @@ private fun BitChordApp(
         // (e.g. after background feed append or pagination changes shorts.size).
         val prev = activeShort
         val short = if (prev != null && prev.videoId == incoming.videoId) {
+            val resolvedName = when {
+                incoming.channelName.isNotBlank() && !incoming.channelName.startsWith("@") -> incoming.channelName
+                prev.channelName.isNotBlank() && !prev.channelName.startsWith("@") -> prev.channelName
+                else -> incoming.channelName.ifBlank { prev.channelName }
+            }
             incoming.copy(
                 title = incoming.title.ifBlank { prev.title },
-                channelName = incoming.channelName.ifBlank { prev.channelName },
+                channelName = resolvedName,
                 channelId = incoming.channelId ?: prev.channelId,
                 channelAvatarUrl = incoming.channelAvatarUrl ?: prev.channelAvatarUrl,
                 description = incoming.description ?: prev.description,
                 likeCountText = incoming.likeCountText ?: prev.likeCountText,
                 likedCountText = incoming.likedCountText ?: prev.likedCountText,
                 commentCountText = incoming.commentCountText ?: prev.commentCountText,
+                channels = incoming.channels.ifEmpty { prev.channels },
             )
         } else {
             incoming
@@ -2009,6 +2022,23 @@ private fun BitChordApp(
                 context.startActivity(Intent.createChooser(sendIntent, displayedSong.title))
             },
             onSave = { saveSheetTarget = displayedSong },
+            inWatchLater = displayedSong.videoId in watchLaterIds,
+            onToggleWatchLater = {
+                if (signedIn) {
+                    toggleWatchLaterWithNotice(displayedSong)
+                } else {
+                    webSession = WebSessionMode.SIGN_IN
+                }
+            },
+            onSaveToPlaylist = {
+                if (signedIn) {
+                    viewModel.loadPlaylists()
+                    playlistTarget = displayedSong
+                } else {
+                    webSession = WebSessionMode.SIGN_IN
+                }
+            },
+            onDownloadVideo = { downloadSong(displayedSong) },
             isPlaying = player.isPlaying,
             isLoading = playPauseBusy,
             position = player.position,
@@ -2075,6 +2105,7 @@ private fun BitChordApp(
             signedIn = signedIn,
             likeStatus = likeStatusOf(song),
             onToggleLike = { toggleLikeOf(song) },
+            onToggleDislike = { viewModel.toggleDislike(song.videoId) },
             // The service owns both the queue and the Shuffle state. Keeping
             // the toggle on that side prevents the UI from changing the icon
             // before its asynchronous reorder command has actually landed.
@@ -2463,22 +2494,22 @@ private fun BitChordApp(
                                 fadeIn(tween(140)) togetherWith fadeOut(tween(140))
                             } else if (shortsOverlayEnter) {
                                 (androidx.compose.animation.slideInHorizontally(
-                                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(270, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                     initialOffsetX = { width -> width / 6 },
-                                ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                                ) + fadeIn(tween(210, easing = com.music.bitchord.ui.components.SmoothFluidEasing))) togetherWith
                                     (androidx.compose.animation.slideOutHorizontally(
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                        animationSpec = tween(250, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                         targetOffsetX = { width -> -width / 10 },
-                                    ) + fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                                    ) + fadeOut(tween(160, easing = com.music.bitchord.ui.components.SmoothFluidEasing)))
                             } else {
                                 (androidx.compose.animation.slideInHorizontally(
-                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(250, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                     initialOffsetX = { width -> -width / 10 },
-                                ) + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                                ) + fadeIn(tween(210, easing = com.music.bitchord.ui.components.SmoothFluidEasing))) togetherWith
                                     (androidx.compose.animation.slideOutHorizontally(
-                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                        animationSpec = tween(270, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                         targetOffsetX = { width -> width / 4 },
-                                    ) + fadeOut(tween(180, easing = FastOutSlowInEasing)))
+                                    ) + fadeOut(tween(180, easing = com.music.bitchord.ui.components.SmoothFluidEasing)))
                             }
                         } else if (tabSwap) {
                             if (reducePlayerMotion) {
@@ -2501,15 +2532,15 @@ private fun BitChordApp(
                         } else if (reducePlayerMotion) {
                             fadeIn(tween(140)) togetherWith fadeOut(tween(140))
                         } else {
-                            (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            (fadeIn(tween(240, easing = com.music.bitchord.ui.components.SmoothFluidEasing)) +
                                 androidx.compose.animation.scaleIn(
-                                    initialScale = 0.965f,
-                                    animationSpec = tween(260, easing = OnboardingDismissEasing),
+                                    initialScale = 0.97f,
+                                    animationSpec = tween(270, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                 )) togetherWith
-                                (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                                (fadeOut(tween(180, easing = com.music.bitchord.ui.components.SmoothFluidEasing)) +
                                     androidx.compose.animation.scaleOut(
-                                        targetScale = 0.985f,
-                                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                        targetScale = 0.99f,
+                                        animationSpec = tween(180, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                     ))
                         }
                     },
@@ -2895,6 +2926,7 @@ private fun BitChordApp(
                             userScrollEnabled = visibleEntry == null && detail == null && !(showNowPlaying && !playerSheetMotion.closing),
                             beyondViewportPageCount = 3,
                             pageSpacing = 0.dp,
+                            flingBehavior = com.music.bitchord.ui.components.rememberResistantPagerFlingBehavior(mainTabPagerState),
                             key = { page -> mapVisualToTab(page) },
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
@@ -2902,6 +2934,11 @@ private fun BitChordApp(
                             val tabVisible = tabPage == mainTabPagerState.currentPage ||
                                 tabPage == mainTabPagerState.targetPage ||
                                 tabSwap?.second == tabPage
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pagerHorizontalResistance(),
+                            ) {
                             CompositionLocalProvider(LocalPlayingBarsMotion provides (LocalPlayingBarsMotion.current && tabVisible)) {
                             when (tabPage) {
                             TAB_HOME -> HomeScreen(
@@ -2990,6 +3027,9 @@ private fun BitChordApp(
                                     }
                                     context.startActivity(Intent.createChooser(sendIntent, short.title))
                                 },
+                                onOpenComments = { short -> shortCommentsTarget = short },
+                                onOpenCaptions = { short -> shortCaptionsTarget = short },
+                                externalCaptionLang = shortsCaptionLang,
                                 onSave = { short -> saveSheetTarget = short.toSong() },
                                 onRetry = viewModel::loadShorts,
                                 contentPadding = PaddingValues(
@@ -3150,6 +3190,7 @@ private fun BitChordApp(
                                 },
                                 contentPadding = listPadding,
                             )
+                            }
                             }
                             }
                         }
@@ -3541,7 +3582,7 @@ private fun BitChordApp(
                             try {
                                 mainTabPagerState.animateScrollToPage(
                                     page = adjacentSlot,
-                                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(durationMillis = 320, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                 )
                                 if (tabJumpToken == token) {
                                     androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
@@ -3568,7 +3609,7 @@ private fun BitChordApp(
                             try {
                                 mainTabPagerState.animateScrollToPage(
                                     page = index,
-                                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(durationMillis = 290, easing = com.music.bitchord.ui.components.SmoothFluidEasing),
                                 )
                             } finally {
                                 if (tabJumpToken == token) tabClickTarget = null
@@ -4021,9 +4062,65 @@ private fun BitChordApp(
         // One sheet for both, because they are one decision: the list of
         // playlists with a way to make another. `creatingPlaylist` opens it
         // straight onto the form, which is what the Library tile means.
+        LaunchedEffect(inShortsViewActive) {
+            if (!inShortsViewActive) {
+                shortCommentsTarget = null
+                shortCaptionsTarget = null
+            }
+        }
+        shortCaptionsTarget?.let { target ->
+            androidx.activity.compose.BackHandler { shortCaptionsTarget = null }
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            var tracks by remember(target.videoId) {
+                mutableStateOf<List<com.music.bitchord.data.model.VideoCaptionTrack>>(emptyList())
+            }
+            LaunchedEffect(target.videoId) {
+                tracks = YtMusicRepository.youtubeCaptions(target.videoId).getOrNull().orEmpty()
+            }
+            val selectedTrack = shortsCaptionLang?.let { lang ->
+                tracks.firstOrNull { it.languageCode.equals(lang, ignoreCase = true) }
+                    ?: tracks.firstOrNull { it.languageCode.startsWith("en", ignoreCase = true) }
+                    ?: tracks.firstOrNull()
+            }
+            com.music.bitchord.ui.player.VideoCaptionsSheet(
+                hazeState = hazeState,
+                tracks = tracks,
+                selected = selectedTrack,
+                onSelect = { chosen ->
+                    shortsCaptionLang = chosen?.languageCode
+                },
+                onDismiss = { shortCaptionsTarget = null },
+                bottomPadding = navBottom.coerceAtLeast(15.dp) + 76.dp,
+            )
+        }
+        shortCommentsTarget?.let { target ->
+            androidx.activity.compose.BackHandler { shortCommentsTarget = null }
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            com.music.bitchord.ui.player.PlayerDrawer(
+                hazeState = hazeState,
+                title = listOfNotNull("Comments", target.commentCountText?.takeIf { it.isNotBlank() }).joinToString(" • "),
+                onDismiss = { shortCommentsTarget = null },
+                bottomPadding = navBottom.coerceAtLeast(15.dp) + 76.dp,
+                scrollable = false,
+                maxHeight = 520.dp,
+                titleGap = 8.dp,
+            ) {
+                com.music.bitchord.ui.player.VideoCommentsContent(
+                    continuation = target.commentsContinuation,
+                    videoId = target.videoId,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(420.dp),
+                )
+            }
+        }
+
         saveSheetTarget?.let { target ->
-            SaveVideoSheet(
-                song = target,
+            androidx.activity.compose.BackHandler { saveSheetTarget = null }
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            com.music.bitchord.ui.player.VideoSaveSheet(
+                hazeState = hazeState,
+                title = target.title,
                 signedIn = signedIn,
                 inWatchLater = target.videoId in watchLaterIds,
                 onDismiss = { saveSheetTarget = null },
@@ -4048,6 +4145,7 @@ private fun BitChordApp(
                     saveSheetTarget = null
                     downloadSong(target)
                 },
+                bottomPadding = navBottom.coerceAtLeast(15.dp) + 76.dp,
             )
         }
 
@@ -4969,8 +5067,12 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
         if (!inShortsPlayer) descriptionShort = null
     }
     descriptionShort?.let { target ->
+        androidx.activity.compose.BackHandler { descriptionShort = null }
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         ShortDescriptionSheet(
             short = target,
+            hazeState = hazeState,
+            bottomPadding = navBottom.coerceAtLeast(15.dp) + 76.dp,
             onDismiss = { descriptionShort = null },
             onOpenChannel = { chId, chName, avatar ->
                 descriptionShort = null
@@ -5581,156 +5683,15 @@ private fun AlertOverlays(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SaveVideoSheet(
-    song: Song,
-    signedIn: Boolean,
-    inWatchLater: Boolean,
-    onDismiss: () -> Unit,
-    onToggleWatchLater: () -> Unit,
-    onSaveToPlaylist: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val colorScheme = MaterialTheme.colorScheme
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = 640.dp,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = colorScheme.surfaceContainerLow,
-        contentColor = colorScheme.onSurface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.save),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = colorScheme.onSurfaceVariant)
-                }
-            }
-            Text(
-                text = song.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (inWatchLater) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest)
-                    .clickable(onClick = onToggleWatchLater)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = if (inWatchLater) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            !signedIn -> "Sign in to save to Watch later"
-                            inWatchLater -> "Remove from Watch later"
-                            else -> "Save to Watch later"
-                        },
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = if (inWatchLater) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                    )
-                    Text(
-                        text = when {
-                            !signedIn -> "Sign in with Google to sync your Watch later list"
-                            inWatchLater -> "Saved in your YouTube Watch later list"
-                            else -> "Add to your YouTube Watch later list"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (inWatchLater) {
-                            colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        } else {
-                            colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colorScheme.surfaceContainerHighest)
-                    .clickable(onClick = onSaveToPlaylist)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = colorScheme.onSurface)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = if (signedIn) stringResource(R.string.add_to_playlist) else "Sign in to save to playlist",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = colorScheme.onSurface,
-                    )
-                    Text(
-                        text = if (signedIn) "Add to your YouTube playlists" else "Sign in with Google to access YouTube playlists",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colorScheme.surfaceContainerHighest)
-                    .clickable(onClick = onDownload)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Rounded.Download, contentDescription = null, tint = colorScheme.onSurface)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Save offline (Download)",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                        color = colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Store on this device for offline playback",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /**
- * Sliding dark bottom sheet showing the active Short's channel info, full title,
- * and description (matching the Shorts Captions sheet presentation).
+ * Frosted Material 3 Expressive sheet showing the active Short's channel info,
+ * full title, and description.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ShortDescriptionSheet(
     short: ShortVideo,
+    hazeState: HazeState,
+    bottomPadding: Dp,
     onDismiss: () -> Unit,
     onOpenChannel: (String, String, String?) -> Unit,
 ) {
@@ -5739,7 +5700,7 @@ private fun ShortDescriptionSheet(
         mutableStateOf(short.description.isNullOrBlank())
     }
     LaunchedEffect(short.videoId) {
-        if (!short.description.isNullOrBlank() && short.channels.isNotEmpty()) {
+        if (!short.description.isNullOrBlank() && short.channels.isNotEmpty() && !short.channelName.startsWith("@")) {
             loadingDetails = false
             return@LaunchedEffect
         }
@@ -5752,47 +5713,32 @@ private fun ShortDescriptionSheet(
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = 640.dp,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = colorScheme.surfaceContainerLow,
-        contentColor = colorScheme.onSurface,
+    val cardFill = colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
+    val cardBorder = colorScheme.outlineVariant.copy(alpha = 0.16f)
+    com.music.bitchord.ui.player.PlayerDrawer(
+        hazeState = hazeState,
+        title = "Description",
+        onDismiss = onDismiss,
+        bottomPadding = bottomPadding,
+        titleGap = 10.dp,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Description",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close), tint = colorScheme.onSurfaceVariant)
-                }
-            }
-
             val collabChannels = resolvedShort.channels.ifEmpty { short.channels }
             if (collabChannels.size > 1) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    collabChannels.forEach { ch ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    collabChannels.forEachIndexed { index, ch ->
+                        val top = if (index == 0) 20.dp else 4.dp
+                        val bottom = if (index == collabChannels.lastIndex) 20.dp else 4.dp
+                        val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(colorScheme.surfaceContainerHighest)
+                                .clip(shape)
+                                .background(cardFill)
+                                .border(0.5.dp, cardBorder, shape)
                                 .clickable(enabled = !ch.channelId.isNullOrBlank()) {
                                     ch.channelId?.let { id -> onOpenChannel(id, ch.name, ch.avatarUrl) }
                                 }
@@ -5832,8 +5778,13 @@ private fun ShortDescriptionSheet(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val cleanSub = ch.subtitle
+                                    ?.split("•")
+                                    ?.map { it.trim() }
+                                    ?.filter { it.isNotBlank() && !it.startsWith("@") }
+                                    ?.joinToString(" • ")
                                 Text(
-                                    text = ch.subtitle?.takeIf { it.isNotBlank() } ?: "View channel",
+                                    text = cleanSub?.takeIf { it.isNotBlank() } ?: "View channel",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -5844,81 +5795,88 @@ private fun ShortDescriptionSheet(
                     }
                 }
             } else {
-            val singleCollab = collabChannels.firstOrNull()
-            val displayChannel = singleCollab?.name ?: resolvedShort.channelName.ifBlank { short.channelName.ifBlank { "YouTube" } }
-            val channelId = singleCollab?.channelId ?: resolvedShort.channelId ?: short.channelId
-            val avatarUrl = singleCollab?.avatarUrl ?: resolvedShort.channelAvatarUrl ?: short.channelAvatarUrl
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colorScheme.surfaceContainerHighest)
-                    .then(
+                val singleCollab = collabChannels.firstOrNull()
+                val displayChannel = singleCollab?.name
+                    ?: resolvedShort.channelName.takeIf { it.isNotBlank() && !it.startsWith("@") }
+                    ?: short.channelName.takeIf { it.isNotBlank() && !it.startsWith("@") }
+                    ?: resolvedShort.channelName.ifBlank { short.channelName.ifBlank { "YouTube" } }
+                val channelId = singleCollab?.channelId ?: resolvedShort.channelId ?: short.channelId
+                val avatarUrl = singleCollab?.avatarUrl ?: resolvedShort.channelAvatarUrl ?: short.channelAvatarUrl
+                val shape = RoundedCornerShape(20.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(cardFill)
+                        .border(0.5.dp, cardBorder, shape)
+                        .then(
+                            if (channelId != null) {
+                                Modifier.clickable { onOpenChannel(channelId, displayChannel, avatarUrl) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!avatarUrl.isNullOrBlank()) {
+                        coil3.compose.AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = displayChannel,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = displayChannel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = displayChannel,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         if (channelId != null) {
-                            Modifier.clickable { onOpenChannel(channelId, displayChannel, avatarUrl) }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (!avatarUrl.isNullOrBlank()) {
-                    coil3.compose.AsyncImage(
-                        model = avatarUrl,
-                        contentDescription = displayChannel,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = displayChannel.firstOrNull()?.uppercaseChar()?.toString() ?: "Y",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colorScheme.onPrimaryContainer,
-                        )
+                            Text(
+                                text = "View channel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = displayChannel,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (channelId != null) {
-                        Text(
-                            text = "View channel",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
             }
 
             Text(
                 text = resolvedShort.title.ifBlank { short.title.ifBlank { "YouTube Short" } },
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colorScheme.surfaceContainer)
+                    .heightIn(max = 280.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colorScheme.surfaceContainerHighest.copy(alpha = 0.30f))
+                    .border(0.5.dp, cardBorder, RoundedCornerShape(20.dp))
                     .padding(14.dp),
             ) {
                 val desc = resolvedShort.description?.trim().orEmpty()

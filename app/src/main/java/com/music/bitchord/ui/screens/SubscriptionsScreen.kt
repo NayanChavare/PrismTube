@@ -57,6 +57,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
+import com.music.bitchord.ui.components.consumeHorizontalOverscroll
 import com.music.bitchord.ui.components.feedMoreSkeleton
 import com.music.bitchord.ui.components.feedSkeleton
 
@@ -163,6 +164,7 @@ fun SubscriptionsScreen(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .consumeHorizontalOverscroll()
                                 .padding(bottom = 14.dp),
                         ) {
                             items(

@@ -1394,9 +1394,29 @@ object InnertubeParser {
         }?.takeIf { it.isNotBlank() }
             ?: header.o("reelTitleText").webText().takeIf { it.isNotBlank() }
             ?: "YouTube Short"
-        val channelName = channelBar.o("channelName").s("content")?.takeIf { it.isNotBlank() }
-            ?: header.o("channelTitleText").webText().takeIf { it.isNotBlank() }
-            ?: "YouTube"
+        val shortCollaborators = parseShortCollaboratorChannels(channelBar)
+        val rawChannelBarName = channelBar.o("channelName").s("content")?.trim()?.takeIf { it.isNotBlank() }
+        val descHeaderChannelName = response.a("engagementPanels").orEmpty()
+            .firstNotNullOfOrNull { panel ->
+                collectRenderers(panel, "videoDescriptionHeaderRenderer")
+                    .firstOrNull()
+                    ?.o("channel")
+                    ?.webText()
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            }
+        val authorName = descHeaderChannelName
+            ?: response.o("playerResponse").o("videoDetails").s("author")?.trim()?.takeIf { it.isNotBlank() }
+            ?: response.o("playerResponse").o("microformat").o("playerMicroformatRenderer").s("ownerChannelName")?.trim()?.takeIf { it.isNotBlank() }
+            ?: response.o("videoDetails").s("author")?.trim()?.takeIf { it.isNotBlank() }
+        val headerChannelName = header.o("channelTitleText").webText().trim().takeIf { it.isNotBlank() }
+        val channelName = when {
+            shortCollaborators.isNotEmpty() -> shortCollaborators.joinToString(" and ") { it.name }
+            authorName != null && !authorName.startsWith("@") -> authorName
+            rawChannelBarName != null && !rawChannelBarName.startsWith("@") -> rawChannelBarName
+            headerChannelName != null && !headerChannelName.startsWith("@") -> headerChannelName
+            else -> authorName ?: rawChannelBarName ?: headerChannelName ?: "YouTube"
+        }
         val channelAvatar = channelBar
             .o("decoratedAvatarViewModel").o("decoratedAvatarViewModel")
             .o("avatar").o("avatarViewModel").o("image").a("sources").best()
@@ -1430,7 +1450,6 @@ object InnertubeParser {
         val poster = entry.posterUrl
             ?.takeIf { it.isNotBlank() }
             ?: "https://i.ytimg.com/vi/${entry.videoId}/frame0.jpg"
-        val shortCollaborators = parseShortCollaboratorChannels(channelBar)
         val channelId = channelBar.o("channelName").a("commandRuns")
             ?.firstNotNullOfOrNull {
                 it.o("onTap").o("innertubeCommand").o("browseEndpoint").s("browseId")
