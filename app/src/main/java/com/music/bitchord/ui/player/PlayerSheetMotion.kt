@@ -30,8 +30,8 @@ import kotlin.math.roundToInt
  */
 private const val SLIDE_STIFFNESS = 185f
 
-/** Close enough to stop, in pixels — rather than a spring's whole long tail. */
-private const val SLIDE_SETTLED_PX = 0.5f
+/** Close enough to stop, in pixels — avoids a long invisible tail with an empty cover slot. */
+private const val SLIDE_SETTLED_PX = 8f
 
 /** How old the sheet's last movement can be and still count as its speed. */
 private const val SHEET_VELOCITY_FRESH_MS = 80f
@@ -367,19 +367,20 @@ class PlayerSheetMotion(
 
     private suspend fun slide(from: Float, to: Float, velocity: Float = 0f) {
         val travel = travel()
+        val opening = to <= 0f
         animate(
             initialValue = from,
             targetValue = to,
             initialVelocity = velocity,
             animationSpec = spring(
-                dampingRatio = 0.90f,
-                stiffness = 195f,
+                // Critically damped: fast, silky edge motion matching PrismTube-Music
+                // with zero bounce or black-strip overshoot at the top edge.
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = if (opening) 260f else 320f,
                 visibilityThreshold = SLIDE_SETTLED_PX,
             ),
         ) { value, velocityNow ->
             lastVelocity = velocityNow
-            // Critically damped glide with zero edge overshoot so Watch never
-            // bounces past the status bar or rebounds downward to show a black strip.
             held = value.coerceIn(0f, travel)
         }
         lastVelocity = 0f

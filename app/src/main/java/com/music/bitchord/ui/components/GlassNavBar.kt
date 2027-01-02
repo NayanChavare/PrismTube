@@ -185,9 +185,10 @@ fun GlassNavBar(
                 onBlockedControl = onBlockedControl,
                 dock = dock,
                 pull = pull,
-                modifier = accessoryModifier
+                modifier = Modifier
+                    .then(if (shortOverlayTitle == null) Modifier.playerDockBar(dock) else Modifier)
+                    .then(accessoryModifier)
                     .then(if (!isInline) Modifier.fillMaxWidth() else Modifier)
-                    .then(if (accessoryAlpha < 0.999f) Modifier.graphicsLayer { alpha = accessoryAlpha } else Modifier)
                     .then(glassSurface()),
             )
         }
@@ -604,7 +605,6 @@ private fun GlassNowPlaying(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .graphicsLayer { alpha = accessoryAlpha }
             .then(
                 if (interactive && !inShortOverlay) {
                     Modifier.miniPlayerGestures(
@@ -630,14 +630,17 @@ private fun GlassNowPlaying(
                 scaleY = pressScale
             }
             .then(modifier)
-            .then(if (!inShortOverlay) Modifier.playerDockBar(dock) else Modifier)
             .then(
                 if (interactive) {
                     Modifier.clickable(
                         interactionSource = pressSource,
                         indication = null,
                         onClick = {
-                            if (inShortOverlay) onShortOverlayClick?.invoke() else onExpand()
+                            if (inShortOverlay) {
+                                onShortOverlayClick?.invoke()
+                            } else if ((dock?.miniBarAlpha() ?: 1f) >= 0.25f) {
+                                onExpand()
+                            }
                         },
                     )
                 } else {

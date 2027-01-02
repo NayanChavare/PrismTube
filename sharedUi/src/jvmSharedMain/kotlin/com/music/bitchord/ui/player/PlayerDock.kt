@@ -178,7 +178,8 @@ class PlayerDock {
      */
     fun miniBarAlpha(): Float {
         if (!containerMorph || !attached) return 1f
-        return if (openFraction() > 0.001f) 0f else 1f
+        val t = (openFraction() / 0.10f).coerceIn(0f, 1f)
+        return 1f - t * t * (3f - 2f * t)
     }
 
     // Derived, so a reader hears about it twice a transition — when it flips
@@ -187,7 +188,7 @@ class PlayerDock {
     // and every one of those invalidated the page's whole window behind the
     // player: a full redraw, liquid glass and all, for a cover that hadn't
     // changed.
-    private val coversMiniArtState = derivedStateOf { !containerMorph && attached && openFraction() > 0f }
+    private val coversMiniArtState = derivedStateOf { attached && openFraction() > 0.03f }
     private val coversMiniBarState = derivedStateOf { containerMorph && attached && openFraction() > 0f }
 }
 

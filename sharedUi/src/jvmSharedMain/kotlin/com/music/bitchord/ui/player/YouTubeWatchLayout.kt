@@ -250,10 +250,10 @@ internal fun YouTubeWatchLayout(
     val usesContainerMorph = dock?.containerMorph == true
     val liveOpenFraction: () -> Float = { dock?.openFraction() ?: expandFraction }
     val collapseT = (1f - expandFraction).coerceIn(0f, 1f)
-    val bgAlpha = if (usesContainerMorph) 1f else ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val bgAlpha = if (usesContainerMorph) 0f else ((expandFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
     val detailsAlphaFn: () -> Float = {
         val open = liveOpenFraction()
-        val t = ((open - 0.08f) / 0.80f).coerceIn(0f, 1f)
+        val t = ((open - 0.14f) / 0.60f).coerceIn(0f, 1f)
         t * t * (3f - 2f * t)
     }
     val heroFadeAlpha = if (usesContainerMorph) 1f else (expandFraction / 0.14f).coerceIn(0f, 1f)
@@ -410,12 +410,22 @@ internal fun YouTubeWatchLayout(
                     .then(
                         if (!renderVideoSurface) {
                             Modifier
-                        } else if (twoColumnLayout) {
-                            Modifier
-                                .clip(RoundedCornerShape(heroCornerDp))
-                                .background(Color.Black.copy(alpha = bgAlpha))
                         } else {
-                            Modifier.background(Color.Black.copy(alpha = bgAlpha))
+                            Modifier
+                                .drawBehind {
+                                    val a = if (usesContainerMorph) detailsAlphaFn() else bgAlpha
+                                    if (a > 0f) {
+                                        if (twoColumnLayout) {
+                                            val r = heroCornerDp.toPx()
+                                            drawRoundRect(
+                                                color = Color.Black.copy(alpha = a),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                                            )
+                                        } else {
+                                            drawRect(Color.Black.copy(alpha = a))
+                                        }
+                                    }
+                                }
                         },
                     ),
                 contentAlignment = Alignment.Center,
@@ -550,24 +560,39 @@ internal fun YouTubeWatchLayout(
                     .fillMaxSize()
                     .graphicsLayer {
                         alpha = heroFadeAlpha
-                        if (!usesContainerMorph && collapseT > 0.001f && heroBounds.width > 0f && heroBounds.height > 0f) {
+                        val open = liveOpenFraction()
+                        val targetCornerDp = if (twoColumnLayout) 12.dp else 0.dp
+                        if (!usesContainerMorph && open < 0.999f && heroBounds.width > 0f && heroBounds.height > 0f) {
+                            val t = 1f - open
                             val target = dock?.miniArtInRoot()
                             if (target != null && target.width > 0f && target.height > 0f) {
                                 val targetScale = (target.width / heroBounds.width).coerceIn(0.04f, 1f)
-                                val s = androidx.compose.ui.util.lerp(1f, targetScale, collapseT)
+                                val s = androidx.compose.ui.util.lerp(1f, targetScale, t)
                                 scaleX = s
                                 scaleY = s
-                                translationX = (target.center.x - heroBounds.center.x) * collapseT
-                                translationY = (target.center.y - heroBounds.center.y) * collapseT
+                                translationX = (target.center.x - heroBounds.center.x) * t
+                                translationY = (target.center.y - heroBounds.center.y) * t
+                                val cornerPx = lerpDp(targetCornerDp, dock.miniArtCorner(), t).toPx() / s.coerceAtLeast(0.04f)
+                                shape = RoundedCornerShape(cornerPx)
+                                clip = cornerPx > 0f
                             } else {
-                                val s = androidx.compose.ui.util.lerp(1f, 0.25f, collapseT)
+                                val s = androidx.compose.ui.util.lerp(1f, 0.25f, t)
                                 scaleX = s
                                 scaleY = s
-                                translationY = collapseT * heroBounds.height * 0.65f
+                                translationX = 0f
+                                translationY = t * heroBounds.height * 0.65f
+                                shape = RoundedCornerShape(heroCornerDp)
+                                clip = heroCornerDp > 0.dp
                             }
+                        } else {
+                            scaleX = 1f
+                            scaleY = 1f
+                            translationX = 0f
+                            translationY = 0f
+                            shape = RoundedCornerShape(targetCornerDp)
+                            clip = targetCornerDp > 0.dp
                         }
                     }
-                    .clip(RoundedCornerShape(heroCornerDp))
                     .then(if (renderVideoSurface) Modifier.background(Color.Black) else Modifier),
             ) {
             val showControlsOverlay = expandFraction > 0.7f && (controlsVisible || !isPlaying)

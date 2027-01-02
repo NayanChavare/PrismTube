@@ -487,10 +487,12 @@ internal fun Modifier.playerDockBar(dock: PlayerDock?): Modifier {
     DisposableEffect(dock) {
         onDispose { placed[0]?.let(dock::releaseMiniBar) }
     }
-    return onPlaced { coordinates ->
-        placed[0] = coordinates
-        dock.reportMiniBar(coordinates)
-    }
+    return this
+        .onPlaced { coordinates ->
+            placed[0] = coordinates
+            dock.reportMiniBar(coordinates)
+        }
+        .graphicsLayer { alpha = dock.miniBarAlpha() }
 }
 
 /** The mini player's cover for a music video: 16:9 at the cover's 40dp height. */

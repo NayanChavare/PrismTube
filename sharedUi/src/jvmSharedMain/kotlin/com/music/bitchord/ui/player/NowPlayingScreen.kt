@@ -688,12 +688,21 @@ fun NowPlayingScreen(
                 val containerW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val containerH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-                // Layer 1: Opaque Watch background behind everything so Home never bleeds through.
+                // Layer 1: Opaque Watch background behind everything when not using the
+                // host container morph (which paints a single smooth fading backdrop).
                 val watchBgColor = MaterialTheme.colorScheme.background
+                val isDocking by remember(dock) {
+                    androidx.compose.runtime.derivedStateOf {
+                        dock != null && dock.containerMorph && dock.openFraction() < 0.999f
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(0f)
+                        .graphicsLayer {
+                            alpha = if (dock?.containerMorph == true) 0f else 1f
+                        }
                         .background(watchBgColor),
                 )
 
@@ -745,7 +754,7 @@ fun NowPlayingScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .zIndex(if (videoLayerElevated) 3f else 1f)
+                        .zIndex(if (videoLayerElevated || isDocking) 4f else 1f)
                         .then(
                             if (liveVideoBackdrop != null) {
                                 with(PlayerPlatform.host) { Modifier.videoBackdropSource(liveVideoBackdrop) }
@@ -758,8 +767,13 @@ fun NowPlayingScreen(
                     val thumbModel = remember(song.videoId, song.thumbnailUrl, song.isVideo) {
                         upgradeVideoPreviewThumb(song.videoId, song.thumbnailUrl, song.isVideo)
                     } ?: art.request
-                    // While loading in Watch mode, fill the Watch hero slot directly so a stale
-                    // or ultra-wide videoAspect never letterboxes or clips the preview thumbnail.
+                    val miniArtPxCorner: (Float) -> Float = { openNow ->
+                        val miniCornerPx = with(density) { (dock?.miniArtCorner() ?: 8.dp).toPx() }
+                        miniCornerPx + (watchCornerPx - miniCornerPx) * openNow
+                    }
+                    // While loading in Watch mode, fill the Watch hero slot directly — and during
+                    // mini-player <-> Watch morphs, fly straight between the mini-player cover and
+                    // startRect just like PrismTube-Music's shared-element artwork portal.
                     if (!videoRendered && !videoFullscreen && hasWatchRect) {
                         AsyncImage(
                             model = thumbModel,
@@ -774,10 +788,29 @@ fun NowPlayingScreen(
                                     layout(w, h) { placeable.place(0, 0) }
                                 }
                                 .graphicsLayer {
-                                    translationX = startRect.left
-                                    translationY = startRect.top
-                                    clip = watchCornerPx > 0.5f
-                                    if (watchCornerPx > 0.5f) shape = RoundedCornerShape(watchCornerPx)
+                                    val openNow = if (dock?.containerMorph == true) dock.openFraction() else 1f
+                                    val mini = if (openNow < 0.999f) {
+                                        dock?.miniArtInRoot()?.translate(-containerOriginInRoot.x, -containerOriginInRoot.y)
+                                    } else null
+                                    if (mini != null && mini.width > 0f && mini.height > 0f) {
+                                        val rect = lerpRect(mini, startRect, openNow)
+                                        val sx = (rect.width / startW).coerceIn(0.04f, 1f)
+                                        val sy = (rect.height / startH).coerceIn(0.04f, 1f)
+                                        scaleX = sx
+                                        scaleY = sy
+                                        translationX = rect.center.x - startW / 2f
+                                        translationY = rect.center.y - startH / 2f
+                                        val corner = miniArtPxCorner(openNow) / minOf(sx, sy).coerceAtLeast(0.04f)
+                                        clip = corner > 0.5f
+                                        if (corner > 0.5f) shape = RoundedCornerShape(corner)
+                                    } else {
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                        translationX = startRect.left
+                                        translationY = startRect.top
+                                        clip = watchCornerPx > 0.5f
+                                        if (watchCornerPx > 0.5f) shape = RoundedCornerShape(watchCornerPx)
+                                    }
                                 }
                                 .background(Color.Black),
                         )
@@ -790,22 +823,50 @@ fun NowPlayingScreen(
                             }
                             .graphicsLayer {
                                 val raw = fsProgressState.value.coerceIn(0f, 1f)
-                                val scale = (restScale + (1f - restScale) * raw).coerceIn(0.05f, 1f)
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = restTx * (1f - raw)
-                                translationY = restTy * (1f - raw)
+                                val openNow = if (!videoFullscreen && raw <= 0.001f && dock?.containerMorph == true) {
+                                    dock.openFraction()
+                                } else {
+                                    1f
+                                }
+                                val mini = if (openNow < 0.999f && hasWatchRect) {
+                                    dock?.miniArtInRoot()?.translate(-containerOriginInRoot.x, -containerOriginInRoot.y)
+                                } else null
+                                if (mini != null && mini.width > 0f && mini.height > 0f) {
+                                    val rect = lerpRect(mini, startRect, openNow)
+                                    val rw = rect.width.coerceAtLeast(1f)
+                                    val rh = rect.height.coerceAtLeast(1f)
+                                    val rWider = (rw / rh) > videoAspect
+                                    val fitRW = if (rWider) rh * videoAspect else rw
+                                    val scale = (fitRW / fitFullW).coerceIn(0.04f, 1f)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = rect.center.x - fullRect.center.x
+                                    translationY = rect.center.y - fullRect.center.y
+                                    val corner = miniArtPxCorner(openNow) / scale.coerceAtLeast(0.04f)
+                                    if (corner > 0.5f) {
+                                        clip = true
+                                        shape = RoundedCornerShape(corner)
+                                    } else {
+                                        clip = false
+                                    }
+                                } else {
+                                    val scale = (restScale + (1f - restScale) * raw).coerceIn(0.05f, 1f)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = restTx * (1f - raw)
+                                    translationY = restTy * (1f - raw)
+                                    val corner = (watchCornerPx * (1f - raw)) / scale.coerceAtLeast(0.05f)
+                                    if (corner > 0.5f) {
+                                        clip = true
+                                        shape = RoundedCornerShape(corner)
+                                    } else {
+                                        clip = false
+                                    }
+                                }
                                 alpha = when {
                                     !videoFullscreen && !hasWatchRect -> 0f
                                     !videoFullscreen && !videoRendered -> 0f
                                     else -> 1f
-                                }
-                                val corner = (watchCornerPx * (1f - raw)) / scale.coerceAtLeast(0.05f)
-                                if (corner > 0.5f) {
-                                    clip = true
-                                    shape = RoundedCornerShape(corner)
-                                } else {
-                                    clip = false
                                 }
                             }
                             .background(Color.Black),

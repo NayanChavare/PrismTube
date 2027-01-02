@@ -5132,20 +5132,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
     // Player pill text into the active Short title. Leaving Shorts back-traces to
     // the bar's pre-Shorts state (inline or expanded) with zero bar swap or pop-in.
     val miniSong = player.song
-    val miniVisibleAlpha by remember(miniSong, inShortsPlayer, showNowPlaying, activeDock) {
-        derivedStateOf {
-            when {
-                inShortsPlayer -> 1f
-                miniSong == null -> 0f
-                !showNowPlaying -> 1f
-                else -> {
-                    val openNow = activeDock?.openFraction() ?: 1f
-                    val t = (1f - (openNow / 0.28f)).coerceIn(0f, 1f)
-                    t * t * (3f - 2f * t)
-                }
-            }
-        }
-    }
+    val miniVisibleAlpha = if (inShortsPlayer || miniSong != null) 1f else 0f
 
     var descriptionShort by remember { mutableStateOf<ShortVideo?>(null) }
     LaunchedEffect(inShortsPlayer) {
@@ -5180,7 +5167,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppBottomNavRegion(
             .onSizeChanged {
                 if (miniSong == null && !inShortsPlayer) onMeasureNavBarHeight(it.height)
                 onMeasureHeight(
-                    if (miniVisibleAlpha >= 0.1f || inShortsPlayer) {
+                    if (!showNowPlaying || inShortsPlayer) {
                         it.height
                     } else {
                         minOf(it.height, (it.height / 2).coerceAtLeast(1))
@@ -5249,8 +5236,6 @@ private fun InActivityWatchPlayerOverlay(
     val density = LocalDensity.current
     val useContainerMorph = !reducePlayerMotion
     val morphBgColor = MaterialTheme.colorScheme.background
-    val morphPillColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val morphBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.26f)
     val overlayOriginRef = remember { arrayOf(Offset.Zero) }
     val offsetProvider: () -> Float = remember(playerSheetMotion) { playerSheetMotion::position }
     DisposableEffect(offsetProvider, useContainerMorph) {
@@ -5314,19 +5299,17 @@ private fun InActivityWatchPlayerOverlay(
                     },
                 ),
         ) {
-            // Single morphing container: expands directly out of the REAL mini player pill's
-            // exact screen rect into full screen (and contracts straight back into it).
-            // Over open 0..0.22 the container smoothly crossfades straight into/out of the
-            // real frosted mini player pill underneath — zero fake proxy, zero missing
-            // Next button, and zero end-of-collapse snap!
+            // Single morphing container matching PrismTube-Music: pinned at full-screen
+            // origin, clipped directly from the real mini player pill's bounds to full
+            // screen while YouTubeWatchLayout flies the video directly from the mini
+            // player cover into the full video slot.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         if (useContainerMorph) {
                             val open = currentOpenFraction()
-                            val shellT = (open / 0.16f).coerceIn(0f, 1f)
-                            alpha = shellT * shellT * (3f - 2f * shellT)
+                            alpha = 1f
                             if (open < 0.999f) {
                                 val miniOnScreen = playerDock.miniBarOnScreen()
                                 if (miniOnScreen != null && miniOnScreen.width > 0f && miniOnScreen.height > 0f) {
@@ -5359,72 +5342,17 @@ private fun InActivityWatchPlayerOverlay(
                     .drawBehind {
                         if (useContainerMorph) {
                             val open = currentOpenFraction()
-                            if (open < 1f) {
-                                val bg = androidx.compose.ui.graphics.lerp(
-                                    morphPillColor.copy(alpha = 0.85f),
-                                    morphBgColor,
-                                    (open / 0.50f).coerceIn(0f, 1f),
-                                )
-                                drawRect(color = bg)
-                            }
+                            val t = (open / 0.34f).coerceIn(0f, 1f)
+                            val colorAlpha = t * t * (3f - 2f * t)
+                            drawRect(color = morphBgColor.copy(alpha = colorAlpha))
                         }
                     },
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            if (useContainerMorph) {
-                                val open = currentOpenFraction()
-                                if (open < 0.999f) {
-                                    val t = ((open - 0.08f) / 0.36f).coerceIn(0f, 1f)
-                                    alpha = t * t * (3f - 2f * t)
-                                    val s = androidx.compose.ui.util.lerp(0.92f, 1f, open).coerceIn(0.92f, 1f)
-                                    scaleX = s
-                                    scaleY = s
-                                } else {
-                                    alpha = 1f
-                                    scaleX = 1f
-                                    scaleY = 1f
-                                }
-                            }
-                        },
+                CompositionLocalProvider(
+                    com.music.bitchord.ui.player.LocalPlayerDock provides playerDock.takeIf { !reducePlayerMotion },
                 ) {
-                    CompositionLocalProvider(
-                        com.music.bitchord.ui.player.LocalPlayerDock provides playerDock.takeIf { !reducePlayerMotion },
-                    ) {
-                        content()
-                    }
+                    content()
                 }
-                // Hairline pill rim that melts away as the pill opens into full screen.
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            if (useContainerMorph) {
-                                val open = currentOpenFraction()
-                                if (open in 0.01f..0.45f) {
-                                    val miniOnScreen = playerDock.miniBarOnScreen()
-                                    if (miniOnScreen != null && miniOnScreen.width > 0f && miniOnScreen.height > 0f) {
-                                        val origin = overlayOriginRef[0]
-                                        val localMini = miniOnScreen.translate(-origin.x, -origin.y)
-                                        val full = Rect(0f, 0f, size.width, size.height)
-                                        val morphed = lerpRect(localMini, full, open)
-                                        val miniRadius = (localMini.height / 2f).coerceAtLeast(0f)
-                                        val radius = miniRadius * (1f - open)
-                                        val rimAlpha = (1f - open / 0.45f).coerceIn(0f, 1f)
-                                        drawRoundRect(
-                                            color = morphBorderColor.copy(alpha = morphBorderColor.alpha * rimAlpha),
-                                            topLeft = morphed.topLeft,
-                                            size = morphed.size,
-                                            cornerRadius = CornerRadius(radius, radius),
-                                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                )
             }
         }
     }
@@ -5649,9 +5577,10 @@ private fun NowPlayingModalSheet(
                 .drawBehind {
                     val open = playerDock.openFraction()
                     if (!reducePlayerMotion && open > 0f && !(open >= 1f && playerDock.attached)) {
+                        val eased = open * open * (3f - 2f * open)
                         val top = if (useContainerMorph) 0f else (playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f)
                         drawRect(
-                            color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * open),
+                            color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * eased),
                             topLeft = Offset(0f, -top.toInt().toFloat()),
                             size = Size(size.width, size.height),
                         )
@@ -5687,7 +5616,7 @@ private fun NowPlayingModalSheet(
                     if (useContainerMorph) {
                         val open = playerDock.openFraction()
                         if (open < 1f) {
-                            val t = ((open - 0.06f) / 0.66f).coerceIn(0f, 1f)
+                            val t = (open / 0.28f).coerceIn(0f, 1f)
                             val colorAlpha = t * t * (3f - 2f * t)
                             drawRect(color = morphBgColor.copy(alpha = colorAlpha))
                         }

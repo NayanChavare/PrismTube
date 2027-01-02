@@ -28,12 +28,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -682,66 +679,19 @@ fun Modifier.hangIntoGutter(outset: Dp): Modifier = layout { measurable, constra
 
 
 /**
- * The gap a decorative loop leaves after each of its frames before asking for
- * the next: 25ms lands the next frame on the vsync a thirtieth of a second on,
- * at 60, 90 and 120Hz alike.
- *
- * Every frame of anything inside the page is a frame of the whole page — the
- * glass bars sample it live, so they record it again and re-run their blur —
- * and asked for on every vsync, a 14dp glyph alone kept a 120Hz phone
- * redrawing the screen without pause until it ran hot and throttled. Nothing
- * that only decorates needs more than thirty.
- */
-const val MOTION_FRAME_GAP_MS = 100L
-
-/**
- * Whether the playing bars may move. Off while the row they sit in isn't
- * really being looked at — Now Playing pulled up over the page, the app in
- * the background, or the page on its way out — when they would go on
- * redrawing a page nobody can see. They hold where they are and carry on
- * from there when the page is back.
+ * Whether decorative motion (loading spinners, skeleton shimmers) may run.
+ * Off while the surface isn't being looked at — Now Playing pulled up over
+ * the page, the app in the background, or the page on its way out.
  */
 val LocalPlayingBarsMotion = compositionLocalOf { true }
 
-/** Each bar's lowest point; all three peak at full height. */
-private val PLAYING_BAR_MINIMUMS = floatArrayOf(0.38f, 0.78f, 0.52f)
-
-/**
- * Bar [index]'s height at [ms]: up from [minimum] to full and back down over
- * its own period, then the same again in reverse, so the three drift in and
- * out of step rather than marching.
- */
-private fun playingBarHeight(index: Int, minimum: Float, ms: Long): Float {
-    val duration = 520 + index * 130
-    val peak = 260 + index * 50
-    var t = (ms % (2L * duration)).toInt()
-    if (t > duration) t = 2 * duration - t
-    return if (t <= peak) {
-        minimum + (1f - minimum) * t / peak
-    } else {
-        1f - (1f - minimum) * (t - peak) / (duration - peak)
-    }
-}
+/** Static bar heights for the playing-item badge; animating it inside Haze triggers full-screen re-blurs. */
+private val STATIC_PLAYING_BAR_HEIGHTS = floatArrayOf(0.55f, 1.0f, 0.72f)
 
 @Composable
 fun SearchPlayingBars(modifier: Modifier = Modifier) {
-    // Time in motion rather than an animation per bar: read only in the draw
-    // below, so a frame of it redraws this canvas and never recomposes or
-    // re-lays out the row it sits in.
-    val elapsedNanos = remember { mutableLongStateOf(0L) }
-    val running = LocalPlayingBarsMotion.current
-    LaunchedEffect(running) {
-        if (!running) return@LaunchedEffect
-        var last = Long.MIN_VALUE
-        while (true) {
-            withFrameNanos { now ->
-                if (last != Long.MIN_VALUE) elapsedNanos.longValue += now - last
-                last = now
-            }
-            delay(MOTION_FRAME_GAP_MS)
-        }
-    }
-    // The plate is a fixed square so only the bars move, never the box around them.
+    // Kept static so a playing card badge inside a Haze source never forces
+    // full-screen layer re-records and glass re-blurs while listening to audio.
     Box(
         modifier = modifier
             .size(24.dp)
@@ -753,9 +703,8 @@ fun SearchPlayingBars(modifier: Modifier = Modifier) {
             val barWidth = 3.dp.toPx()
             val step = barWidth + 2.dp.toPx()
             val corner = CornerRadius(minOf(2.dp.toPx(), barWidth / 2f))
-            val ms = elapsedNanos.longValue / 1_000_000L
-            PLAYING_BAR_MINIMUMS.forEachIndexed { index, minimum ->
-                val height = size.height * playingBarHeight(index, minimum, ms)
+            STATIC_PLAYING_BAR_HEIGHTS.forEachIndexed { index, fraction ->
+                val height = size.height * fraction
                 drawRoundRect(
                     color = Color.White,
                     topLeft = Offset(index * step, size.height - height),
