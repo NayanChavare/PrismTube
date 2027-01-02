@@ -68,6 +68,7 @@ object YtMusicRepository {
     private val artistPageCache = ConcurrentHashMap<String, Pair<ArtistPage, Long>>()
     private val captionsCache = ConcurrentHashMap<String, List<VideoCaptionTrack>>()
     private val channelAvatarCache = ConcurrentHashMap<String, String>()
+    private val channelNameAvatarCache = ConcurrentHashMap<String, String>()
     private val videoAvatarCache = ConcurrentHashMap<String, String>()
     private val attemptedAvatarLookups = ConcurrentHashMap.newKeySet<String>()
     private val inFlightWatchInfo = ConcurrentHashMap<String, Deferred<VideoWatchInfo>>()
@@ -101,9 +102,22 @@ object YtMusicRepository {
         videoAvatarCache[vid] = url
     }
 
+    fun rememberChannelAvatarByName(channelName: String?, avatarUrl: String?) {
+        val key = normalizeChannelName(channelName) ?: return
+        val url = avatarUrl?.takeIf { it.isNotBlank() } ?: return
+        trimMapFraction(channelNameAvatarCache, MAX_CHANNEL_AVATAR_CACHE)
+        channelNameAvatarCache[key] = url
+    }
+
     fun cachedChannelAvatar(channelId: String?, videoId: String? = null): String? =
         channelId?.takeIf { it.isNotBlank() }?.let(channelAvatarCache::get)
             ?: videoId?.takeIf { it.isNotBlank() }?.let(videoAvatarCache::get)
+
+    fun cachedChannelAvatarByName(channelName: String?): String? =
+        normalizeChannelName(channelName)?.let(channelNameAvatarCache::get)
+
+    private fun normalizeChannelName(channelName: String?): String? =
+        channelName?.substringBefore(" • ")?.trim()?.lowercase()?.takeIf { it.length >= 2 }
 
     fun clearWatchInfoCache() {
         watchInfoCache.clear()
@@ -119,6 +133,7 @@ object YtMusicRepository {
             showByToken.clear()
             webContinuationTokens.clear()
             channelAvatarCache.clear()
+            channelNameAvatarCache.clear()
             videoAvatarCache.clear()
         } else {
             if (moodGenreShelfCache.size > MAX_WATCH_INFO_CACHE) moodGenreShelfCache.clear()
@@ -139,14 +154,20 @@ object YtMusicRepository {
 
     private fun warmWatchAvatars(info: VideoWatchInfo) {
         rememberChannelAvatar(info.channelId, info.channelAvatarUrl)
+        rememberChannelAvatarByName(info.channelName, info.channelAvatarUrl)
         val missingChannels = LinkedHashSet<String>()
         val missingVideos = LinkedHashSet<String>()
         info.relatedVideos.forEach { video ->
             rememberChannelAvatar(video.artistId, video.channelAvatarUrl)
+            rememberChannelAvatarByName(video.artists.firstOrNull()?.name ?: video.artist, video.channelAvatarUrl)
             rememberVideoAvatar(video.videoId, video.channelAvatarUrl)
             val vid = video.videoId.takeIf { it.isNotBlank() }
             val cid = video.artistId?.takeIf { it.startsWith("UC") }
-            if (video.channelAvatarUrl.isNullOrBlank() && cachedChannelAvatar(cid, vid) == null) {
+            val name = video.artists.firstOrNull()?.name ?: video.artist
+            if (video.channelAvatarUrl.isNullOrBlank() &&
+                cachedChannelAvatar(cid, vid) == null &&
+                cachedChannelAvatarByName(name) == null
+            ) {
                 if (cid != null) {
                     missingChannels += cid
                 } else if (vid != null) {
@@ -163,6 +184,7 @@ object YtMusicRepository {
         shelves.forEach { shelf ->
             shelf.items.forEach { item ->
                 rememberChannelAvatar(item.channelId, item.channelAvatarUrl)
+                rememberChannelAvatarByName(item.subtitle, item.channelAvatarUrl)
                 rememberVideoAvatar(item.videoId, item.channelAvatarUrl)
                 val vid = item.videoId?.takeIf { it.isNotBlank() }
                 val cid = item.channelId?.takeIf { it.startsWith("UC") }
@@ -185,12 +207,12 @@ object YtMusicRepository {
         val channelTargets = channelIds
             .asSequence()
             .filter { it.startsWith("UC") && cachedChannelAvatar(it) == null && attemptedAvatarLookups.add("c:$it") }
-            .take(12)
+            .take(20)
             .toList()
         val videoTargets = videoIds
             .asSequence()
             .filter { it.length == 11 && cachedChannelAvatar(null, it) == null && attemptedAvatarLookups.add("v:$it") }
-            .take(12)
+            .take(20)
             .toList()
         if (channelTargets.isEmpty() && videoTargets.isEmpty()) return
         avatarWarmScope.launch {
@@ -201,6 +223,7 @@ object YtMusicRepository {
                     async {
                         avatarWarmSemaphore.withPermit {
                             if (fetchAndCacheChannelAvatar(cid)) added = true
+                            else attemptedAvatarLookups.remove("c:$cid")
                         }
                     }
                 }
@@ -208,6 +231,7 @@ object YtMusicRepository {
                     async {
                         avatarWarmSemaphore.withPermit {
                             if (fetchAndCacheVideoAvatar(vid)) added = true
+                            else attemptedAvatarLookups.remove("v:$vid")
                         }
                     }
                 }
@@ -228,8 +252,21 @@ object YtMusicRepository {
         val resolved = withContext(Dispatchers.IO) {
             avatarWarmSemaphore.withPermit {
                 if (cachedChannelAvatar(cid, vid) != null) return@withPermit false
-                (cid != null && attemptedAvatarLookups.add("c:$cid") && fetchAndCacheChannelAvatar(cid)) ||
-                    (vid != null && attemptedAvatarLookups.add("v:$vid") && fetchAndCacheVideoAvatar(vid))
+                val byChannel = if (cid != null && attemptedAvatarLookups.add("c:$cid")) {
+                    fetchAndCacheChannelAvatar(cid).also { ok ->
+                        if (!ok) attemptedAvatarLookups.remove("c:$cid")
+                    }
+                } else {
+                    false
+                }
+                if (byChannel) return@withPermit true
+                if (vid != null && attemptedAvatarLookups.add("v:$vid")) {
+                    fetchAndCacheVideoAvatar(vid).also { ok ->
+                        if (!ok) attemptedAvatarLookups.remove("v:$vid")
+                    }
+                } else {
+                    false
+                }
             }
         }
         if (resolved) {
@@ -238,11 +275,12 @@ object YtMusicRepository {
     }
 
     private suspend fun fetchAndCacheChannelAvatar(channelId: String): Boolean {
-        val avatar = runCatching {
-            InnertubeParser.parseWebChannelPage(Innertube.webBrowse(channelId), channelId).thumbnailUrl
+        val page = runCatching {
+            InnertubeParser.parseWebChannelPage(Innertube.webBrowse(channelId), channelId)
         }.getOrNull() ?: return false
-        if (avatar.isBlank()) return false
+        val avatar = page.thumbnailUrl?.takeIf { it.isNotBlank() } ?: return false
         rememberChannelAvatar(channelId, avatar)
+        rememberChannelAvatarByName(page.name, avatar)
         return true
     }
 
@@ -252,6 +290,7 @@ object YtMusicRepository {
         }.getOrNull() ?: return false
         val avatar = info.channelAvatarUrl?.takeIf { it.isNotBlank() } ?: return false
         rememberChannelAvatar(info.channelId, avatar)
+        rememberChannelAvatarByName(info.channelName, avatar)
         rememberVideoAvatar(videoId, avatar)
         return true
     }
@@ -1225,28 +1264,33 @@ object YtMusicRepository {
                 )
             }
         }
-        val webSongs = runCatching {
-            if (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("UU")) {
-                val targetId = if (browseId.startsWith("PL")) "VL$browseId" else browseId
-                InnertubeParser.parseWebPlaylistSongs(Innertube.webBrowse(targetId))
+        val effectiveBrowseId = if (browseId.startsWith("PL") || browseId.startsWith("UU")) {
+            "VL$browseId"
+        } else {
+            browseId
+        }
+        val webResponse = runCatching {
+            if (effectiveBrowseId.startsWith("VL")) {
+                Innertube.webBrowse(effectiveBrowseId)
             } else {
-                emptyList()
+                null
             }
-        }.getOrDefault(emptyList())
-        val response = Innertube.browse(browseId)
-        val page = if (browseId.startsWith("MPREb")) {
+        }.getOrNull()
+        val webSongs = webResponse?.let { InnertubeParser.parseWebPlaylistSongs(it) }.orEmpty()
+        val webLibrary = webResponse?.let { InnertubeParser.parseWebPlaylistLibraryState(it)?.first }
+        val response = Innertube.browse(effectiveBrowseId)
+        val page = if (effectiveBrowseId.startsWith("MPREb")) {
             albumPageOf(response)
         } else {
             pageOf(response)
         }
-        val finalPage = if (page.songs.isEmpty() && webSongs.isNotEmpty()) {
-            page.copy(songs = webSongs)
-        } else {
-            page
-        }
+        val finalPage = page.copy(
+            songs = if (page.songs.isEmpty() && webSongs.isNotEmpty()) webSongs else page.songs,
+            library = page.library ?: webLibrary,
+        )
         // Only a playlist has an owner in the sense that matters — see
         // parsePlaylistOwned — and only its own first response can be asked.
-        if (!browseId.startsWith("VL")) finalPage
+        if (!effectiveBrowseId.startsWith("VL")) finalPage
         else finalPage.copy(owned = InnertubeParser.parsePlaylistOwned(response))
     }
 

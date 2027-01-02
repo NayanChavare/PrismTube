@@ -50,11 +50,10 @@ import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.PlayerBackHandler
-import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
 import kotlin.math.roundToInt
 
 /**
@@ -80,7 +79,6 @@ import kotlin.math.roundToInt
  * with nothing moving, and "Reduce dynamic blur" swaps the blurred page for a
  * plain dimming scrim, which is also the cost that setting exists to remove.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun <T : Any> HeldContextMenu(
     item: T?,
@@ -144,21 +142,55 @@ fun <T : Any> HeldContextMenu(
         BackHandler(enabled = open, onBack = onDismiss)
     }
 
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    // Plain white or black at half strength, so the blur shows through as
-    // frost rather than the surface greys reading as a flat slab over it. With
-    // no blur behind there is nothing for that to frost, so the plate firms up
-    // to stay legible over the bare scrim.
-    val plate = (if (dark) Color.Black else Color.White).copy(alpha = if (reduceDynamicBlur) 0.85f else 0.5f)
-    val hairline = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-    // The scrim does less work when the blur is there to push the page back,
-    // and more when it is the only thing doing it.
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val tintOverride = LocalGlassTintOverride.current
+    val baseFrostFill = com.music.bitchord.ui.player.expressivePlayerFrostFill(scheme)
+    val baseFrostRim = com.music.bitchord.ui.player.expressivePlayerFrostRim(scheme)
+    val frostFill = if (tintOverride != null) {
+        androidx.compose.ui.graphics.lerp(baseFrostFill, tintOverride.tint, if (dark) 0.72f else 0.62f)
+    } else {
+        baseFrostFill
+    }
+    val frostRim = tintOverride?.edge ?: baseFrostRim
+    val baseMenuColors = iosMenuColors()
+    val menuColors = remember(baseMenuColors, frostFill, frostRim) {
+        baseMenuColors.copy(fill = frostFill, rim = frostRim)
+    }
+    val menuScheme = remember(scheme, tintOverride, frostFill, dark) {
+        if (tintOverride == null) {
+            scheme
+        } else {
+            val cardTint = androidx.compose.ui.graphics.lerp(
+                frostFill,
+                if (dark) Color.White else Color.Black,
+                if (dark) 0.12f else 0.08f,
+            )
+            scheme.copy(
+                surfaceContainerHighest = cardTint,
+                primary = tintOverride.indicator,
+                primaryContainer = androidx.compose.ui.graphics.lerp(frostFill, tintOverride.indicator, 0.35f),
+                outlineVariant = tintOverride.edge,
+            )
+        }
+    }
+    val plate = frostFill.copy(alpha = if (reduceDynamicBlur) 0.94f else 0.82f)
+    val hairline = frostRim
     val scrimColor = when {
         reduceDynamicBlur && dark -> Color.Black.copy(alpha = 0.62f)
         reduceDynamicBlur -> Color.Black.copy(alpha = 0.36f)
-        dark -> Color.Black.copy(alpha = 0.30f)
-        else -> Color.Black.copy(alpha = 0.10f)
+        dark -> Color.Black.copy(alpha = 0.28f)
+        else -> Color.Black.copy(alpha = 0.12f)
+    }
+    val backdropBase = tintOverride?.tint ?: scheme.background
+    val backdropStyle = remember(backdropBase, dark) {
+        HazeStyle(
+            backgroundColor = backdropBase,
+            tints = listOf(HazeTint(backdropBase.copy(alpha = if (dark) 0.42f else 0.28f))),
+            blurRadius = 26.dp,
+            noiseFactor = 0f,
+            fallbackTint = HazeTint(backdropBase),
+        )
     }
     val cardShape = RoundedCornerShape(CARD_RADIUS)
     val platePadding = 8.dp
@@ -191,7 +223,7 @@ fun <T : Any> HeldContextMenu(
                         } else {
                             Modifier.optimizedHazeEffect(
                                 state = hazeState,
-                                style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),
+                                style = backdropStyle,
                             ) {
                                 alpha = backdropAlpha()
                             }
@@ -214,7 +246,7 @@ fun <T : Any> HeldContextMenu(
                     .pointerInput(Unit) {}
                     .clip(cardShape)
                     .background(plate)
-                    .border(0.5.dp, hairline, cardShape)
+                    .border(0.75.dp, hairline, cardShape)
                     .then(
                         if (onPreviewClick != null) {
                             Modifier.clickable(enabled = open) { onPreviewClick(menuItem) }
@@ -240,13 +272,16 @@ fun <T : Any> HeldContextMenu(
                 Modifier
                     // Taps between rows land on the menu, not the scrim under it.
                     .pointerInput(Unit) {}
-                    // The same frosted plate the held item sits on, so the
-                    // item and its menu read as one thing lifted off the page.
-                    .iosMenuPanel(fillOverride = plate, rimOverride = hairline)
+                    // Match IosMenuPopover's M3E frosted glass so long-press and
+                    // 3-dot menus read as one cohesive surface.
+                    .iosMenuPanel(
+                        colors = menuColors,
+                        translucent = true,
+                        hazeState = hazeState,
+                    )
                     .padding(vertical = 8.dp),
             ) {
-                // Added onto the plate, on a dark one only: see [IosMenuPopover].
-                Column(Modifier.additiveChrome(dark && !plain)) {
+                MaterialTheme(colorScheme = menuScheme) {
                     actions(menuItem)
                 }
             }

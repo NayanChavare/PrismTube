@@ -452,6 +452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _history = MutableStateFlow<UiState<List<Song>>>(UiState.Loading)
     val history: StateFlow<UiState<List<Song>>> = _history.asStateFlow()
     private var historyStale = false
+    private var likedVideosDirty = false
     private var historyLoadedFor: String? = null
 
     /** In-memory cache is partitioned by account and profile; it is never shared. */
@@ -542,6 +543,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             YtMusicRepository.rate(videoId, status).fold(
                 onSuccess = {
                     likedVideosLoadedFor = null
+                    likedVideosDirty = true
                     if (status != LikeStatus.LIKE) dropFromLikedLists(videoId)
                 },
                 onFailure = {
@@ -602,12 +604,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun toggleLibrary(browseId: String) {
         if (!requireSignIn()) return
-        val current = _detailStack.value.firstOrNull { it.browseId == browseId }?.library ?: return
+        val page = _detailStack.value.firstOrNull { it.browseId == browseId } ?: return
+        val current = page.library ?: return
         val target = !current.saved
         setSavedOnPage(browseId, target)
         viewModelScope.launch {
             if (YtMusicRepository.setSaved(current.playlistId, target).isFailure) {
                 setSavedOnPage(browseId, current.saved)
+            } else if (page.type == BrowseType.PLAYLIST) {
+                val rawId = current.playlistId.removePrefix("VL")
+                _playlists.value = if (target) {
+                    if (_playlists.value.any { it.playlistId == rawId }) {
+                        _playlists.value
+                    } else {
+                        listOf(
+                            UserPlaylist(
+                                playlistId = rawId,
+                                title = page.title.ifBlank { "Playlist" },
+                                subtitle = page.subtitle,
+                                thumbnailUrl = page.thumbnailUrl,
+                            ),
+                        ) + _playlists.value
+                    }
+                } else {
+                    _playlists.value.filterNot { it.playlistId == rawId }
+                }
             }
         }
     }
@@ -711,13 +732,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _playlistsLoading = MutableStateFlow(false)
     val playlistsLoading: StateFlow<Boolean> = _playlistsLoading.asStateFlow()
 
-    /** Re-fetched rather than cached for the session: playlists are edited here. */
-    fun loadPlaylists() {
+    /** Syncs playlists with YouTube and only emits when something actually changed. */
+    fun loadPlaylists() = syncPlaylistsIfChanged(force = false)
+
+    fun syncPlaylistsIfChanged(force: Boolean = false) {
         if (!_signedIn.value || _playlistsLoading.value) return
         val identity = listenerKey()
         _playlistsLoading.value = true
         viewModelScope.launch {
-            YtMusicRepository.userPlaylists().onSuccess { if (identity == listenerKey()) _playlists.value = it }
+            YtMusicRepository.userPlaylists().onSuccess { fresh ->
+                if (identity != listenerKey()) return@onSuccess
+                val current = _playlists.value
+                val changed = force ||
+                    current.size != fresh.size ||
+                    current.indices.any { i ->
+                        val a = current[i]
+                        val b = fresh[i]
+                        a.playlistId != b.playlistId ||
+                            a.title != b.title ||
+                            a.subtitle != b.subtitle ||
+                            a.thumbnailUrl != b.thumbnailUrl
+                    }
+                if (changed) {
+                    _playlists.value = fresh
+                }
+            }
             if (identity == listenerKey()) _playlistsLoading.value = false
         }
     }
@@ -1838,6 +1877,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadLikedVideos(force: Boolean = false) = loadWebPlaylistFeed(likedVideosFeed, force)
 
+    /**
+     * Checks YouTube for changes to Liked videos and skips rebuilding/fetching
+     * extra pages when the head items and total count still match. Always runs
+     * a full refresh if a like/unlike was made inside PrismTube.
+     */
+    fun syncLikedVideosIfChanged(force: Boolean = false) {
+        if (!_signedIn.value) {
+            _likedVideos.value = UiState.Error(text(R.string.history_sign_in_required))
+            return
+        }
+        val shouldSkipIfUnchanged = !force && !likedVideosDirty
+        likedVideosDirty = false
+        loadWebPlaylistFeed(
+            feed = likedVideosFeed,
+            force = true,
+            skipIfHeadMatches = shouldSkipIfUnchanged,
+        )
+    }
+
     fun loadMoreLikedVideos() = loadMoreWebPlaylistFeed(likedVideosFeed)
 
     fun loadWatchLater(force: Boolean = false) {
@@ -2728,7 +2786,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 // directly below the artist on the album page.
                                 if (resolved == BrowseType.ALBUM && header.subtitle.isNotBlank()) {
                                     credit = header.subtitle
-                                } else if (subtitle.isBlank()) {
+                                } else if (
+                                    subtitle.isBlank() ||
+                                    subtitle.equals("Playlist", ignoreCase = true) ||
+                                    subtitle.equals("View full playlist", ignoreCase = true)
+                                ) {
                                     credit = header.subtitle
                                 }
                                 if (thumbnailUrl == null) artwork = header.thumbnailUrl
@@ -2739,7 +2801,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             } else {
                                 more = page.continuation
                                 suggested = page.suggested.withArtwork(thumbnailUrl ?: artwork)
-                                library = page.library
+                                library = page.library ?: if (
+                                    resolved == BrowseType.PLAYLIST &&
+                                    page.owned != true &&
+                                    !isMixPlaylistId(browseId) &&
+                                    (browseId.startsWith("VLPL") || browseId.startsWith("PL"))
+                                ) {
+                                    val rawId = browseId.removePrefix("VL")
+                                    val alreadySaved = _playlists.value.any {
+                                        it.playlistId.removePrefix("VL") == rawId
+                                    }
+                                    LibraryState(playlistId = rawId, saved = alreadySaved)
+                                } else {
+                                    null
+                                }
                                 UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
                             }
                         },
@@ -3439,6 +3514,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _history.value = UiState.Loading
         historyLoadedFor = null
         historyStale = false
+        likedVideosDirty = false
         _likedVideos.value = UiState.Loading
         _likedVideosTotalCount.value = null
         _likedVideosLoadingMore.value = false
@@ -3536,6 +3612,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _watchLater.value = UiState.Error(text(R.string.history_sign_in_required))
         historyLoadedFor = null
         historyStale = false
+        likedVideosDirty = false
         _history.value = UiState.Error(text(R.string.history_sign_in_required))
         subscriptionsRequestedFor = null
         _subscriptions.value = UiState.Success(emptyList())

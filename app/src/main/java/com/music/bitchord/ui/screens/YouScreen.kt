@@ -5,7 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import com.music.bitchord.data.model.UserPlaylist
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,12 +73,15 @@ fun YouScreen(
     watchLaterTotalCount: Int? = null,
     likedVideos: List<Song>,
     likedVideosTotalCount: Int? = null,
+    playlists: List<UserPlaylist> = emptyList(),
     downloadCount: Int,
     onSignIn: () -> Unit,
     onSwitchAccount: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenWatchLater: () -> Unit,
     onOpenLikedVideos: () -> Unit,
+    onOpenPlaylists: () -> Unit = {},
+    onOpenPlaylist: (UserPlaylist) -> Unit = {},
     onOpenDownloads: () -> Unit,
     onPlayVideo: (Song) -> Unit,
     onPlayWatchLaterVideo: (Song) -> Unit = onPlayVideo,
@@ -119,6 +128,21 @@ fun YouScreen(
             onPlayVideo = onPlayVideo,
         )
 
+        val likedDisplayCount = maxOf(likedVideosTotalCount ?: 0, likedVideos.size)
+        youVideoCollectionSection(
+            keyPrefix = "you-liked",
+            icon = Icons.Rounded.ThumbUp,
+            title = "Liked videos",
+            subtitle = when {
+                !signedIn -> "Sign in to view liked videos"
+                likedDisplayCount == 0 -> "Videos you like appear here"
+                else -> "$likedDisplayCount videos"
+            },
+            videos = likedVideos,
+            onOpen = onOpenLikedVideos,
+            onPlayVideo = onPlayLikedVideo,
+        )
+
         val watchLaterDisplayCount = maxOf(watchLaterTotalCount ?: 0, watchLater.size)
         youVideoCollectionSection(
             keyPrefix = "you-watch-later",
@@ -134,20 +158,36 @@ fun YouScreen(
             onPlayVideo = onPlayWatchLaterVideo,
         )
 
-        val likedDisplayCount = maxOf(likedVideosTotalCount ?: 0, likedVideos.size)
-        youVideoCollectionSection(
-            keyPrefix = "you-liked",
-            icon = Icons.Rounded.ThumbUp,
-            title = "Liked videos",
-            subtitle = when {
-                !signedIn -> "Sign in to view liked videos"
-                likedDisplayCount == 0 -> "Videos you like appear here"
-                else -> "$likedDisplayCount videos"
-            },
-            videos = likedVideos,
-            onOpen = onOpenLikedVideos,
-            onPlayVideo = onPlayLikedVideo,
-        )
+        item(key = "you-playlists") {
+            YouSectionTile(
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                title = "Playlists",
+                subtitle = when {
+                    !signedIn -> "Sign in to view playlists"
+                    playlists.isEmpty() -> "Saved and created playlists appear here"
+                    playlists.size == 1 -> "1 playlist"
+                    else -> "${playlists.size} playlists"
+                },
+                onClick = onOpenPlaylists,
+            )
+        }
+        if (playlists.isNotEmpty()) {
+            item(key = "you-playlists-strip") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val preview = playlists.take(10)
+                    items(
+                        count = preview.size,
+                        key = { idx -> "you-playlist:$idx:${preview[idx].playlistId}" },
+                    ) { idx ->
+                        val playlist = preview[idx]
+                        PlaylistMiniCard(playlist = playlist, onClick = { onOpenPlaylist(playlist) })
+                    }
+                }
+            }
+        }
 
         item(key = "you-downloads") {
             YouSectionTile(
@@ -403,6 +443,147 @@ private fun HistoryMiniCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistMiniCard(
+    playlist: UserPlaylist,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(156.dp),
+) {
+    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+        label = "playlistMiniCardScale",
+    )
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .thumbnailBorder(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!playlist.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = playlist.thumbnailUrl,
+                    contentDescription = playlist.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = playlist.title,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (playlist.subtitle.isNotBlank()) {
+            Text(
+                text = playlist.subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun YouPlaylistsScreen(
+    signedIn: Boolean,
+    playlists: List<UserPlaylist>,
+    loading: Boolean,
+    onOpenPlaylist: (UserPlaylist) -> Unit,
+    onSignIn: () -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        when {
+            !signedIn -> {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Sign in to view your playlists",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Button(onClick = onSignIn) { Text("Sign in") }
+                }
+            }
+            loading && playlists.isEmpty() -> {
+                Box(Modifier.align(Alignment.Center)) {
+                    com.music.bitchord.ui.components.ExpressiveLoadingIndicator(size = 32.dp)
+                }
+            }
+            playlists.isEmpty() -> {
+                Text(
+                    text = "No playlists yet",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            else -> {
+                val columns = when {
+                    maxWidth >= 900.dp -> 4
+                    maxWidth >= 600.dp -> 3
+                    else -> 2
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(
+                        start = PAGE_GUTTER,
+                        end = PAGE_GUTTER,
+                        top = contentPadding.calculateTopPadding() + 8.dp,
+                        bottom = contentPadding.calculateBottomPadding() + 16.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(
+                        items = playlists,
+                        key = { it.playlistId },
+                    ) { playlist ->
+                        PlaylistMiniCard(
+                            playlist = playlist,
+                            onClick = { onOpenPlaylist(playlist) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
         }
     }
 }

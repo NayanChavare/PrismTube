@@ -738,13 +738,14 @@ object InnertubeParser {
                 val contentType = r.s("contentType").orEmpty()
                 if (!contentType.contains("PLAYLIST", ignoreCase = true)) continue
                 val id = r.s("contentId") ?: continue
-                val browseId = if (id.startsWith("VL") || id.startsWith("PL")) id else "VL$id"
+                val browseId = if (id.startsWith("VL")) id else "VL$id"
                 if (!seen.add(browseId)) continue
                 val meta = r.o("metadata").o("lockupMetadataViewModel")
                 val title = meta.o("title").s("content")?.takeIf { it.isNotBlank() } ?: continue
                 val rows = meta.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
                 val sub = rows.flatMap { it.a("metadataParts").orEmpty() }
-                    .mapNotNull { it.o("text").s("content") }
+                    .mapNotNull { it.o("text").s("content")?.trim() }
+                    .filter { it.isNotBlank() && !it.equals("View full playlist", ignoreCase = true) }
                     .joinToString(" • ")
                     .ifBlank { "Playlist" }
                 val thumb = r.o("contentImage").o("collectionThumbnailViewModel")
@@ -1686,7 +1687,7 @@ object InnertubeParser {
             ?: renderer.s("contentId")?.takeIf { contentType.contains("PLAYLIST", ignoreCase = true) || isMixPlaylistId(it) }
             ?: browseEndpointId?.takeIf { contentType.contains("PLAYLIST", ignoreCase = true) || isMixPlaylistId(it) }
             ?: return null
-        val browseId = if (rawPlaylistId.startsWith("VL") || rawPlaylistId.startsWith("PL") || isMixPlaylistId(rawPlaylistId)) {
+        val browseId = if (rawPlaylistId.startsWith("VL") || isMixPlaylistId(rawPlaylistId)) {
             rawPlaylistId
         } else {
             "VL$rawPlaylistId"
@@ -1696,7 +1697,11 @@ object InnertubeParser {
         val title = meta.o("title").s("content")?.takeIf { it.isNotBlank() } ?: return null
         val rows = meta.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
         val subtitle = rows.flatMap { it.a("metadataParts").orEmpty() }
-            .mapNotNull { it.o("text")?.s("content")?.takeIf { t -> t.isNotBlank() } }
+            .mapNotNull {
+                it.o("text")?.s("content")?.trim()?.takeIf { t ->
+                    t.isNotBlank() && !t.equals("View full playlist", ignoreCase = true)
+                }
+            }
             .joinToString(" • ")
             .ifBlank { if (isMixPlaylistId(browseId)) "Mix" else "Playlist" }
         val thumb = renderer.o("contentImage").o("collectionThumbnailViewModel")
@@ -2639,6 +2644,30 @@ object InnertubeParser {
                 .ifBlank { renderer.o("videoCountText").webText() }
             out.putIfAbsent(browseId, ShelfItem(title, subtitle, thumb, null, browseId))
         }
+        collectRenderers(root, "lockupViewModel").forEach { renderer ->
+            val contentType = renderer.s("contentType").orEmpty()
+            val hasCollectionThumb = renderer.o("contentImage").o("collectionThumbnailViewModel") != null
+            if (!contentType.contains("PLAYLIST", ignoreCase = true) && !hasCollectionThumb) return@forEach
+            val id = renderer.s("contentId")
+                ?: renderer.o("rendererContext").o("commandContext").o("onTap")
+                    .o("innertubeCommand").o("browseEndpoint").s("browseId")
+                ?: return@forEach
+            if (isMixPlaylistId(id)) return@forEach
+            val browseId = if (id.startsWith("VL")) id else "VL$id"
+            val meta = renderer.o("metadata").o("lockupMetadataViewModel") ?: return@forEach
+            val title = meta.o("title").s("content")?.takeIf { it.isNotBlank() } ?: return@forEach
+            val rows = meta.o("metadata").o("contentMetadataViewModel").a("metadataRows").orEmpty()
+            val subtitle = rows.flatMap { it.a("metadataParts").orEmpty() }
+                .mapNotNull { it.o("text").s("content")?.trim() }
+                .filter { it.isNotBlank() && !it.equals("View full playlist", ignoreCase = true) }
+                .joinToString(" • ")
+                .ifBlank { "Playlist" }
+            val thumb = renderer.o("contentImage").o("collectionThumbnailViewModel")
+                .o("primaryThumbnail").o("thumbnailViewModel")
+                .o("image").a("sources").best()
+                ?: renderer.o("contentImage").o("thumbnailViewModel").o("image").a("sources").best()
+            out.putIfAbsent(browseId, ShelfItem(title, subtitle, thumb, null, browseId))
+        }
         return LibraryItemPage(out.values.toList(), continuationToken(root))
     }
 
@@ -3509,6 +3538,31 @@ object InnertubeParser {
             o("toggledIcon").s("iconType") == "BOOKMARK"
 
     /**
+     * Reads YouTube `WEB`'s playlist save button (`toggleButtonViewModel` with
+     * `PLAYLIST_ADD` / `PLAYLIST_ADD_CHECK`) and its `likeEndpoint.likeParams` /
+     * `removeLikeParams`. Returns `(libraryState, likeParams, removeLikeParams)`.
+     */
+    fun parseWebPlaylistLibraryState(root: JsonElement): Triple<LibraryState, String?, String?>? {
+        val header = (root as? JsonObject)?.get("header") ?: return null
+        val toggle = collectRenderers(header, "toggleButtonViewModel").firstOrNull { vm ->
+            val defaultIcon = vm.o("defaultButtonViewModel").o("buttonViewModel").s("iconName")
+            val toggledIcon = vm.o("toggledButtonViewModel").o("buttonViewModel").s("iconName")
+            defaultIcon == "PLAYLIST_ADD" || toggledIcon == "PLAYLIST_ADD_CHECK"
+        } ?: return null
+        val defaultLike = toggle.o("defaultButtonViewModel").o("buttonViewModel")
+            .o("onTap").o("innertubeCommand").o("likeEndpoint")
+        val toggledLike = toggle.o("toggledButtonViewModel").o("buttonViewModel")
+            .o("onTap").o("innertubeCommand").o("likeEndpoint")
+        val playlistId = defaultLike.o("target").s("playlistId")
+            ?: toggledLike.o("target").s("playlistId")
+            ?: return null
+        val saved = toggle.b("isToggled")
+        val likeParams = defaultLike.s("likeParams")
+        val removeLikeParams = toggledLike.s("removeLikeParams")
+        return Triple(LibraryState(playlistId = playlistId, saved = saved), likeParams, removeLikeParams)
+    }
+
+    /**
      * Whether a playlist page is one the account *made*, rather than one it
      * merely saved — null when the response doesn't say either way.
      *
@@ -3660,7 +3714,7 @@ object InnertubeParser {
      * song joins it by being liked), `SE` is Episodes for Later, `RD` is a
      * generated radio mix, and `OLAK`/`MPRE` are albums wearing a playlist id.
      */
-    private val NOT_EDITABLE = listOf("LM", "SE", "RD", "OLAK", "MPRE")
+    private val NOT_EDITABLE = listOf("LM", "LL", "WL", "SE", "RD", "OLAK", "MPRE")
 
     /** YouTube nests this badge differently across search, album and queue renderers. */
     private fun JsonElement?.hasExplicitBadge(): Boolean? =

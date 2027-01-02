@@ -406,7 +406,7 @@ private data class M3eQuickAction(
     val onClick: () -> Unit,
 )
 
-private data class M3eActionItem(
+internal data class M3eActionItem(
     val icon: ImageVector,
     val label: String,
     val description: String? = null,
@@ -498,7 +498,7 @@ private fun M3eQuickActionsRow(actions: List<M3eQuickAction>) {
 }
 
 @Composable
-private fun M3eMenuGroup(items: List<M3eActionItem>) {
+internal fun M3eMenuGroup(items: List<M3eActionItem>) {
     val haptics = rememberHaptics()
     val scheme = MaterialTheme.colorScheme
     Column(

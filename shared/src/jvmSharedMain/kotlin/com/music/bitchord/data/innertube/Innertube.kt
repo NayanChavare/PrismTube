@@ -1326,16 +1326,24 @@ object Innertube {
      */
     suspend fun ratePlaylist(playlistId: String, saved: Boolean) {
         requireSession()
+        val rawId = playlistId.removePrefix("VL")
         val endpoint = if (saved) "like/like" else "like/removelike"
-        val response = postMusic(endpoint) {
-            putJsonObject("target") { put("playlistId", playlistId) }
+        val webParams = runCatching {
+            val parsed = com.music.bitchord.data.innertube.InnertubeParser.parseWebPlaylistLibraryState(
+                webBrowse("VL$rawId"),
+            )
+            if (saved) parsed?.second else parsed?.third
+        }.getOrNull()
+        val response = postWeb(endpoint) {
+            putJsonObject("target") { put("playlistId", rawId) }
+            webParams?.let { put("params", it) }
         }
         // As in [rate]: a refusal arrives as HTTP 200 with an error in the body.
         response["error"]?.let { error ->
             val message = error.jsonObject["message"]?.jsonPrimitive?.contentOrNull
-            error("YouTube Music refused the change: ${message ?: error}")
+            error("YouTube refused the change: ${message ?: error}")
         }
-        Log.d(TAG, "$endpoint $playlistId -> ${findString(response, "text") ?: "no confirmation"}")
+        Log.d(TAG, "$endpoint $rawId (params=${webParams != null}) -> ${findString(response, "text") ?: "no confirmation"}")
     }
 
     /**

@@ -513,12 +513,38 @@ fun <T : Any> IosMenuPopover(
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
     val scheme = MaterialTheme.colorScheme
+    val tintOverride = LocalGlassTintOverride.current
+    val baseFrostFill = com.music.bitchord.ui.player.expressivePlayerFrostFill(scheme)
+    val baseFrostRim = com.music.bitchord.ui.player.expressivePlayerFrostRim(scheme)
+    val frostFill = if (tintOverride != null) {
+        androidx.compose.ui.graphics.lerp(baseFrostFill, tintOverride.tint, if (dark) 0.72f else 0.62f)
+    } else {
+        baseFrostFill
+    }
+    val frostRim = tintOverride?.edge ?: baseFrostRim
     val baseMenuColors = iosMenuColors()
-    val popoverColors = remember(scheme, baseMenuColors) {
+    val popoverColors = remember(baseMenuColors, frostFill, frostRim) {
         baseMenuColors.copy(
-            fill = com.music.bitchord.ui.player.expressivePlayerFrostFill(scheme),
-            rim = com.music.bitchord.ui.player.expressivePlayerFrostRim(scheme),
+            fill = frostFill,
+            rim = frostRim,
         )
+    }
+    val menuScheme = remember(scheme, tintOverride, frostFill, dark) {
+        if (tintOverride == null) {
+            scheme
+        } else {
+            val cardTint = androidx.compose.ui.graphics.lerp(
+                frostFill,
+                if (dark) Color.White else Color.Black,
+                if (dark) 0.12f else 0.08f,
+            )
+            scheme.copy(
+                surfaceContainerHighest = cardTint,
+                primary = tintOverride.indicator,
+                primaryContainer = androidx.compose.ui.graphics.lerp(frostFill, tintOverride.indicator, 0.35f),
+                outlineVariant = tintOverride.edge,
+            )
+        }
     }
     Layout(
         modifier = Modifier
@@ -576,7 +602,9 @@ fun <T : Any> IosMenuPopover(
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .padding(vertical = 8.dp),
                 ) {
-                    content(menuItem)
+                    MaterialTheme(colorScheme = menuScheme) {
+                        content(menuItem)
+                    }
                 }
             }
         },

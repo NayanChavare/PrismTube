@@ -448,6 +448,7 @@ fun DetailScreen(
                 // the narrow one it was written for.
                 val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
                 val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
+                val maxHeroWidth = (maxWidth - HEADER_GUTTER * 2).coerceAtLeast(sleeveSize)
                 val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
@@ -484,6 +485,7 @@ fun DetailScreen(
                         page = page,
                         palette = palette,
                         sleeveSize = sleeveSize,
+                        maxHeroWidth = maxHeroWidth,
                         fullBleed = fullBleedSleeve,
                         songs = songs,
                         onPlay = { onPlay(songs) },
@@ -739,7 +741,7 @@ fun DetailScreen(
                                 palette = palette,
                                 onClick = { onSectionItemClick(item) },
                                 onLongPress = onSectionItemLongPress?.let { { it(item) } },
-                                modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
+                                modifier = Modifier.width(if (item.isVideo || item.isVideoPlaylist()) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
                             )
                         }
                     }
@@ -776,6 +778,7 @@ private fun ReleaseHeader(
     page: DetailPage,
     palette: ArtworkPalette,
     sleeveSize: Dp,
+    maxHeroWidth: Dp,
     /**
      * Runs the sleeve the page's width off the top of the screen, dissolving
      * into the page colour like the player's banner, in place of the framed
@@ -796,6 +799,8 @@ private fun ReleaseHeader(
     // own long-press "Open artist" already reads from.
     val artist = songs.firstOrNull()
     var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
+    val widescreenHero = page.isVideoPlaylistPage(songs)
+    val heroAspect = if (widescreenHero) VIDEO_ASPECT else 1f
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
     val bleed = fullBleed && page.thumbnailUrl != null && !artFailed
@@ -819,7 +824,7 @@ private fun ReleaseHeader(
                         val height = (placeable.height - FULL_BLEED_TITLE_OVERLAP.roundToPx()).coerceAtLeast(0)
                         layout(placeable.width, height) { placeable.place(0, 0) }
                     }
-                    .aspectRatio(1f),
+                    .aspectRatio(heroAspect),
             ) {
                 AsyncImage(
                     model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
@@ -850,7 +855,15 @@ private fun ReleaseHeader(
             }
         } else Box(
             Modifier
-                .size(sleeveSize)
+                .then(
+                    if (widescreenHero && heroAspect > 1f) {
+                        Modifier
+                            .width((sleeveSize * 1.55f).coerceAtMost(maxHeroWidth))
+                            .aspectRatio(heroAspect)
+                    } else {
+                        Modifier.size(sleeveSize)
+                    },
+                )
                 .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
                 .background(palette.elevated)
                 .thumbnailBorder(SLEEVE_SHAPE),
@@ -971,13 +984,15 @@ private fun ReleaseHeader(
                     }
                     return@Row
                 }
-                CircleIconButton(
-                    icon = BitChordIcons.Shuffle,
-                    contentDescription = stringResource(R.string.shuffle),
-                    onClick = onShuffle,
-                    haptic = Haptic.Resume,
-                    size = RELEASE_SIDE_BUTTON,
-                )
+                if (page.type != BrowseType.PLAYLIST) {
+                    CircleIconButton(
+                        icon = BitChordIcons.Shuffle,
+                        contentDescription = stringResource(R.string.shuffle),
+                        onClick = onShuffle,
+                        haptic = Haptic.Resume,
+                        size = RELEASE_SIDE_BUTTON,
+                    )
+                }
                 ActionPill(
                     icon = BitChordIcons.Play,
                     label = stringResource(R.string.play),
@@ -986,30 +1001,32 @@ private fun ReleaseHeader(
                     size = RELEASE_SIDE_BUTTON,
                     modifier = Modifier.weight(1f),
                 )
-                if (library != null) {
-                    CircleIconButton(
-                        // A tick, not a filled-in plus: the pair reads as
-                        // "not yet / done", which is what the state is.
-                        icon = if (library.saved) BitChordIcons.Check else BitChordIcons.Plus,
-                        contentDescription = if (library.saved) {
-                            stringResource(R.string.remove_from_library)
-                        } else {
-                            stringResource(R.string.add_to_library)
-                        },
-                        onClick = { onToggleLibrary?.invoke() },
-                        haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
-                        size = RELEASE_SIDE_BUTTON,
-                    )
-                } else {
-                    // Shown but greyed out for a guest, rather than leaving a
-                    // hole beside Play.
-                    CircleIconButton(
-                        icon = BitChordIcons.Plus,
-                        contentDescription = stringResource(R.string.add_to_library),
-                        onClick = {},
-                        size = RELEASE_SIDE_BUTTON,
-                        enabled = false,
-                    )
+                if (page.type != BrowseType.PLAYLIST) {
+                    if (library != null) {
+                        CircleIconButton(
+                            // A tick, not a filled-in plus: the pair reads as
+                            // "not yet / done", which is what the state is.
+                            icon = if (library.saved) BitChordIcons.Check else BitChordIcons.Plus,
+                            contentDescription = if (library.saved) {
+                                stringResource(R.string.remove_from_library)
+                            } else {
+                                stringResource(R.string.add_to_library)
+                            },
+                            onClick = { onToggleLibrary?.invoke() },
+                            haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
+                            size = RELEASE_SIDE_BUTTON,
+                        )
+                    } else {
+                        // Shown but greyed out for a guest, rather than leaving a
+                        // hole beside Play.
+                        CircleIconButton(
+                            icon = BitChordIcons.Plus,
+                            contentDescription = stringResource(R.string.add_to_library),
+                            onClick = {},
+                            size = RELEASE_SIDE_BUTTON,
+                            enabled = false,
+                        )
+                    }
                 }
             }
         }
@@ -2060,6 +2077,7 @@ private fun SectionCard(
         )
         return
     }
+    val widescreen = item.isVideoPlaylist()
     Column(
         modifier = modifier
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress),
@@ -2067,9 +2085,10 @@ private fun SectionCard(
         AsyncImage(
             model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
             contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(if (widescreen) VIDEO_ASPECT else 1f)
                 .clip(RoundedCornerShape(12.dp))
                 .thumbnailBorder(RoundedCornerShape(12.dp))
                 .background(palette.elevated),
@@ -2142,7 +2161,9 @@ private fun ArtistShelfGridPage(
  */
 @Composable
 private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
-    val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
+    val parts = subtitle.split("•", "·")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.equals("view full playlist", ignoreCase = true) }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
     val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
@@ -2155,12 +2176,22 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         (kind ?: type.localizedLabel())?.capitalizeWords(),
         year,
         trackCount.takeIf { it > 0 }?.let {
-            pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
+            pluralStringResource(R.plurals.song_count_plural, it, it).capitalizeWords()
         },
         playtime,
     ).joinToString(" · ")
     return credit to meta
 }
+
+private fun ShelfItem.isVideoPlaylist(): Boolean =
+    browseId?.let {
+        (it.startsWith("VL") || it.startsWith("PL")) &&
+            !it.startsWith("VLOLAK") && !it.startsWith("OLAK")
+    } == true
+
+private fun DetailPage.isVideoPlaylistPage(songs: List<Song>): Boolean =
+    (type == BrowseType.PLAYLIST && !browseId.startsWith("VLOLAK") && !browseId.startsWith("OLAK")) ||
+        songs.any { it.isVideo }
 
 /** The glyph on a release page's placeholder sleeve: what kind of thing has no cover. */
 private fun DetailPage.placeholderIcon(): ImageVector = when {
@@ -2662,7 +2693,7 @@ private fun YouTubeChannelContent(
                                                 palette = palette,
                                                 onClick = { onSectionItemClick(item) },
                                                 onLongPress = onSectionItemLongPress?.let { { it(item) } },
-                                                modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
+                                                modifier = Modifier.width(if (item.isVideo || item.isVideoPlaylist()) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
                                             )
                                         }
                                     }
@@ -2729,7 +2760,7 @@ private fun YouTubeChannelContent(
                                                     palette = palette,
                                                     onClick = { onSectionItemClick(pl) },
                                                     onLongPress = onSectionItemLongPress?.let { { it(pl) } },
-                                                    modifier = Modifier.width(SHELF_CARD_WIDTH),
+                                                    modifier = Modifier.width(VIDEO_CARD_WIDTH),
                                                 )
                                             }
                                         }

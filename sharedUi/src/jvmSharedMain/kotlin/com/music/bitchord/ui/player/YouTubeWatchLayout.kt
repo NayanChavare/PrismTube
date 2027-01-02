@@ -100,6 +100,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -356,12 +357,35 @@ internal fun YouTubeWatchLayout(
     }
 
     val isMix = song.isMixPlayback()
-    val upNext = remember(watchInfo, fallbackQueue, song.videoId, isMix) {
-        if (isMix) {
-            fallbackQueue.filterNot { it.videoId == song.videoId }
+    val isPlaylist = !isMix &&
+        song.playbackSourceType == com.music.bitchord.data.model.PlaybackSourceType.BROWSE &&
+        song.playbackSourceId?.let { id ->
+            id.startsWith("VL") || id.startsWith("PL") || id.startsWith("UU")
+        } == true
+    val playlistBadge = when {
+        isMix -> "Mix"
+        isPlaylist -> song.playbackSource?.takeIf { it.isNotBlank() } ?: "Playlist"
+        else -> null
+    }
+    val upNext = remember(watchInfo, fallbackQueue, song.videoId, isMix, isPlaylist) {
+        when {
+            isPlaylist && fallbackQueue.isNotEmpty() -> fallbackQueue
+            isMix -> fallbackQueue.filterNot { it.videoId == song.videoId }
+            else -> {
+                val related = watchInfo?.relatedVideos.orEmpty()
+                if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
+            }
+        }
+    }
+    val suggestedAfterPlaylist = remember(watchInfo, fallbackQueue, song.videoId, isPlaylist) {
+        if (!isPlaylist || fallbackQueue.size >= STANDARD_UP_NEXT_COUNT) {
+            emptyList()
         } else {
-            val related = watchInfo?.relatedVideos.orEmpty()
-            if (related.isNotEmpty()) related else fallbackQueue.filterNot { it.videoId == song.videoId }
+            val existingIds = fallbackQueue.mapTo(HashSet()) { it.videoId }
+            existingIds += song.videoId
+            watchInfo?.relatedVideos.orEmpty()
+                .filter { it.videoId !in existingIds }
+                .take(STANDARD_UP_NEXT_COUNT - fallbackQueue.size)
         }
     }
 
@@ -1061,7 +1085,7 @@ internal fun YouTubeWatchLayout(
                             item(key = "watch-upnext-tablet") {
                                 UpNextHeader(
                                     horizontalPadding = 8.dp,
-                                    isMix = isMix,
+                                    queueBadge = playlistBadge,
                                     autoplayEnabled = autoplayEnabled,
                                     onToggleAutoplay = onToggleAutoplay,
                                     refreshing = refreshingUpNext,
@@ -1076,7 +1100,34 @@ internal fun YouTubeWatchLayout(
                                 val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
                                 UpNextVideoCard(
                                     video = video,
+                                    isCurrent = isPlaylist && video.videoId == song.videoId,
                                     horizontalPadding = 8.dp,
+                                    fallbackChannelName = watchInfo?.channelName,
+                                    fallbackChannelAvatarUrl = watchInfo?.channelAvatarUrl,
+                                    onClick = { onPlayRelated(video) },
+                                    onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
+                                )
+                            }
+                        }
+                        if (suggestedAfterPlaylist.isNotEmpty()) {
+                            item(key = "watch-suggested-after-playlist-tablet") {
+                                SuggestedAfterPlaylistHeader(
+                                    horizontalPadding = 8.dp,
+                                    refreshing = refreshingUpNext,
+                                    onRefresh = refreshUpNextOnly,
+                                )
+                            }
+                            items(
+                                count = suggestedAfterPlaylist.size,
+                                key = { idx -> "suggested:$idx:${suggestedAfterPlaylist[idx].videoId}" },
+                            ) { idx ->
+                                val video = suggestedAfterPlaylist[idx]
+                                val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
+                                UpNextVideoCard(
+                                    video = video,
+                                    horizontalPadding = 8.dp,
+                                    fallbackChannelName = watchInfo?.channelName,
+                                    fallbackChannelAvatarUrl = watchInfo?.channelAvatarUrl,
                                     onClick = { onPlayRelated(video) },
                                     onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
                                 )
@@ -1183,7 +1234,7 @@ internal fun YouTubeWatchLayout(
                 item(key = "watch-upnext-header") {
                     UpNextHeader(
                         horizontalPadding = 16.dp,
-                        isMix = isMix,
+                        queueBadge = playlistBadge,
                         autoplayEnabled = autoplayEnabled,
                         onToggleAutoplay = onToggleAutoplay,
                         refreshing = refreshingUpNext,
@@ -1198,6 +1249,32 @@ internal fun YouTubeWatchLayout(
                     val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
                     UpNextVideoCard(
                         video = video,
+                        isCurrent = isPlaylist && video.videoId == song.videoId,
+                        fallbackChannelName = watchInfo?.channelName,
+                        fallbackChannelAvatarUrl = watchInfo?.channelAvatarUrl,
+                        onClick = { onPlayRelated(video) },
+                        onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
+                    )
+                }
+            }
+            if (suggestedAfterPlaylist.isNotEmpty()) {
+                item(key = "watch-suggested-after-playlist") {
+                    SuggestedAfterPlaylistHeader(
+                        horizontalPadding = 16.dp,
+                        refreshing = refreshingUpNext,
+                        onRefresh = refreshUpNextOnly,
+                    )
+                }
+                items(
+                    count = suggestedAfterPlaylist.size,
+                    key = { idx -> "suggested:$idx:${suggestedAfterPlaylist[idx].videoId}" },
+                ) { idx ->
+                    val video = suggestedAfterPlaylist[idx]
+                    val chName = video.artists.firstOrNull()?.name ?: video.artist.substringBefore(" • ")
+                    UpNextVideoCard(
+                        video = video,
+                        fallbackChannelName = watchInfo?.channelName,
+                        fallbackChannelAvatarUrl = watchInfo?.channelAvatarUrl,
                         onClick = { onPlayRelated(video) },
                         onChannelClick = video.artistId?.let { id -> { onOpenChannel(id, chName) } },
                     )
@@ -1298,7 +1375,7 @@ private fun WatchActionChip(
 @Composable
 private fun UpNextHeader(
     horizontalPadding: Dp,
-    isMix: Boolean,
+    queueBadge: String?,
     autoplayEnabled: Boolean,
     onToggleAutoplay: () -> Unit,
     refreshing: Boolean,
@@ -1307,7 +1384,12 @@ private fun UpNextHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = horizontalPadding, end = (horizontalPadding - 8.dp).coerceAtLeast(4.dp), top = 6.dp, bottom = 6.dp),
+            .padding(
+                start = horizontalPadding,
+                end = if (queueBadge != null) horizontalPadding else (horizontalPadding - 8.dp).coerceAtLeast(4.dp),
+                top = 6.dp,
+                bottom = 6.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1317,81 +1399,140 @@ private fun UpNextHeader(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        if (isMix) {
+        val autoInteraction = remember { MutableInteractionSource() }
+        val autoPressed by autoInteraction.collectIsPressedAsState()
+        val autoPop = remember { androidx.compose.animation.core.Animatable(1f) }
+        var autoSettled by remember { mutableStateOf(false) }
+        LaunchedEffect(autoplayEnabled) {
+            if (autoSettled) {
+                autoPop.snapTo(1.14f)
+                autoPop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
+            }
+            autoSettled = true
+        }
+        val autoPressScale by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (autoPressed) 0.86f else 1f,
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+            label = "autoplayPress",
+        )
+        val autoCorner by animateDpAsState(
+            targetValue = when {
+                autoPressed -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Small
+                autoplayEnabled -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
+                else -> 16.dp
+            },
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
+            label = "autoplayCorner",
+        )
+        val autoBg by animateColorAsState(
+            targetValue = if (autoplayEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+            label = "autoplayBg",
+        )
+        val autoFg by animateColorAsState(
+            targetValue = if (autoplayEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
+            label = "autoplayFg",
+        )
+        val autoShape = RoundedCornerShape(autoCorner.coerceAtLeast(0.dp))
+        Surface(
+            shape = autoShape,
+            color = autoBg,
+            modifier = Modifier
+                .height(32.dp)
+                .graphicsLayer {
+                    val s = autoPressScale * autoPop.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(autoShape)
+                .clickable(interactionSource = autoInteraction, indication = null, onClick = onToggleAutoplay),
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Autoplay",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = autoFg,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        if (queueBadge != null) {
             Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Text(
-                    text = "Mix",
+                    text = queueBadge,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 140.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
-        } else {
-            val autoInteraction = remember { MutableInteractionSource() }
-            val autoPressed by autoInteraction.collectIsPressedAsState()
-            val autoPop = remember { androidx.compose.animation.core.Animatable(1f) }
-            var autoSettled by remember { mutableStateOf(false) }
-            LaunchedEffect(autoplayEnabled) {
-                if (autoSettled) {
-                    autoPop.snapTo(1.14f)
-                    autoPop.animateTo(1f, com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial())
-                }
-                autoSettled = true
-            }
-            val autoPressScale by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (autoPressed) 0.86f else 1f,
-                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                label = "autoplayPress",
-            )
-            val autoCorner by animateDpAsState(
-                targetValue = when {
-                    autoPressed -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Small
-                    autoplayEnabled -> com.music.bitchord.ui.theme.ExpressiveShapeTokens.Medium
-                    else -> 16.dp
-                },
-                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastSpatial(),
-                label = "autoplayCorner",
-            )
-            val autoBg by animateColorAsState(
-                targetValue = if (autoplayEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
-                label = "autoplayBg",
-            )
-            val autoFg by animateColorAsState(
-                targetValue = if (autoplayEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = com.music.bitchord.ui.theme.ExpressiveMotion.fastEffects(),
-                label = "autoplayFg",
-            )
-            val autoShape = RoundedCornerShape(autoCorner.coerceAtLeast(0.dp))
-            Surface(
-                shape = autoShape,
-                color = autoBg,
-                modifier = Modifier
-                    .height(32.dp)
-                    .graphicsLayer {
-                        val s = autoPressScale * autoPop.value
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(autoShape)
-                    .clickable(interactionSource = autoInteraction, indication = null, onClick = onToggleAutoplay),
+        }
+        if (queueBadge == null) {
+            IconButton(
+                onClick = onRefresh,
+                enabled = !refreshing,
+                modifier = Modifier.size(36.dp),
             ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Autoplay",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                        color = autoFg,
-                        maxLines = 1,
-                        softWrap = false,
+                if (refreshing) {
+                    com.music.bitchord.ui.components.ExpressiveLoadingIndicator(
+                        size = 18.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh recommendations",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
+        }
+    }
+}
+
+private const val STANDARD_UP_NEXT_COUNT = 20
+
+@Composable
+private fun SuggestedAfterPlaylistHeader(
+    horizontalPadding: Dp,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 6.dp),
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = horizontalPadding),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = horizontalPadding, end = (horizontalPadding - 8.dp).coerceAtLeast(4.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Suggested videos",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
             IconButton(
                 onClick = onRefresh,
                 enabled = !refreshing,
@@ -1418,7 +1559,10 @@ private fun UpNextHeader(
 @Composable
 private fun UpNextVideoCard(
     video: Song,
+    isCurrent: Boolean = false,
     horizontalPadding: Dp = 16.dp,
+    fallbackChannelName: String? = null,
+    fallbackChannelAvatarUrl: String? = null,
     onClick: () -> Unit,
     onChannelClick: (() -> Unit)? = null,
 ) {
@@ -1436,8 +1580,21 @@ private fun UpNextVideoCard(
                 scaleX = upScale
                 scaleY = upScale
             }
+            .then(
+                if (isCurrent) {
+                    Modifier
+                        .padding(horizontal = (horizontalPadding - 8.dp).coerceAtLeast(0.dp), vertical = 2.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f))
+                } else {
+                    Modifier
+                },
+            )
             .clickable(interactionSource = upInteraction, indication = null, onClick = onClick)
-            .padding(horizontal = horizontalPadding, vertical = 10.dp),
+            .padding(
+                horizontal = if (isCurrent) 8.dp else horizontalPadding,
+                vertical = 10.dp,
+            ),
     ) {
         var thumbTier by remember(video.videoId, video.thumbnailUrl) { mutableStateOf(0) }
         val normalizedThumb = remember(video.videoId, video.thumbnailUrl) {
@@ -1499,9 +1656,23 @@ private fun UpNextVideoCard(
                 .clip(CircleShape)
                 .let { if (onChannelClick != null) it.clickable(onClick = onChannelClick) else it }
             val avatarVersion by YtMusicRepository.channelAvatarVersion.collectAsStateWithLifecycle()
-            val cachedAvatar = remember(video.videoId, video.channelAvatarUrl, video.artistId, avatarVersion) {
+            val cachedAvatar = remember(
+                video.videoId,
+                video.channelAvatarUrl,
+                video.artistId,
+                channelLabel,
+                fallbackChannelName,
+                fallbackChannelAvatarUrl,
+                avatarVersion,
+            ) {
                 video.channelAvatarUrl?.takeIf { it.isNotBlank() }
                     ?: YtMusicRepository.cachedChannelAvatar(video.artistId, video.videoId)
+                    ?: fallbackChannelAvatarUrl?.takeIf {
+                        it.isNotBlank() &&
+                            !fallbackChannelName.isNullOrBlank() &&
+                            channelLabel.equals(fallbackChannelName, ignoreCase = true)
+                    }
+                    ?: YtMusicRepository.cachedChannelAvatarByName(channelLabel)
             }
             if (cachedAvatar.isNullOrBlank() && (!video.artistId.isNullOrBlank() || video.videoId.isNotBlank())) {
                 LaunchedEffect(video.artistId, video.videoId) {
@@ -1533,7 +1704,7 @@ private fun UpNextVideoCard(
                 Text(
                     text = video.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

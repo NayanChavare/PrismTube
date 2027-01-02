@@ -20,6 +20,7 @@ sealed interface AppRoute {
     data object History : AppRoute
     data object WatchLater : AppRoute
     data object LikedVideos : AppRoute
+    data object Playlists : AppRoute
     data object Search : AppRoute
     data object Downloads : AppRoute
 

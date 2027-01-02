@@ -512,9 +512,10 @@ private fun BitChordApp(
             TAB_SHORTS -> viewModel.onShortsShown()
             TAB_SUBSCRIPTIONS -> viewModel.onSubscriptionsShown()
             TAB_YOU -> {
-                viewModel.loadHistory()
-                viewModel.loadWatchLater()
-                viewModel.loadLikedVideos()
+                viewModel.loadHistory(force = true)
+                viewModel.syncLikedVideosIfChanged()
+                viewModel.syncWatchLaterIfChanged()
+                viewModel.syncPlaylistsIfChanged()
             }
         }
     }
@@ -770,7 +771,11 @@ private fun BitChordApp(
     val searchScrollReset by viewModel.searchScrollReset.collectAsStateWithLifecycle()
     val isReleaseDetail = detail != null && detail.type != BrowseType.ARTIST
     val detailSongSorts by AppSettings.detailSongSorts.collectAsStateWithLifecycle()
-    val songSort = topDetail?.browseId?.let { detailSongSorts[it] } ?: SongSort.DEFAULT
+    val songSort = if (topDetail?.type == BrowseType.PLAYLIST) {
+        SongSort.DEFAULT
+    } else {
+        topDetail?.browseId?.let { detailSongSorts[it] } ?: SongSort.DEFAULT
+    }
     var songSortMenuOpen by remember { mutableStateOf(false) }
     var detailSearching by rememberSaveable(topDetail?.browseId) { mutableStateOf(false) }
     val likeStatuses by viewModel.likeStatuses.collectAsStateWithLifecycle()
@@ -1986,7 +1991,13 @@ private fun BitChordApp(
             menuOpen = { songActions != null && menuFromPlayer && songMenuOrigin == null },
             onPlayRelated = { related ->
                 val currentDisplayed = displayedSong
-                if (com.music.bitchord.data.model.isMixPlaylistId(currentDisplayed.playbackSourceId)) {
+                val srcId = currentDisplayed.playbackSourceId
+                val isMixPlayback = com.music.bitchord.data.model.isMixPlaylistId(srcId)
+                val inQueuePlaylist = isMixPlayback || (
+                    currentDisplayed.playbackSourceType == PlaybackSourceType.BROWSE &&
+                        srcId?.let { it.startsWith("VL") || it.startsWith("PL") || it.startsWith("UU") } == true
+                    )
+                if (inQueuePlaylist) {
                     val c = controller
                     val targetIndex = if (c != null) {
                         (0 until c.mediaItemCount).firstOrNull { i -> c.getMediaItemAt(i).mediaId == related.videoId }
@@ -1996,7 +2007,7 @@ private fun BitChordApp(
                     if (c != null && targetIndex != null) {
                         c.seekToDefaultPosition(targetIndex)
                         c.play()
-                    } else {
+                    } else if (isMixPlayback) {
                         playRadio(
                             related.copy(
                                 playbackSource = currentDisplayed.playbackSource,
@@ -2008,6 +2019,17 @@ private fun BitChordApp(
                                 PlaybackSourceType.BROWSE,
                                 currentDisplayed.playbackSourceId,
                             ),
+                        )
+                    } else {
+                        // A suggested video tapped outside the playlist leaves the
+                        // playlist queue and resumes normal Up Next recommendations.
+                        playRadio(
+                            related.copy(
+                                playbackSource = null,
+                                playbackSourceType = PlaybackSourceType.HOME,
+                                playbackSourceId = null,
+                            ),
+                            QueueSource("Up Next", PlaybackSourceType.HOME),
                         )
                     }
                 } else {
@@ -2667,6 +2689,23 @@ private fun BitChordApp(
                                 loadingMore = likedVideosLoadingMore,
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.Playlists) {
+                            com.music.bitchord.ui.screens.YouPlaylistsScreen(
+                                signedIn = signedIn,
+                                playlists = playlists,
+                                loading = playlistsLoading,
+                                onOpenPlaylist = { playlist ->
+                                    viewModel.openDetail(
+                                        browseId = playlist.browseId,
+                                        title = playlist.title,
+                                        subtitle = playlist.subtitle,
+                                        thumbnailUrl = playlist.thumbnailUrl,
+                                        type = BrowseType.PLAYLIST,
+                                    )
+                                },
+                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute == AppRoute.Search) {
                             AppSearchRoutePage(
                                 query = query,
@@ -2769,6 +2808,12 @@ private fun BitChordApp(
                             val withAlbum: (Song) -> Song = { song ->
                                 if (page.type == BrowseType.ALBUM) {
                                     song.copy(albumName = song.albumName ?: page.title)
+                                } else if (page.type == BrowseType.PLAYLIST) {
+                                    song.copy(
+                                        playbackSource = page.title,
+                                        playbackSourceType = PlaybackSourceType.BROWSE,
+                                        playbackSourceId = page.browseId,
+                                    )
                                 } else {
                                     song
                                 }
@@ -2889,7 +2934,7 @@ private fun BitChordApp(
                                         mainTabPagerState.requestScrollToPage(TAB_SHORTS)
                                     }
                                 },
-                                songSort = songSort,
+                                songSort = if (page.type == BrowseType.PLAYLIST) SongSort.DEFAULT else songSort,
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
                                     { palette ->
@@ -3112,6 +3157,7 @@ private fun BitChordApp(
                                 watchLaterTotalCount = watchLaterTotalCount,
                                 likedVideos = (likedVideosState as? UiState.Success)?.data.orEmpty(),
                                 likedVideosTotalCount = likedVideosTotalCount,
+                                playlists = playlists,
                                 downloadCount = savedDownloads.size,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onSwitchAccount = {
@@ -3128,7 +3174,20 @@ private fun BitChordApp(
                                 },
                                 onOpenLikedVideos = {
                                     navigator.push(AppRoute.LikedVideos)
-                                    viewModel.loadLikedVideos(force = true)
+                                    viewModel.syncLikedVideosIfChanged()
+                                },
+                                onOpenPlaylists = {
+                                    navigator.push(AppRoute.Playlists)
+                                    viewModel.syncPlaylistsIfChanged()
+                                },
+                                onOpenPlaylist = { playlist ->
+                                    viewModel.openDetail(
+                                        browseId = playlist.browseId,
+                                        title = playlist.title,
+                                        subtitle = playlist.subtitle,
+                                        thumbnailUrl = playlist.thumbnailUrl,
+                                        type = BrowseType.PLAYLIST,
+                                    )
                                 },
                                 onOpenDownloads = { navigator.push(AppRoute.Downloads) },
                                 onPlayVideo = { song ->
@@ -3286,6 +3345,7 @@ private fun BitChordApp(
                         AppRoute.History -> stringResource(R.string.history)
                         AppRoute.WatchLater -> "Watch later"
                         AppRoute.LikedVideos -> "Liked videos"
+                        AppRoute.Playlists -> "Playlists"
                         AppRoute.Search -> stringResource(R.string.search)
                         AppRoute.Account -> "Account"
                         AppRoute.Settings -> stringResource(R.string.settings)
@@ -3399,14 +3459,16 @@ private fun BitChordApp(
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = { songSortMenuOpen = true },
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.Sort,
-                                        contentDescription = stringResource(R.string.sort_songs),
-                                        tint = detailIconTint,
-                                    )
+                                if (detail.type != BrowseType.PLAYLIST) {
+                                    IconButton(
+                                        onClick = { songSortMenuOpen = true },
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Sort,
+                                            contentDescription = stringResource(R.string.sort_songs),
+                                            tint = detailIconTint,
+                                        )
+                                    }
                                 }
                                 if (releaseSongs.isNotEmpty()) {
                                     IconButton(
@@ -3468,10 +3530,10 @@ private fun BitChordApp(
                             if (route != AppRoute.Downloads) {
                                 TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
                             }
-                            // Not on a release page, whose pill already carries
-                            // three of its own controls — Apple Music leaves the
-                            // profile off its album pages too.
-                            if (!isReleaseDetail) TopBarAccountButton(
+                            // Not on detail pages (release or channel): album/playlist
+                            // pills carry their own controls, and channel pages keep only
+                            // the share action without account switching.
+                            if (detail == null) TopBarAccountButton(
                                 account = account,
                                 onClick = {
                                     if (signedIn) {
@@ -3980,36 +4042,6 @@ private fun BitChordApp(
         // on the frame the menu starts to grow — the stutter at the start of
         // its spring, blur or no blur.
         Isolated {
-            // Drawn over everything, tab bar and mini player included, and kept
-            // composed through its own exit — so it is not gated on songActions.
-            HeldContextMenu(
-                item = songActions?.takeUnless { menuFromPlayer && !watchHandledInActivity && playerRaised },
-                held = songMenuOrigin,
-                hazeState = hazeState,
-                onDismiss = { songActions = null },
-                preview = if (menuFromQueue) {
-                    { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
-                } else null,
-                // Tapping the lifted track opens its album, as Apple Music's does.
-                onPreviewClick = { song ->
-                    song.albumId?.let { id ->
-                        songActions = null
-                        dismissPlayer()
-                        viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
-                    }
-                },
-            ) { song ->
-                songMenuBody(song)
-            }
-            // A tap on a ⋮ — or on the player's ⋯ while the player is part of the
-            // page, as on a tablet — hangs the same menu off that button. While the
-            // player is a sheet the sheet draws its own (above), so it can sit
-            // over the player and blur it.
-            // A player menu goes with the player: left up, it would carry on here,
-            // over the page.
-            LaunchedEffect(playerRaised) {
-                if (!playerRaised && menuFromPlayer) songActions = null
-            }
             val pageMenuGlassTint = rememberSeamlessGlassTint(
                 palette = if (detail != null &&
                     (detail.type == BrowseType.ALBUM ||
@@ -4018,7 +4050,37 @@ private fun BitChordApp(
                 ) detailPalette else null,
                 reduceMotion = reducePlayerMotion,
             )
+            // Drawn over everything, tab bar and mini player included, and kept
+            // composed through its own exit — so it is not gated on songActions.
             CompositionLocalProvider(LocalGlassTintOverride provides pageMenuGlassTint) {
+                HeldContextMenu(
+                    item = songActions?.takeUnless { menuFromPlayer && !watchHandledInActivity && playerRaised },
+                    held = songMenuOrigin,
+                    hazeState = hazeState,
+                    onDismiss = { songActions = null },
+                    preview = if (menuFromQueue) {
+                        { song -> com.music.bitchord.ui.player.QueueSongPreview(song) }
+                    } else null,
+                    // Tapping the lifted track opens its album, as Apple Music's does.
+                    onPreviewClick = { song ->
+                        song.albumId?.let { id ->
+                            songActions = null
+                            dismissPlayer()
+                            viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                        }
+                    },
+                ) { song ->
+                    songMenuBody(song)
+                }
+                // A tap on a ⋮ — or on the player's ⋯ while the player is part of the
+                // page, as on a tablet — hangs the same menu off that button. While the
+                // player is a sheet the sheet draws its own (above), so it can sit
+                // over the player and blur it.
+                // A player menu goes with the player: left up, it would carry on here,
+                // over the page.
+                LaunchedEffect(playerRaised) {
+                    if (!playerRaised && menuFromPlayer) songActions = null
+                }
                 IosMenuPopover(
                     item = songActions?.takeIf { songMenuOrigin == null && !(menuFromPlayer && !watchHandledInActivity && playerRaised) },
                     anchor = songMenuAnchor,
@@ -4266,6 +4328,29 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                isSaved = if (target.browseId != null && detail?.browseId == target.browseId) {
+                    detail.library?.saved == true
+                } else {
+                    target.browseId?.removePrefix("VL")?.let { rawId ->
+                        playlists.any { it.playlistId == rawId }
+                    } == true
+                },
+                onToggleSave = target.browseId
+                    ?.takeIf {
+                        signedIn &&
+                            detail?.browseId == it &&
+                            target.type == BrowseType.PLAYLIST &&
+                            !it.startsWith("local:") &&
+                            playlist == null &&
+                            !com.music.bitchord.data.model.isMixPlaylistId(it) &&
+                            (it.startsWith("VLPL") || it.startsWith("PL"))
+                    }
+                    ?.let { id ->
+                        {
+                            browseActions = null
+                            viewModel.toggleLibrary(id)
+                        }
+                    },
                 onOpen = target.browseId
                     ?.takeIf { target.fromCard }
                     ?.let { id ->
@@ -4386,29 +4471,6 @@ private fun BitChordApp(
                     browseMenuBody(target)
                 }
             }
-            HeldContextMenu(
-                item = browseActions,
-                held = browseMenuOrigin,
-                hazeState = hazeState,
-                onDismiss = { browseActions = null },
-                // Tapping the lifted card opens it, as a tap on it in the list
-                // would have. Not for a Local Music grouping, which has no page.
-                onPreviewClick = { target ->
-                    target.browseId?.let { id ->
-                        browseActions = null
-                        viewModel.openDetail(
-                            browseId = id,
-                            title = target.title,
-                            subtitle = target.subtitle,
-                            thumbnailUrl = target.thumbnailUrl,
-                            type = target.type,
-                        )
-                    }
-                },
-            ) { target ->
-                browseMenuBody(target)
-            }
-            // A tap on a ⋯ — the release page's own — hangs the menu off it.
             val browseMenuGlassTint = rememberSeamlessGlassTint(
                 palette = if (detail != null &&
                     (detail.type == BrowseType.ALBUM ||
@@ -4418,6 +4480,29 @@ private fun BitChordApp(
                 reduceMotion = reducePlayerMotion,
             )
             CompositionLocalProvider(LocalGlassTintOverride provides browseMenuGlassTint) {
+                HeldContextMenu(
+                    item = browseActions,
+                    held = browseMenuOrigin,
+                    hazeState = hazeState,
+                    onDismiss = { browseActions = null },
+                    // Tapping the lifted card opens it, as a tap on it in the list
+                    // would have. Not for a Local Music grouping, which has no page.
+                    onPreviewClick = { target ->
+                        target.browseId?.let { id ->
+                            browseActions = null
+                            viewModel.openDetail(
+                                browseId = id,
+                                title = target.title,
+                                subtitle = target.subtitle,
+                                thumbnailUrl = target.thumbnailUrl,
+                                type = target.type,
+                            )
+                        }
+                    },
+                ) { target ->
+                    browseMenuBody(target)
+                }
+                // A tap on a ⋯ — the release page's own — hangs the menu off it.
                 IosMenuPopover(
                     item = browseActions?.takeIf { browseMenuOrigin == null && !browseRenameInSheet },
                     anchor = browseMenuAnchor,
